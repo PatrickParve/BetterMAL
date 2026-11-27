@@ -265,11 +265,15 @@ public class RelationResolver(AnimeTrackerDbContext db) : IRelationResolver
     /// <b>primary</b> membership (split-series-by-version task 8.1) — an
     /// anime shared between two tellings has a main-line row in at most one
     /// of them, and the fallback must never cross into the telling it's only
-    /// a boundary or shared extra of.</summary>
+    /// a boundary or shared extra of. The primary is picked by
+    /// <see cref="SeriesPrimaryMembership"/>, the same rule every other
+    /// anime→series lookup uses (fix-series-links-followed-breaks-and-settings-dot
+    /// design.md D3).</summary>
     private async Task<ResolvedRelationEdge?> SeriesNeighbourFallbackAsync(AnimeMetadata anime, string relationType, CancellationToken ct)
     {
         var member = await db.SeriesMembers.AsNoTracking()
-            .FirstOrDefaultAsync(m => m.AnimeId == anime.Id && m.IsPrimary, ct);
+            .PrimaryMembershipsOf(anime.Id)
+            .FirstOrDefaultAsync(ct);
         if (member is not { IsMainLine: true })
             return null;
 

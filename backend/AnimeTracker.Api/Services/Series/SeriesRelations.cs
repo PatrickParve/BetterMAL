@@ -92,7 +92,11 @@ public static class SeriesRelations
     public static bool IsTraversableOtherEdge(string? oneEndMediaType, string? otherEndMediaType) =>
         IsCompanionMedia(oneEndMediaType) != IsCompanionMedia(otherEndMediaType);
 
-    private static bool IsCompanionMedia(string? mediaType) =>
+    /// <summary>A song or promotional video (<see cref="CompanionMediaTypes"/>).
+    /// A series build treats one as a leaf: it joins the series of the shows it
+    /// is related to, but never carries the traversal on to another show
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7).</summary>
+    public static bool IsCompanionMedia(string? mediaType) =>
         mediaType is not null && CompanionMediaTypes.Contains(mediaType);
 
     /// <summary>Ids within <paramref name="candidateIds"/> that another id in

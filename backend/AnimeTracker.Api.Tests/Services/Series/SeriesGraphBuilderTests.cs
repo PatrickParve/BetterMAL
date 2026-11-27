@@ -99,6 +99,10 @@ public class SeriesGraphBuilderTests
         Assert.False(members.Single(m => m.AnimeId == sideStory.Id).IsMainLine);
     }
 
+    // Updated by fix-series-links-followed-breaks-and-settings-dot (design.md
+    // D8): a side-tagged entry the sequel chain places between two eligible
+    // members is main line between them. Before, it bridged the seasons but
+    // stayed an extra.
     [Fact]
     public async Task SideEntryBridgingTwoSeasonsDoesNotSplitTheMainLine()
     {
@@ -118,7 +122,10 @@ public class SeriesGraphBuilderTests
 
         Assert.True(members.Single(m => m.AnimeId == season1.Id).IsMainLine);
         Assert.True(members.Single(m => m.AnimeId == season2.Id).IsMainLine);
-        Assert.False(members.Single(m => m.AnimeId == bridge.Id).IsMainLine); // bridges but never becomes main line
+        var bridgeMember = members.Single(m => m.AnimeId == bridge.Id);
+        Assert.True(bridgeMember.IsMainLine); // the sequel chain places it between the two seasons
+        Assert.Equal(1, bridgeMember.Order);
+        Assert.Equal(2, members.Single(m => m.AnimeId == season2.Id).Order);
     }
 
     [Fact]

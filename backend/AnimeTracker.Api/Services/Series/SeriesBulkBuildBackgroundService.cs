@@ -83,11 +83,17 @@ public class SeriesBulkBuildBackgroundService(
             // membership (split-series-by-version task 8.5) — an anime held
             // only as a shared or boundary member of some other telling isn't
             // covered by that telling being up to date; it still needs its
-            // own.
-            var alreadyCovered = await db.SeriesMembers.AsNoTracking()
-                .Where(m => m.AnimeId == animeId && m.IsPrimary)
-                .Join(db.Series.AsNoTracking(), m => m.SeriesId, s => s.Id, (m, s) => new { m.AnimeId, s.BuiltAt })
-                .AnyAsync(x => x.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt, ct);
+            // own. The primary is the one the series read itself resolves to
+            // (fix-series-links-followed-breaks-and-settings-dot design.md
+            // D3), so a stray second primary row in an up-to-date series can't
+            // hide that the anime's own series is out of date.
+            var primarySeriesId = await db.SeriesMembers.AsNoTracking()
+                .PrimaryMembershipsOf(animeId)
+                .Select(m => (int?)m.SeriesId)
+                .FirstOrDefaultAsync(ct);
+            var alreadyCovered = primarySeriesId is { } coveringSeriesId &&
+                await db.Series.AsNoTracking()
+                    .AnyAsync(s => s.Id == coveringSeriesId && s.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt, ct);
             if (!alreadyCovered)
             {
                 try
@@ -135,12 +141,18 @@ public class SeriesBulkBuildBackgroundService(
         var entries = await entryRepository.GetAllAsync(ct);
         var animeIds = entries.Select(e => e.AnimeId).Distinct().ToList();
 
-        var upToDateMembers = (await db.SeriesMembers.AsNoTracking()
+        // Every primary row is loaded, not only up-to-date ones, so the
+        // per-anime pick is the same one the series read makes (design.md D3)
+        // before its series' build time is judged.
+        var primaryRows = await db.SeriesMembers.AsNoTracking()
             .Where(m => animeIds.Contains(m.AnimeId) && m.IsPrimary)
-            .Join(db.Series.AsNoTracking(), m => m.SeriesId, s => s.Id, (m, s) => new { m.AnimeId, s.BuiltAt })
-            .Where(x => x.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt)
-            .Select(x => x.AnimeId)
-            .ToListAsync(ct))
+            .Join(db.Series.AsNoTracking(), m => m.SeriesId, s => s.Id,
+                (m, s) => new { m.AnimeId, m.SeriesId, m.MembershipKind, s.BuiltAt })
+            .ToListAsync(ct);
+        var upToDateMembers = SeriesPrimaryMembership
+            .PickPerAnime(primaryRows, r => r.AnimeId, r => r.MembershipKind, r => r.SeriesId)
+            .Where(kvp => kvp.Value.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt)
+            .Select(kvp => kvp.Key)
             .ToHashSet();
 
         return animeIds.Where(id => !upToDateMembers.Contains(id)).ToList();

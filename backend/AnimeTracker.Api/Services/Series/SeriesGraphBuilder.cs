@@ -57,8 +57,12 @@ public class SeriesGraphBuilder(
     // series built before this timestamp as needing a rebuild, so a
     // classification correction reaches already-stored series on their next
     // read instead of requiring the user to find and rebuild each one by
-    // hand (design.md decision 3).
-    public static readonly DateTimeOffset ClassificationRevisedAt = new(2026, 9, 5, 0, 0, 0, TimeSpan.Zero);
+    // hand (design.md decision 3). Last bumped for side series, crossovers and
+    // the side-tagged bridge rule (fix-series-links-followed-breaks-and-settings-dot
+    // design.md D11). Always a moment already past when the build ships: while
+    // it lies in the future, every build stamps a BuiltAt before it, so every
+    // read would rebuild again.
+    public static readonly DateTimeOffset ClassificationRevisedAt = new(2026, 11, 22, 19, 15, 0, TimeSpan.Zero);
 
     /// <summary>Builds and persists the series reachable from
     /// <paramref name="seedAnimeId"/>, spending at most <paramref name="fetchBudget"/>
@@ -84,8 +88,12 @@ public class SeriesGraphBuilder(
     /// budget. With no series the flag is what tells "this anime is alone"
     /// from "this anime looked alone because its only neighbour failed to
     /// fetch". A stored series carries the same fact as its own
-    /// <c>IsPartial</c>.</summary>
-    public readonly record struct SeriesBuildResult(SeriesEntity? Series, bool TraversalIncomplete);
+    /// <c>IsPartial</c>. <c>SeedIsCrossover</c> is true when the seed is a song
+    /// or PV related to shows of two franchises
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7): it
+    /// belongs to no series, and the caller must not fall back to a series
+    /// stored before.</summary>
+    public readonly record struct SeriesBuildResult(SeriesEntity? Series, bool TraversalIncomplete, bool SeedIsCrossover = false);
 
     /// <summary><see cref="BuildAsync"/> plus the incomplete flag, for the
     /// caller that must not settle an anime on a temporary failure (setup's
@@ -94,8 +102,15 @@ public class SeriesGraphBuilder(
     public async Task<SeriesBuildResult> BuildWithResultAsync(
         int seedAnimeId, int fetchBudget, int probeBudget, bool expandLeanMembers, CancellationToken ct = default)
     {
-        var (members, edges, isPartial, isTruncated, versionNeighbours) =
-            await TraverseAsync(seedAnimeId, fetchBudget, probeBudget, expandLeanMembers, ct);
+        var traversal = await TraverseWithPartsAsync(seedAnimeId, fetchBudget, probeBudget, expandLeanMembers, ct);
+        var (members, edges, isPartial, isTruncated) = (traversal.Members, traversal.Edges, traversal.IsPartial, traversal.IsTruncated);
+        var (versionNeighbours, links) = (traversal.VersionNeighbours, traversal.Links);
+
+        if (traversal.SeedIsCrossover)
+        {
+            await DetachCrossoverSeedAsync(seedAnimeId, ct);
+            return new SeriesBuildResult(null, isPartial, SeedIsCrossover: true);
+        }
 
         // A single-node story component with no version neighbour at all
         // isn't part of a series. One with a version neighbour is a series
@@ -104,24 +119,77 @@ public class SeriesGraphBuilder(
         // pair of standalone works linked only by a version relation) — so
         // it must still build and persist, or ResolveExtraGroups never gets
         // a chance to run and the pairing stays unclassified forever.
-        if (members.Count == 0 || (members.Count == 1 && versionNeighbours.Count == 0))
+        if (members.Count == 0 || (members.Count == 1 && versionNeighbours.Count == 0 && links.Count == 0))
             return new SeriesBuildResult(null, isPartial);
 
-        // Story components are disjoint (design.md D1), so a build now
-        // derives and persists exactly one series — the traversed component
-        // plus its classified version neighbours (design.md D2) — rather
-        // than partitioning members across several version-edge anchors.
+        // Story components are disjoint (design.md D1), so a build derives
+        // and persists exactly one series: the seed's part of the traversed
+        // component (the whole component unless it holds a side series,
+        // fix-series-links-followed-breaks-and-settings-dot design.md D9),
+        // plus its classified version neighbours (design.md D2) and its links
+        // to the component's other parts.
         var coreMemberIds = members.Select(m => m.Id).ToHashSet();
         var memberById = members.ToDictionary(m => m.Id);
         var versionNeighbourKindByAnimeId = new Dictionary<int, MembershipKind>();
+        var provisionalNeighbourIds = new HashSet<int>();
         foreach (var neighbour in versionNeighbours)
         {
             memberById[neighbour.AnimeId] = neighbour.Anime;
             versionNeighbourKindByAnimeId[neighbour.AnimeId] = neighbour.MembershipKind;
+            if (neighbour.IsProvisional)
+                provisionalNeighbourIds.Add(neighbour.AnimeId);
         }
 
-        var telling = ClassifyTelling(coreMemberIds, versionNeighbourKindByAnimeId, memberById, edges);
+        // A link is stored as a NeighbourTelling: one extra here, never
+        // primary, and its tile opens the series it is the root of (D9).
+        var linkFallbackGroupByAnimeId = new Dictionary<int, RelationGroup>();
+        foreach (var link in links)
+        {
+            memberById[link.Anime.Id] = link.Anime;
+            versionNeighbourKindByAnimeId[link.Anime.Id] = MembershipKind.NeighbourTelling;
+            linkFallbackGroupByAnimeId[link.Anime.Id] = link.FallbackGroup;
+        }
+
+        var telling = ClassifyTelling(
+            coreMemberIds, versionNeighbourKindByAnimeId, provisionalNeighbourIds, linkFallbackGroupByAnimeId, memberById, edges);
         return new SeriesBuildResult(await PersistAsync(telling, isPartial, isTruncated, ct), isPartial);
+    }
+
+    /// <summary>A link between two parts of one divided component
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D9): the
+    /// other part's root, and the group it falls under when it has no direct
+    /// relation to the stored part's main line.</summary>
+    internal readonly record struct PartLink(AnimeMetadata Anime, RelationGroup FallbackGroup);
+
+    /// <summary>What <see cref="TraverseWithPartsAsync"/> found. <c>Members</c>
+    /// is the seed's part of the story component; <c>Edges</c> holds the whole
+    /// component's member-to-member edges plus the part's edges to its
+    /// version neighbours.</summary>
+    internal sealed record TraversalResult(
+        List<AnimeMetadata> Members,
+        List<RelationEdge> Edges,
+        bool IsPartial,
+        bool IsTruncated,
+        List<SeriesVersionNeighbours.Neighbour> VersionNeighbours,
+        List<PartLink> Links,
+        bool SeedIsCrossover);
+
+    /// <summary>A song or PV seed that turned out to be a crossover belongs to
+    /// no series (design.md D7). A series stored before this change may still
+    /// hold it as a story member: it gives that row up and re-derives on its
+    /// next read, as a donor does (D10), so the anime's detail page stops
+    /// pointing at a series that no longer holds it. A series left with no
+    /// story member at all is deleted.</summary>
+    private async Task DetachCrossoverSeedAsync(int seedAnimeId, CancellationToken ct)
+    {
+        var storyRows = await db.SeriesMembers
+            .Where(sm => sm.AnimeId == seedAnimeId && sm.MembershipKind == nameof(MembershipKind.Core))
+            .ToListAsync(ct);
+        if (storyRows.Count == 0)
+            return;
+
+        await GiveUpRowsAsync(storyRows.Select(r => r.SeriesId).ToList(), [seedAnimeId], ct);
+        await db.SaveChangesAsync(ct);
     }
 
     // --- Traversal (2.2, 2.3, 2.4; extended to alternative_setting and
@@ -160,16 +228,72 @@ public class SeriesGraphBuilder(
     /// regardless of which side was opened first, rather than always
     /// flipping onto whichever one happens to be "the other" one. With no
     /// version neighbour either, the lone
-    /// anime is returned exactly as phase 1 found it.</summary>
+    /// anime is returned exactly as phase 1 found it.
+    ///
+    /// Phase 2 may spend what phase 1 left of <paramref name="fetchBudget"/>
+    /// on fetching lean version neighbours in full
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D2), when
+    /// <paramref name="expandLeanMembers"/> is on. "Left" counts every phase-1
+    /// fetch this build made, including the first, lone-seed traversal when the
+    /// build was re-seeded.
+    ///
+    /// <c>Members</c> is the seed's part of the component, and its version
+    /// neighbours are that part's alone (see <see cref="TraverseWithPartsAsync"/>).</summary>
     internal async Task<(List<AnimeMetadata> Members, List<RelationEdge> Edges, bool IsPartial, bool IsTruncated, List<SeriesVersionNeighbours.Neighbour> VersionNeighbours)> TraverseAsync(
         int seedAnimeId, int fetchBudget, int probeBudget, bool expandLeanMembers, CancellationToken ct)
     {
-        var (members, edges, isPartial, isTruncated) =
-            await TraverseStoryComponentAsync(seedAnimeId, fetchBudget, probeBudget, expandLeanMembers, ct);
+        var result = await TraverseWithPartsAsync(seedAnimeId, fetchBudget, probeBudget, expandLeanMembers, ct);
+        return (result.Members, result.Edges, result.IsPartial, result.IsTruncated, result.VersionNeighbours);
+    }
 
-        if (members.Count == 1)
+    /// <summary><see cref="TraverseAsync"/>, plus the parts of a divided
+    /// component (fix-series-links-followed-breaks-and-settings-dot design.md
+    /// D7, D9):
+    /// <list type="number">
+    /// <item>A song or PV seed is re-seeded from its lowest-id show, so it is a
+    /// leaf of the traversal like any other song or PV. If that traversal finds
+    /// it a crossover, the result is empty with <c>SeedIsCrossover</c> set.</item>
+    /// <item>Phase 1 yields the whole story component, crossovers dropped.</item>
+    /// <item><see cref="PartitionSideSeries"/> divides it into the main line's
+    /// part and one part per side series. Only the part holding the seed is
+    /// returned (for a re-seeded lone alternative version, the part holding the
+    /// anime it was re-seeded from).</item>
+    /// <item>The part's links: the main line's part links to each side part's
+    /// root; a side part links to the main line part's root.</item>
+    /// <item>Phase 2 finds version neighbours for that part alone. Nothing in the
+    /// whole component, and no crossover, can be one.</item>
+    /// </list></summary>
+    internal async Task<TraversalResult> TraverseWithPartsAsync(
+        int seedAnimeId, int fetchBudget, int probeBudget, bool expandLeanMembers, CancellationToken ct)
+    {
+        var seedRow = await db.AnimeMetadata.AsNoTracking()
+            .Include(a => a.RelatedAnime)
+            .FirstOrDefaultAsync(a => a.Id == seedAnimeId, ct);
+        var traversalSeedId = seedRow is not null && SeriesRelations.IsCompanionMedia(seedRow.MediaType)
+            ? await LowestShowNeighbourAsync(seedRow, ct) ?? seedAnimeId
+            : seedAnimeId;
+
+        var (members, edges, isPartial, isTruncated, fetchesUsed, crossoverIds) =
+            await TraverseStoryComponentAsync(traversalSeedId, fetchBudget, probeBudget, expandLeanMembers, ct);
+        var partSeedId = traversalSeedId;
+
+        if (traversalSeedId != seedAnimeId)
         {
-            var (soleMemberCandidates, _) = await DiscoverVersionNeighboursAsync(members, ct);
+            // A song or PV seed, re-seeded from one of its shows: it is a leaf
+            // of that traversal, so it joins the show's component, or is found a
+            // crossover, or (an edge AniList contradicts) isn't reached at all.
+            var seedIsCrossover = crossoverIds.Contains(seedAnimeId);
+            if (seedIsCrossover || members.All(m => m.Id != seedAnimeId))
+                return new TraversalResult([], [], isPartial, isTruncated, [], [], seedIsCrossover);
+
+            partSeedId = seedAnimeId;
+        }
+        else if (members.Count == 1)
+        {
+            // Only the candidates' ids matter here (they are sized below by a
+            // free traversal each), so this discovery fetches nothing.
+            var (soleMemberCandidates, _) = await DiscoverVersionNeighboursAsync(
+                members, excludedIds: crossoverIds, fetchBudget: 0, fetchesUsed: 0, expandLeanNeighbours: false, ct);
             if (soleMemberCandidates.Count > 0)
             {
                 // The seed is a candidate too — its own component is this
@@ -188,19 +312,204 @@ public class SeriesGraphBuilder(
                     soleMemberCandidates.Prepend(seedAsCandidate).ToList(), ct);
                 if (reseedAnimeId != seedAnimeId)
                 {
-                    (members, edges, isPartial, isTruncated) =
+                    (members, edges, isPartial, isTruncated, var reseedFetchesUsed, crossoverIds) =
                         await TraverseStoryComponentAsync(reseedAnimeId, fetchBudget, probeBudget, expandLeanMembers, ct);
+                    fetchesUsed += reseedFetchesUsed;
+                    partSeedId = reseedAnimeId;
                 }
             }
         }
 
         if (members.Count == 0)
-            return (members, edges, isPartial, isTruncated, []);
+            return new TraversalResult(members, edges, isPartial, isTruncated, [], [], SeedIsCrossover: false);
 
-        var (versionNeighbours, neighbourEdges) = await DiscoverVersionNeighboursAsync(members, ct);
+        var memberById = members.ToDictionary(m => m.Id);
+        var parts = PartitionSideSeries(members, edges);
+        var partIndex = Math.Max(0, parts.FindIndex(part => part.Contains(partSeedId)));
+        var partMembers = members.Where(m => parts[partIndex].Contains(m.Id)).ToList();
+
+        var links = new List<PartLink>();
+        if (partIndex == 0)
+        {
+            foreach (var sidePart in parts.Skip(1))
+                links.Add(new PartLink(memberById[RootOfPart(sidePart, memberById)], RelationGroup.SideStory));
+        }
+        else
+        {
+            links.Add(new PartLink(memberById[RootOfPart(parts[0], memberById)], RelationGroup.ParentStory));
+        }
+
+        var notNeighbours = members.Select(m => m.Id).Concat(crossoverIds).ToHashSet();
+        var (versionNeighbours, neighbourEdges) = await DiscoverVersionNeighboursAsync(
+            partMembers, notNeighbours, fetchBudget, fetchesUsed, expandLeanNeighbours: expandLeanMembers, ct);
         edges.AddRange(neighbourEdges);
 
-        return (members, edges, isPartial, isTruncated, versionNeighbours);
+        return new TraversalResult(partMembers, edges, isPartial, isTruncated, versionNeighbours, links, SeedIsCrossover: false);
+    }
+
+    /// <summary>The lowest-id show a song or PV seed is related to by a story
+    /// relation or an <c>other</c> edge, in either direction
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7): a
+    /// cached anime that is not itself a song or PV, or the uncached far end of
+    /// a story relation, which is almost always a show. Edges AniList
+    /// contradicts are left out. Null when there is none, and the seed is then
+    /// traversed from itself, as before.</summary>
+    private async Task<int?> LowestShowNeighbourAsync(AnimeMetadata seed, CancellationToken ct)
+    {
+        var storyIds = seed.RelatedAnime
+            .Where(r => SeriesRelations.IsTraversable(r.RelationType))
+            .Select(r => r.RelatedAnimeId)
+            .ToList();
+        var otherIds = seed.RelatedAnime
+            .Where(r => r.RelationType == "other")
+            .Select(r => r.RelatedAnimeId)
+            .ToList();
+        var incoming = await db.AnimeRelatedAnime.AsNoTracking()
+            .Where(r => r.RelatedAnimeId == seed.Id &&
+                (SeriesRelations.TraversalSet.Contains(r.RelationType) || r.RelationType == "other"))
+            .Select(r => r.AnimeId)
+            .ToListAsync(ct);
+
+        var neighbourIds = storyIds.Concat(otherIds).Concat(incoming).Distinct().ToList();
+        if (neighbourIds.Count == 0)
+            return null;
+
+        var mediaTypeById = await db.AnimeMetadata.AsNoTracking()
+            .Where(a => neighbourIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.MediaType })
+            .ToDictionaryAsync(a => a.Id, a => a.MediaType, ct);
+        var contradictedIds = (await relationResolver.GetEdgesAsync(seed, ct))
+            .Where(e => e.Confidence == RelationConfidence.Contradicted)
+            .Select(e => e.AnimeId)
+            .ToHashSet();
+
+        var showIds = neighbourIds.Where(id => !contradictedIds.Contains(id) &&
+            (mediaTypeById.TryGetValue(id, out var mediaType)
+                ? !SeriesRelations.IsCompanionMedia(mediaType)
+                : storyIds.Contains(id)));
+
+        return showIds.Order().Cast<int?>().FirstOrDefault();
+    }
+
+    /// <summary>Divides a story component into the main line's part and one
+    /// part per side series (fix-series-links-followed-breaks-and-settings-dot
+    /// design.md D9). Index 0 is the main line's part; the side parts follow,
+    /// ordered by the MAL id of each one's earliest-aired member. A component
+    /// with no side series comes back as one part, unchanged.
+    /// <list type="number">
+    /// <item>The whole component's main line is classified as for one series.</item>
+    /// <item>A <b>side chain</b> is a group of non-main-line members joined to
+    /// one another by <c>sequel</c>/<c>prequel</c> relations that holds at
+    /// least two full-length seasons: <c>tv</c> or <c>ona</c>, not a recap, with
+    /// an average episode known to last 15 minutes or more.</item>
+    /// <item>Every other member goes to the nearest anchor, the main line or a
+    /// side chain, by a breadth-first walk over the component's story and
+    /// companion edges in both directions (version edges don't count). A tie
+    /// goes to the anchor with the lower index, so the main line first.</item>
+    /// </list>
+    /// Each part's own main line, root and groups are classified later, on that
+    /// part alone, so the parent's side-story tags no longer apply inside a
+    /// side part.</summary>
+    internal static List<HashSet<int>> PartitionSideSeries(List<AnimeMetadata> members, List<RelationEdge> edges)
+    {
+        var memberById = members.ToDictionary(m => m.Id);
+        var memberIds = memberById.Keys.ToHashSet();
+        var mainLineIds = ClassifyMainLineChain(members, memberById);
+
+        var nonMainLineIds = memberIds.Where(id => !mainLineIds.Contains(id)).ToHashSet();
+        var chainAdjacency = nonMainLineIds.ToDictionary(id => id, _ => new HashSet<int>());
+        foreach (var member in members.Where(m => nonMainLineIds.Contains(m.Id)))
+        {
+            foreach (var relation in member.RelatedAnime)
+            {
+                if (relation.RelationType is not ("sequel" or "prequel") || !nonMainLineIds.Contains(relation.RelatedAnimeId))
+                    continue;
+
+                chainAdjacency[member.Id].Add(relation.RelatedAnimeId);
+                chainAdjacency[relation.RelatedAnimeId].Add(member.Id);
+            }
+        }
+
+        var ownEdges = members
+            .SelectMany(m => m.RelatedAnime.Select(r => (OwnerId: m.Id, r.RelatedAnimeId, r.RelationType)))
+            .ToList();
+        var recapIds = SeriesRelations.FindRecapIds(ownEdges, memberIds);
+        bool IsFullLengthSeason(AnimeMetadata anime) =>
+            anime.MediaType is "tv" or "ona" &&
+            anime.AverageEpisodeDurationSeconds >= SideSeriesMinEpisodeSeconds &&
+            !recapIds.Contains(anime.Id);
+
+        var sideChains = FindConnectedComponents(nonMainLineIds.Order(), chainAdjacency)
+            .Where(chain => chain.Count(id => IsFullLengthSeason(memberById[id])) >= 2)
+            .OrderBy(chain => chain.MinBy(id => OrderKey(memberById[id])))
+            .Select(chain => chain.ToHashSet())
+            .ToList();
+        if (sideChains.Count == 0)
+            return [memberIds];
+
+        var anchorById = new Dictionary<int, int>();
+        foreach (var id in mainLineIds)
+            anchorById[id] = 0;
+        for (var i = 0; i < sideChains.Count; i++)
+            foreach (var id in sideChains[i])
+                anchorById[id] = i + 1;
+
+        var adjacency = memberIds.ToDictionary(id => id, _ => new HashSet<int>());
+        foreach (var edge in edges)
+        {
+            if (SeriesRelations.VersionRelations.Contains(edge.RelationType) ||
+                !memberIds.Contains(edge.OwnerId) || !memberIds.Contains(edge.RelatedAnimeId))
+                continue;
+
+            adjacency[edge.OwnerId].Add(edge.RelatedAnimeId);
+            adjacency[edge.RelatedAnimeId].Add(edge.OwnerId);
+        }
+
+        // Level by level, so a member two anchors reach at the same distance
+        // takes the lower anchor index.
+        var frontier = anchorById.Keys.ToList();
+        while (frontier.Count > 0)
+        {
+            var reached = new Dictionary<int, int>();
+            foreach (var id in frontier)
+            {
+                foreach (var neighbourId in adjacency[id])
+                {
+                    if (anchorById.ContainsKey(neighbourId))
+                        continue;
+
+                    var anchor = anchorById[id];
+                    reached[neighbourId] = reached.TryGetValue(neighbourId, out var best) ? Math.Min(best, anchor) : anchor;
+                }
+            }
+
+            foreach (var (id, anchor) in reached)
+                anchorById[id] = anchor;
+            frontier = reached.Keys.ToList();
+        }
+
+        var parts = Enumerable.Range(0, sideChains.Count + 1).Select(_ => new HashSet<int>()).ToList();
+        foreach (var id in memberIds)
+            parts[anchorById.GetValueOrDefault(id, 0)].Add(id); // unreachable can't happen; the main line keeps it
+        return parts;
+    }
+
+    /// <summary>An episode of at least 15 minutes makes a <c>tv</c>/<c>ona</c>
+    /// entry a full-length season for <see cref="PartitionSideSeries"/>, so a
+    /// run of one- or two-minute shorts never becomes a side series.</summary>
+    internal const int SideSeriesMinEpisodeSeconds = 900;
+
+    /// <summary>The root a part would be stored under: the first entry of its
+    /// main line's watch order, classified on the part alone, as
+    /// <see cref="ClassifyTelling"/> would.</summary>
+    private static int RootOfPart(HashSet<int> partIds, Dictionary<int, AnimeMetadata> memberById)
+    {
+        var partMembers = partIds.Select(id => memberById[id]).ToList();
+        var partMemberById = partMembers.ToDictionary(m => m.Id);
+        var mainLineIds = ClassifyMainLineChain(partMembers, partMemberById);
+        var mainLineMembers = partMembers.Where(m => mainLineIds.Contains(m.Id)).ToList();
+        var slots = SeriesVersionSlots.Resolve(mainLineMembers, mainLineIds, partMemberById);
+        return TopologicalMainLineOrder(mainLineMembers, mainLineIds, partMemberById, slots)[0].Anime.Id;
     }
 
     /// <summary>Of <paramref name="candidates"/> — every version neighbour of
@@ -224,7 +533,7 @@ public class SeriesGraphBuilder(
         var sized = new List<(int AnimeId, int ComponentSize, int TotalEpisodes)>();
         foreach (var candidate in candidates)
         {
-            var (sizingMembers, _, _, _) = await TraverseStoryComponentAsync(
+            var (sizingMembers, _, _, _, _, _) = await TraverseStoryComponentAsync(
                 candidate.AnimeId, fetchBudget: 0, probeBudget: 0, expandLeanMembers: false, ct);
             sized.Add((candidate.AnimeId, sizingMembers.Count, candidate.Anime.TotalEpisodes ?? 0));
         }
@@ -242,20 +551,40 @@ public class SeriesGraphBuilder(
     /// itself one of <paramref name="componentMembers"/>. Followed one hop
     /// only — a candidate's own further relations are read just far enough
     /// to classify it (<see cref="SeriesVersionNeighbours.Classify"/>), never
-    /// to keep expanding outward. Costs no fetch or probe: a candidate with
-    /// no cached metadata row is silently excluded, exactly as
+    /// to keep expanding outward. A candidate with no cached metadata row is
+    /// silently excluded and costs nothing, exactly as
     /// <see cref="SeriesVersionNeighbours"/> already excludes one. Returns
     /// each admitted neighbour's edge(s) to the component alongside it — in
     /// whichever direction they're declared — for the relation-group
-    /// resolution a later change reads them from.</summary>
+    /// resolution a later change reads them from.
+    ///
+    /// A version neighbour isn't judged "alone" from a half-saved row
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D2):
+    /// 1. A story relation stored on any row that points at a candidate
+    ///    counts as the candidate's own (one query, no fetch).
+    /// 2. A lean candidate (no relation rows at all) that nothing names that
+    ///    way is fetched in full while <paramref name="fetchesUsed"/> is under
+    ///    <paramref name="fetchBudget"/>, if <paramref name="expandLeanNeighbours"/>
+    ///    is on. Failures are handled as phase 1 handles a member fetch: not
+    ///    found on MAL leaves the candidate out, any other failure leaves it
+    ///    lean. Neither marks the series partial, and neither does running out
+    ///    of budget.
+    /// 3. A candidate still lean after that folds in provisionally
+    ///    (<see cref="SeriesVersionNeighbours.Neighbour.IsProvisional"/>).
+    ///
+    /// <paramref name="excludedIds"/> can never be a neighbour: the rest of a
+    /// divided story component, and its crossovers
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7, D9).</summary>
     private async Task<(List<SeriesVersionNeighbours.Neighbour> Neighbours, List<RelationEdge> Edges)> DiscoverVersionNeighboursAsync(
-        List<AnimeMetadata> componentMembers, CancellationToken ct)
+        List<AnimeMetadata> componentMembers, IReadOnlySet<int> excludedIds, int fetchBudget, int fetchesUsed, bool expandLeanNeighbours,
+        CancellationToken ct)
     {
         var memberIds = componentMembers.Select(m => m.Id).ToHashSet();
+        var notCandidateIds = memberIds.Concat(excludedIds).ToHashSet();
 
         var outgoingEdges = componentMembers
             .SelectMany(m => m.RelatedAnime
-                .Where(r => SeriesRelations.VersionRelations.Contains(r.RelationType) && !memberIds.Contains(r.RelatedAnimeId))
+                .Where(r => SeriesRelations.VersionRelations.Contains(r.RelationType) && !notCandidateIds.Contains(r.RelatedAnimeId))
                 .Select(r => new RelationEdge(m.Id, r.RelatedAnimeId, r.RelationType)))
             .ToList();
 
@@ -267,7 +596,7 @@ public class SeriesGraphBuilder(
         var incomingEdges = await db.AnimeRelatedAnime.AsNoTracking()
             .Where(r => memberIds.Contains(r.RelatedAnimeId) &&
                 SeriesRelations.VersionRelations.Contains(r.RelationType) &&
-                !memberIds.Contains(r.AnimeId))
+                !notCandidateIds.Contains(r.AnimeId))
             .Select(r => new RelationEdge(r.AnimeId, r.RelatedAnimeId, r.RelationType))
             .ToListAsync(ct);
 
@@ -283,7 +612,47 @@ public class SeriesGraphBuilder(
             .Where(a => candidateIds.Contains(a.Id))
             .ToListAsync(ct);
 
-        var neighbours = SeriesVersionNeighbours.Classify(componentMembers, cachedNeighbours);
+        var namedByStoryRelation = (await db.AnimeRelatedAnime.AsNoTracking()
+                .Where(r => candidateIds.Contains(r.RelatedAnimeId) && SeriesRelations.TraversalSet.Contains(r.RelationType))
+                .Select(r => r.RelatedAnimeId)
+                .Distinct()
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        // Lowest id first, so which lean candidates get the remaining budget
+        // doesn't depend on the order rows come back in.
+        var classifiable = new List<AnimeMetadata>(cachedNeighbours.Count);
+        foreach (var candidate in cachedNeighbours.OrderBy(a => a.Id))
+        {
+            if (!expandLeanNeighbours || fetchesUsed >= fetchBudget ||
+                !SeriesVersionNeighbours.IsLean(candidate) || namedByStoryRelation.Contains(candidate.Id))
+            {
+                classifiable.Add(candidate);
+                continue;
+            }
+
+            try
+            {
+                await refreshService.RefreshOneAsync(candidate.Id, ct);
+                fetchesUsed++;
+                var fetched = await db.AnimeMetadata.AsNoTracking()
+                    .Include(a => a.RelatedAnime)
+                    .FirstOrDefaultAsync(a => a.Id == candidate.Id, ct);
+                classifiable.Add(fetched ?? candidate);
+            }
+            catch (AnimeMetadataNotFoundException)
+            {
+                // Removed from MAL: it isn't a member, and retrying won't help.
+                logger.LogInformation("Series build: version neighbour {AnimeId} was not found on MAL; skipping.", candidate.Id);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Series build: failed to fetch lean version neighbour {AnimeId}; folding it in provisionally.", candidate.Id);
+                classifiable.Add(candidate);
+            }
+        }
+
+        var neighbours = SeriesVersionNeighbours.Classify(componentMembers, classifiable, namedByStoryRelation);
         var admittedIds = neighbours.Select(n => n.AnimeId).ToHashSet();
 
         var edges = outgoingEdges.Where(e => admittedIds.Contains(e.RelatedAnimeId))
@@ -313,8 +682,18 @@ public class SeriesGraphBuilder(
     /// member as it's dequeued, from data already in hand, rather than
     /// re-queried afterwards (task 3.2); edges whose far end never became a
     /// member (contradicted, or dropped by a cap/fetch failure) are filtered
-    /// out before returning.</summary>
-    private async Task<(List<AnimeMetadata> Members, List<RelationEdge> Edges, bool IsPartial, bool IsTruncated)> TraverseStoryComponentAsync(
+    /// out before returning.
+    ///
+    /// A song or PV other than the seed is a <b>leaf</b>
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7): it is
+    /// admitted and its edges recorded, but nothing is enqueued from it and no
+    /// probe is spent on its far ends, so it can never carry the traversal from
+    /// one show to another. After a complete traversal (neither partial nor
+    /// truncated), a leaf related to a cached non-companion anime that isn't a
+    /// member is a <b>crossover</b>: it and its edges are dropped, and its id is
+    /// returned in <c>CrossoverIds</c>. A partial traversal keeps every leaf,
+    /// since the show it points at may just not have been reached yet.</summary>
+    private async Task<(List<AnimeMetadata> Members, List<RelationEdge> Edges, bool IsPartial, bool IsTruncated, int FetchesUsed, HashSet<int> CrossoverIds)> TraverseStoryComponentAsync(
         int seedAnimeId, int fetchBudget, int probeBudget, bool expandLeanMembers, CancellationToken ct)
     {
         var visited = new HashSet<int> { seedAnimeId };
@@ -327,6 +706,11 @@ public class SeriesGraphBuilder(
         var probesUsed = 0;
         var isPartial = false;
         var isTruncated = false;
+
+        // Each leaf's traversable neighbours (story relations and companion
+        // `other` edges, both directions, contradicted ones left out), for the
+        // crossover check after the loop.
+        var leafNeighbourIdsById = new Dictionary<int, HashSet<int>>();
 
         while (queue.Count > 0)
         {
@@ -399,6 +783,7 @@ public class SeriesGraphBuilder(
             }
 
             members.Add(metadata);
+            var isLeaf = animeId != seedAnimeId && SeriesRelations.IsCompanionMedia(metadata.MediaType);
 
             // A lean row's own RelatedAnime is empty (never populated by a
             // lean upsert), so it naturally contributes no outgoing edges here
@@ -454,8 +839,12 @@ public class SeriesGraphBuilder(
             // ever, across all builds — this is what makes a budget this
             // small workable. Ids already visited are skipped: already a
             // member (or already decided against) through some other path,
-            // so probing again would spend budget for no gain.
-            var uncachedOtherIds = otherRelationIds.Where(id => !otherNeighbourMediaTypes.ContainsKey(id) && !visited.Contains(id));
+            // so probing again would spend budget for no gain. A leaf probes
+            // nothing: it never expands, and an uncached far end can't make it
+            // a crossover either.
+            var uncachedOtherIds = isLeaf
+                ? Enumerable.Empty<int>()
+                : otherRelationIds.Where(id => !otherNeighbourMediaTypes.ContainsKey(id) && !visited.Contains(id));
             foreach (var farEndId in uncachedOtherIds)
             {
                 if (probesUsed >= probeBudget)
@@ -543,6 +932,14 @@ public class SeriesGraphBuilder(
                     edges.Add(edge);
             }
 
+            if (isLeaf)
+            {
+                leafNeighbourIdsById[animeId] = outgoingIds.Concat(incomingIds)
+                    .Where(id => !contradictedFarEndIds.Contains(id))
+                    .ToHashSet();
+                continue;
+            }
+
             foreach (var neighbourId in outgoingIds.Concat(incomingIds).Distinct())
             {
                 if (contradictedFarEndIds.Contains(neighbourId))
@@ -562,13 +959,53 @@ public class SeriesGraphBuilder(
             }
         }
 
+        HashSet<int> crossoverIds = !isPartial && !isTruncated
+            ? await FindCrossoverIdsAsync(members, leafNeighbourIdsById, ct)
+            : [];
+        members.RemoveAll(m => crossoverIds.Contains(m.Id));
+
         // Drop edges whose far end never actually became a member — dropped
         // by the member cap, a fetch that failed, or an id that was 404 on
-        // MAL — so callers never see an edge pointing at a non-member.
+        // MAL — so callers never see an edge pointing at a non-member. A
+        // crossover's own edges go too.
         var memberIds = members.Select(m => m.Id).ToHashSet();
-        var finalEdges = edges.Where(e => memberIds.Contains(e.RelatedAnimeId)).ToList();
+        var finalEdges = edges.Where(e => memberIds.Contains(e.OwnerId) && memberIds.Contains(e.RelatedAnimeId)).ToList();
 
-        return (members, finalEdges, isPartial, isTruncated);
+        return (members, finalEdges, isPartial, isTruncated, fetchesUsed, crossoverIds);
+    }
+
+    /// <summary>The leaves (songs and PVs) of a complete traversal that are
+    /// related to a show outside it: a cached anime, not a song or PV, that
+    /// isn't a member (design.md D7). No path avoiding songs and PVs joins that
+    /// show to this component, so the leaf belongs to neither. A far end with
+    /// no cached row is unknown and doesn't count.</summary>
+    private async Task<HashSet<int>> FindCrossoverIdsAsync(
+        List<AnimeMetadata> members, Dictionary<int, HashSet<int>> leafNeighbourIdsById, CancellationToken ct)
+    {
+        if (leafNeighbourIdsById.Count == 0)
+            return [];
+
+        var memberIds = members.Select(m => m.Id).ToHashSet();
+        var outsideIds = leafNeighbourIdsById.Values
+            .SelectMany(ids => ids)
+            .Where(id => !memberIds.Contains(id))
+            .Distinct()
+            .ToList();
+        if (outsideIds.Count == 0)
+            return [];
+
+        var showsOutside = (await db.AnimeMetadata.AsNoTracking()
+                .Where(a => outsideIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.MediaType })
+                .ToListAsync(ct))
+            .Where(a => !SeriesRelations.IsCompanionMedia(a.MediaType))
+            .Select(a => a.Id)
+            .ToHashSet();
+
+        return leafNeighbourIdsById
+            .Where(kvp => kvp.Value.Overlaps(showsOutside))
+            .Select(kvp => kvp.Key)
+            .ToHashSet();
     }
 
     private Task<AnimeMetadata?> LoadWithRelationsAsync(int animeId, CancellationToken ct) =>
@@ -601,6 +1038,18 @@ public class SeriesGraphBuilder(
     {
         public required HashSet<int> CoreMemberIds { get; init; }
         public required Dictionary<int, MembershipKind> VersionNeighbourKindByAnimeId { get; init; }
+
+        /// <summary>Version neighbours folded in from a lean row, never primary
+        /// (fix-series-links-followed-breaks-and-settings-dot design.md D2).</summary>
+        public required HashSet<int> ProvisionalNeighbourIds { get; init; }
+
+        /// <summary>Links to the other parts of a divided component, stored as
+        /// <see cref="MembershipKind.NeighbourTelling"/> (also listed in
+        /// <see cref="VersionNeighbourKindByAnimeId"/>), but not version
+        /// neighbours: a stored series rooted on one is never matched or
+        /// absorbed (fix-series-links-followed-breaks-and-settings-dot design.md
+        /// D9, D10).</summary>
+        public required HashSet<int> LinkIds { get; init; }
         public required HashSet<int> MainLineIds { get; init; }
         public required int RootAnimeId { get; init; }
         public required Dictionary<int, int> OrderByAnimeId { get; init; }
@@ -624,9 +1073,16 @@ public class SeriesGraphBuilder(
     /// and version-neighbour extras alike — excluding version neighbours from
     /// the inheritance walk (task 5.5); and each member's position —
     /// main-line watch order, or position within its extras relation
-    /// group.</summary>
+    /// group.
+    ///
+    /// A link to another part of a divided component
+    /// (<paramref name="linkFallbackGroupByAnimeId"/>, design.md D9) takes the
+    /// group of its direct relation to this main line, or else its fallback,
+    /// Side story or Parent story. Like a version neighbour, it never passes a
+    /// group on.</summary>
     private static TellingBuild ClassifyTelling(
         HashSet<int> coreMemberIds, Dictionary<int, MembershipKind> versionNeighbourKindByAnimeId,
+        HashSet<int> provisionalNeighbourIds, Dictionary<int, RelationGroup> linkFallbackGroupByAnimeId,
         Dictionary<int, AnimeMetadata> memberById, List<RelationEdge> edges)
     {
         var coreMembers = coreMemberIds.Select(id => memberById[id]).ToList();
@@ -662,6 +1118,17 @@ public class SeriesGraphBuilder(
         var versionNeighbourIds = versionNeighbourKindByAnimeId.Keys.ToHashSet();
         var tellingIds = coreMemberIds.Concat(versionNeighbourIds).ToHashSet();
         var relationGroupByAnimeId = ResolveExtraGroups(tellingIds, mainLineIds, versionNeighbourIds, edges);
+        foreach (var (linkId, fallbackGroup) in linkFallbackGroupByAnimeId)
+        {
+            var edgesToMainLine = edges
+                .Where(e => (e.OwnerId == linkId && mainLineIds.Contains(e.RelatedAnimeId)) ||
+                    (e.RelatedAnimeId == linkId && mainLineIds.Contains(e.OwnerId)))
+                .Select(e => (e.RelationType, ExtraIsOwner: e.OwnerId == linkId))
+                .ToList();
+            relationGroupByAnimeId[linkId] = edgesToMainLine.Count > 0
+                ? SeriesRelations.HighestPrecedenceGroup(edgesToMainLine)
+                : fallbackGroup;
+        }
 
         var tellingMembers = tellingIds.Select(id => memberById[id]).ToList();
         var extrasByGroup = tellingMembers
@@ -680,6 +1147,8 @@ public class SeriesGraphBuilder(
         {
             CoreMemberIds = coreMemberIds,
             VersionNeighbourKindByAnimeId = versionNeighbourKindByAnimeId,
+            ProvisionalNeighbourIds = provisionalNeighbourIds,
+            LinkIds = linkFallbackGroupByAnimeId.Keys.ToHashSet(),
             MainLineIds = mainLineIds,
             RootAnimeId = rootAnimeId,
             OrderByAnimeId = orderByAnimeId,
@@ -819,7 +1288,9 @@ public class SeriesGraphBuilder(
     /// it has none — reduced to just those eligible members. A member is
     /// ineligible when its media type is `special`/`music`, it's a recap
     /// (<see cref="SeriesRelations.FindRecapIds"/>), or it's side content of
-    /// another member (<see cref="SeriesRelations.FindSideContentIds"/>). The chain graph itself still
+    /// another member (<see cref="SeriesRelations.FindSideContentIds"/>) that
+    /// doesn't sit between two eligible members of a sequel chain
+    /// (<see cref="FindSideTaggedBridgeIds"/>). The chain graph itself still
     /// includes every member regardless of eligibility, so an ineligible
     /// entry that bridges two seasons keeps them in one chain without ever
     /// being main line itself (design.md decision 2). Falls back to the
@@ -879,7 +1350,9 @@ public class SeriesGraphBuilder(
         // extra by construction, never a candidate for this chain in the
         // first place — so there's nothing left for a boundary-member carve
         // out to exclude.
-        var ineligibleIds = SeriesMainLineEligibility.FindIneligibleIds(members);
+        var reasons = SeriesMainLineEligibility.FindReasons(members);
+        var ineligibleIds = reasons.All();
+        ineligibleIds.ExceptWith(FindSideTaggedBridgeIds(members, memberById, reasons, ineligibleIds));
         bool IsEligible(int id) => !ineligibleIds.Contains(id);
 
         var chains = FindConnectedComponents(memberById.Keys, adjacency);
@@ -892,6 +1365,66 @@ public class SeriesGraphBuilder(
 
         var reduced = winningChain.Where(IsEligible).ToHashSet();
         return reduced.Count > 0 ? reduced : winningChain.ToHashSet();
+    }
+
+    /// <summary>Members ineligible only as side content that MAL's own sequel
+    /// chain places between two eligible members
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D8): a
+    /// direct predecessor P (<c>P --sequel--> X</c> or <c>X --prequel--> P</c>)
+    /// and a direct successor S (<c>X --sequel--> S</c> or <c>S --prequel--> X</c>),
+    /// both eligible in their own right, with P ≠ S. Koyomimonogatari is four
+    /// main-line entries' side story, and also sits on the chain between
+    /// Owarimonogatari and Owarimonogatari 2nd Season. "Direct" means one
+    /// edge: P and S are judged against <paramref name="ineligibleIds"/> as it
+    /// stands, so nothing walks through a run of side-tagged entries. A
+    /// side-tagged member at either end of the chain has no P or no S and
+    /// stays an extra; a special or a recap is never re-admitted.</summary>
+    private static HashSet<int> FindSideTaggedBridgeIds(
+        List<AnimeMetadata> members, Dictionary<int, AnimeMetadata> memberById,
+        SeriesMainLineEligibility.IneligibilityReasons reasons, HashSet<int> ineligibleIds)
+    {
+        var candidateIds = reasons.SideContent
+            .Where(id => !reasons.ByMediaType.Contains(id) && !reasons.Recaps.Contains(id))
+            .ToHashSet();
+        if (candidateIds.Count == 0)
+            return [];
+
+        var predecessorsById = candidateIds.ToDictionary(id => id, _ => new HashSet<int>());
+        var successorsById = candidateIds.ToDictionary(id => id, _ => new HashSet<int>());
+        foreach (var member in members)
+        {
+            foreach (var relation in member.RelatedAnime)
+            {
+                if (!memberById.ContainsKey(relation.RelatedAnimeId))
+                    continue;
+
+                // Normalised to "earlier --> later" whichever end declares it.
+                var (earlierId, laterId) = relation.RelationType switch
+                {
+                    "sequel" => (member.Id, relation.RelatedAnimeId),
+                    "prequel" => (relation.RelatedAnimeId, member.Id),
+                    _ => (0, 0),
+                };
+                if (earlierId == 0)
+                    continue;
+
+                if (successorsById.TryGetValue(earlierId, out var successors))
+                    successors.Add(laterId);
+                if (predecessorsById.TryGetValue(laterId, out var predecessors))
+                    predecessors.Add(earlierId);
+            }
+        }
+
+        var bridgeIds = new HashSet<int>();
+        foreach (var candidateId in candidateIds)
+        {
+            var eligiblePredecessors = predecessorsById[candidateId].Where(id => !ineligibleIds.Contains(id)).ToList();
+            var eligibleSuccessors = successorsById[candidateId].Where(id => !ineligibleIds.Contains(id)).ToList();
+            if (eligiblePredecessors.Any(p => eligibleSuccessors.Any(s => s != p)))
+                bridgeIds.Add(candidateId);
+        }
+
+        return bridgeIds;
     }
 
     private static (int HasNoAiredDate, int AiredDayNumber, int AnimeId) ChainTieBreakKey(
@@ -1117,7 +1650,24 @@ public class SeriesGraphBuilder(
             .GroupBy(sm => sm.SeriesId)
             .ToDictionary(g => g.Key, g => g.Select(sm => sm.AnimeId).ToHashSet());
 
-        var (matchedSeriesId, staleSeriesIds) = MatchToStoredSeries(telling.CoreMemberIds, coreIdsByStoredSeriesId);
+        // Only a stored series rooted inside this part (on a story member or a
+        // version neighbour) can be matched or absorbed. One rooted elsewhere,
+        // in another part of a divided component or no longer connected at all,
+        // is a donor: it gives up its rows for this part's story members, keeps
+        // its identity, and re-derives on its next read
+        // (fix-series-links-followed-breaks-and-settings-dot design.md D10).
+        var candidateRootIds = telling.CoreMemberIds
+            .Concat(telling.VersionNeighbourKindByAnimeId.Keys.Where(id => !telling.LinkIds.Contains(id)))
+            .ToHashSet();
+        var candidateCoreIdsBySeriesId = coreIdsByStoredSeriesId
+            .Where(kvp => candidateRootIds.Contains(kvp.Key))
+            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+        var donorSeriesIds = coreIdsByStoredSeriesId
+            .Where(kvp => !candidateRootIds.Contains(kvp.Key) && kvp.Value.Overlaps(telling.CoreMemberIds))
+            .Select(kvp => kvp.Key)
+            .ToList();
+
+        var (matchedSeriesId, staleSeriesIds) = MatchToStoredSeries(telling.CoreMemberIds, candidateCoreIdsBySeriesId);
         var staleSeriesIdSet = staleSeriesIds.ToHashSet();
         var staleSeries = staleSeriesIds.Count > 0
             ? await db.Series.Where(s => staleSeriesIds.Contains(s.Id)).ToListAsync(ct)
@@ -1177,7 +1727,7 @@ public class SeriesGraphBuilder(
         if (matchedSeriesId is { } matchedSeriesIdValue && target.Id != telling.RootAnimeId)
         {
             return await PersistReRootedAsync(
-                telling, target, staleSeries, matchedSeriesIdValue, staleSeriesIdSet, priorRowsByAnimeId, fullIds,
+                telling, target, staleSeries, matchedSeriesIdValue, staleSeriesIdSet, donorSeriesIds, priorRowsByAnimeId, fullIds,
                 isPartial, isTruncated, ct);
         }
 
@@ -1233,6 +1783,8 @@ public class SeriesGraphBuilder(
             }
         }
 
+        await DemoteFoldsOfCoreMembersElsewhereAsync(telling, target.Id, staleSeriesIdSet, ct);
+        await GiveUpRowsAsync(donorSeriesIds, telling.CoreMemberIds, ct);
         await db.SaveChangesAsync(ct);
         return target;
     }
@@ -1262,7 +1814,7 @@ public class SeriesGraphBuilder(
     /// next read rebuilds it).</summary>
     private async Task<SeriesEntity> PersistReRootedAsync(
         TellingBuild telling, SeriesEntity matchedSeries, List<SeriesEntity> staleSeries, int matchedSeriesId,
-        HashSet<int> staleSeriesIds, Dictionary<int, List<SeriesMember>> priorRowsByAnimeId, List<int> fullIds,
+        HashSet<int> staleSeriesIds, List<int> donorSeriesIds, Dictionary<int, List<SeriesMember>> priorRowsByAnimeId, List<int> fullIds,
         bool isPartial, bool isTruncated, CancellationToken ct)
     {
         var selectedTitle = matchedSeries.SelectedTitle;
@@ -1302,6 +1854,8 @@ public class SeriesGraphBuilder(
             target.Members.Add(await BuildMemberAsync(animeId, telling, matchedSeriesId, staleSeriesIds, priorRowsByAnimeId, ct));
         }
 
+        await DemoteFoldsOfCoreMembersElsewhereAsync(telling, target.Id, staleSeriesIds, ct);
+        await GiveUpRowsAsync(donorSeriesIds, telling.CoreMemberIds, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
@@ -1315,7 +1869,9 @@ public class SeriesGraphBuilder(
     /// NeighbourTelling never is — that anime's own series is its home; a
     /// FoldedVersion is primary only when nothing else already claims Core,
     /// resolved between two folds by the larger component then the lower
-    /// root (design.md D8, task 6.3).</summary>
+    /// root (design.md D8, task 6.3). A provisional fold, judged from a lean
+    /// row, is never primary and never competes with another fold
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D2).</summary>
     private async Task<SeriesMember> BuildMemberAsync(
         int animeId, TellingBuild telling, int? currentSeriesId, HashSet<int> staleSeriesIds,
         Dictionary<int, List<SeriesMember>> priorRowsByAnimeId, CancellationToken ct)
@@ -1325,6 +1881,7 @@ public class SeriesGraphBuilder(
         {
             MembershipKind.Core => true,
             MembershipKind.NeighbourTelling => false,
+            _ when telling.ProvisionalNeighbourIds.Contains(animeId) => false,
             _ => await ResolveFoldedPrimaryAsync(animeId, telling, currentSeriesId, staleSeriesIds, priorRowsByAnimeId, ct),
         };
 
@@ -1339,6 +1896,73 @@ public class SeriesGraphBuilder(
             VersionSlotKey = telling.VersionSlotKeyByAnimeId.TryGetValue(animeId, out var slotKey) ? slotKey : (int?)null,
             BranchHeadAnimeId = telling.BranchHeadAnimeIdByAnimeId.TryGetValue(animeId, out var branchHead) ? branchHead : (int?)null,
         };
+    }
+
+    /// <summary>A Core membership takes primary away from a fold elsewhere
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D1).
+    /// Every other stored series that still holds one of this build's core
+    /// anime as a <see cref="MembershipKind.FoldedVersion"/> stops calling
+    /// itself that anime's primary series, and from now on holds it as a
+    /// <see cref="MembershipKind.NeighbourTelling"/>, whose tile opens the
+    /// anime's own series. Its group and order stay as they were; the next
+    /// rebuild of that series would classify it the same way.
+    ///
+    /// <see cref="ResolveFoldedPrimaryAsync"/> only settles a fold against
+    /// another fold. Without this, a series built from lean rows (Ranma ½
+    /// 1989, folding in the 2024 seasons before their sequel links were
+    /// stored) kept its primary claim after the anime's own series was built,
+    /// leaving two primary rows.
+    ///
+    /// The rows are changed in place and saved by the caller's own final
+    /// save, so the two can't come apart. <paramref name="targetSeriesId"/>
+    /// and <paramref name="staleSeriesIds"/> (series this build deletes) are
+    /// left out.</summary>
+    private async Task DemoteFoldsOfCoreMembersElsewhereAsync(
+        TellingBuild telling, int targetSeriesId, HashSet<int> staleSeriesIds, CancellationToken ct)
+    {
+        var coreIds = telling.CoreMemberIds.ToList();
+        var excludedSeriesIds = staleSeriesIds.Append(targetSeriesId).ToList();
+
+        var foldsElsewhere = await db.SeriesMembers
+            .Where(sm => coreIds.Contains(sm.AnimeId) &&
+                !excludedSeriesIds.Contains(sm.SeriesId) &&
+                sm.MembershipKind == nameof(MembershipKind.FoldedVersion))
+            .ToListAsync(ct);
+
+        foreach (var fold in foldsElsewhere)
+        {
+            fold.IsPrimary = false;
+            fold.MembershipKind = nameof(MembershipKind.NeighbourTelling);
+        }
+    }
+
+    /// <summary>A donor gives up its rows for <paramref name="animeIds"/>
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D10). Its
+    /// identifier, chosen title and chosen picture stay as they are, and its
+    /// <c>BuiltAt</c> goes to <see cref="DateTimeOffset.MinValue"/>, so
+    /// <c>SeriesService.NeedsBuild</c> and Build all series re-derive it. A
+    /// donor left with no story member at all is an empty shell and is
+    /// deleted. Saved by the caller's own save.</summary>
+    private async Task GiveUpRowsAsync(List<int> seriesIds, IReadOnlyCollection<int> animeIds, CancellationToken ct)
+    {
+        if (seriesIds.Count == 0)
+            return;
+
+        var animeIdSet = animeIds.ToHashSet();
+        var rows = await db.SeriesMembers.Where(sm => seriesIds.Contains(sm.SeriesId)).ToListAsync(ct);
+        db.SeriesMembers.RemoveRange(rows.Where(r => animeIdSet.Contains(r.AnimeId)));
+
+        var seriesWithStoryMembersLeft = rows
+            .Where(r => !animeIdSet.Contains(r.AnimeId) && r.MembershipKind == nameof(MembershipKind.Core))
+            .Select(r => r.SeriesId)
+            .ToHashSet();
+        foreach (var donor in await db.Series.Where(s => seriesIds.Contains(s.Id)).ToListAsync(ct))
+        {
+            if (seriesWithStoryMembersLeft.Contains(donor.Id))
+                donor.BuiltAt = DateTimeOffset.MinValue;
+            else
+                db.Series.Remove(donor);
+        }
     }
 
     /// <summary>The single-component match (design.md D9, task 6.2): the

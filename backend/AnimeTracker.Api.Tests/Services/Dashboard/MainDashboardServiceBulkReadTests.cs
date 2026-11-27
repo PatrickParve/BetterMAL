@@ -11,7 +11,9 @@ namespace AnimeTracker.Api.Tests.Services.Dashboard;
 // MainDashboardService must resolve all three per-entry airing facts — the
 // current-season aired counts, the airing-today slots, and the
 // currently-watching countdowns — through their bulk reads (design.md D6/D7),
-// each exactly once, never per entry.
+// each exactly once, never per entry. The Followed section's break rule
+// (fix-series-links-followed-breaks-and-settings-dot design.md D5) shares the
+// countdowns' next-instant read rather than adding a second one.
 public class MainDashboardServiceBulkReadTests
 {
     private static readonly TimeSpan NextInstantOffset = TimeSpan.FromHours(30);

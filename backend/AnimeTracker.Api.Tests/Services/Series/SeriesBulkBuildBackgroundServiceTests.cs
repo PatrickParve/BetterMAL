@@ -221,6 +221,54 @@ public class SeriesBulkBuildBackgroundServiceTests
         Assert.Equal([1], seriesService.CalledFor); // built its own series rather than skipped as covered
     }
 
+    // fix-series-links-followed-breaks-and-settings-dot design.md D2, task
+    // 3.3: a version neighbour folded in from a lean row is stored as a
+    // FoldedVersion that is never primary, so the anime's own series still
+    // gets built.
+    [Fact]
+    public async Task AnAnimeHeldOnlyAsAProvisionalFoldIsUncoveredAndBuilt()
+    {
+        using var db = CreateDb();
+        db.Series.Add(new SeriesModel { Id = 2, BuiltAt = DateTimeOffset.UtcNow });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 1, SeriesId = 2, IsMainLine = false, Order = 0, IsPrimary = false, MembershipKind = nameof(MembershipKind.FoldedVersion) });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 2, SeriesId = 2, IsMainLine = true, Order = 0, IsPrimary = true });
+        await db.SaveChangesAsync();
+
+        var seriesService = new FakeSeriesService();
+        var trigger = new SeriesBulkBuildTrigger();
+        var tracker = new SeriesBulkBuildProgress();
+
+        await RunOnceAsync(db, [Entry(1)], seriesService, trigger, tracker);
+
+        Assert.Equal([1], seriesService.CalledFor);
+        Assert.Equal(1, tracker.Snapshot.Total);
+    }
+
+    // fix-series-links-followed-breaks-and-settings-dot design.md D3: should
+    // an anime ever hold two primary rows, "covered" is judged on the one the
+    // series read resolves to (its own Core series), not on whichever row
+    // happens to sit in an up-to-date series.
+    [Fact]
+    public async Task AStrayPrimaryFoldInAnUpToDateSeriesDoesNotHideAnOutOfDateOwnSeries()
+    {
+        using var db = CreateDb();
+        db.Series.Add(new SeriesModel { Id = 2, BuiltAt = DateTimeOffset.UtcNow });
+        db.Series.Add(new SeriesModel { Id = 1, BuiltAt = SeriesGraphBuilder.ClassificationRevisedAt - TimeSpan.FromDays(1) });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 2, SeriesId = 2, IsMainLine = true, Order = 0, IsPrimary = true });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 1, SeriesId = 2, IsMainLine = false, Order = 0, IsPrimary = true, MembershipKind = nameof(MembershipKind.FoldedVersion) });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 1, SeriesId = 1, IsMainLine = true, Order = 0, IsPrimary = true });
+        await db.SaveChangesAsync();
+
+        var seriesService = new FakeSeriesService();
+        var trigger = new SeriesBulkBuildTrigger();
+        var tracker = new SeriesBulkBuildProgress();
+
+        await RunOnceAsync(db, [Entry(1), Entry(2)], seriesService, trigger, tracker);
+
+        Assert.Equal([1], seriesService.CalledFor); // anime 2's own series is up to date, anime 1's isn't
+        Assert.Equal(1, tracker.Snapshot.Total);
+    }
+
     [Fact]
     public async Task ASeriesRebuiltEarlierInTheRunShortCircuitsItsOtherMembers()
     {

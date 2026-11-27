@@ -58,7 +58,22 @@ public class MainDashboardService(
         // episode instead of one per card (episode-airing-data), the same
         // shape as AiringScheduleService.GetWeekAsync's single range query.
         var orderedCurrentlyWatching = OrderCurrentlyWatching(caughtUp).ToList();
-        var nextAiringInstantByAnimeId = await scheduleService.NextAiringInstantAsync(orderedCurrentlyWatching.Select(e => e.Anime).ToList(), now, ct);
+
+        // Season membership is derived from AiredFrom rather than the cached
+        // SeasonAnimeListing rows: those only exist for seasons the user has
+        // browsed, which would make this section's contents depend on
+        // unrelated navigation history instead of each anime's own data.
+        // Picked here, ahead of the next-instant read, so that one read
+        // answers both the countdowns and the break rule below.
+        var currentSeasonCandidates = entries
+            .Where(e => e.Anime.AiringStatus == "currently_airing"
+                || (e.Anime.AiredFrom is { } from
+                    && from <= today
+                    && SeasonCalendar.GetSeasonFor(from) == currentSeasonQuarter))
+            .ToList();
+
+        var nextAiringInstantByAnimeId = await scheduleService.NextAiringInstantAsync(
+            orderedCurrentlyWatching.Concat(currentSeasonCandidates).Select(e => e.Anime).DistinctBy(a => a.Id).ToList(), now, ct);
         foreach (var e in orderedCurrentlyWatching)
         {
             currentlyWatching.Add(new CurrentlyWatchingItemDto(
@@ -109,16 +124,9 @@ public class MainDashboardService(
                 slot.AnimeId, slot.Title, slot.EnglishTitle, slot.PictureUrl, slot.LocalTime, slot.EpisodeNumber, slot.EpisodeNumberEnd))
             .ToList();
 
-        // Season membership is derived from AiredFrom rather than the cached
-        // SeasonAnimeListing rows: those only exist for seasons the user has
-        // browsed, which would make this section's contents depend on
-        // unrelated navigation history instead of each anime's own data.
         var currentSeason = new List<CurrentSeasonItemDto>();
-        foreach (var e in entries
-                     .Where(e => e.Anime.AiringStatus == "currently_airing"
-                         || (e.Anime.AiredFrom is { } from
-                             && from <= today
-                             && SeasonCalendar.GetSeasonFor(from) == currentSeasonQuarter))
+        foreach (var e in currentSeasonCandidates
+                     .Where(e => !IsOnBreak(e.Anime, nextAiringInstantByAnimeId, now))
                      .OrderBy(e => e.Anime.Title, StringComparer.OrdinalIgnoreCase))
         {
             currentSeason.Add(new CurrentSeasonItemDto(
@@ -136,6 +144,22 @@ public class MainDashboardService(
 
         return new MainDashboardDto(currentlyWatching, airingTodayDtos, currentSeason);
     }
+
+    // main-dashboard "Followed shows airing" (design.md D5): how far away a
+    // show's next stored episode may be before the show counts as on a break.
+    private static readonly TimeSpan FollowedBreakThreshold = TimeSpan.FromDays(20);
+
+    // On a break: its next stored episode airs more than FollowedBreakThreshold
+    // from now. Judged at read time against the stored rows, so a show comes
+    // back as soon as its next episode is near, with nothing refreshed. A show
+    // with no upcoming row is never on a break (its schedule may just be
+    // missing from AniList), and neither is one MAL reports as finished. Used
+    // by the Followed section only; Currently watching and Airing today keep
+    // their own rules.
+    private static bool IsOnBreak(AnimeMetadata anime, Dictionary<int, DateTimeOffset> nextAiringInstantByAnimeId, DateTimeOffset now) =>
+        anime.AiringStatus != "finished_airing"
+        && nextAiringInstantByAnimeId.TryGetValue(anime.Id, out var next)
+        && next > now + FollowedBreakThreshold;
 
     // Internal so MainDashboardServiceOrderingTests can assert the rule
     // against plain UserAnimeEntry objects without standing up the fakes

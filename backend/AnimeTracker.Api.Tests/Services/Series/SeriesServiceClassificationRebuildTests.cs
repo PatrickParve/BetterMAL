@@ -117,6 +117,39 @@ public class SeriesServiceClassificationRebuildTests
         Assert.Equal(freshBuiltAt, stored.BuiltAt); // unchanged: no rebuild happened
     }
 
+    // fix-series-links-followed-breaks-and-settings-dot design.md D11, task
+    // 9.4: the bump to the ship date of side series, crossovers and the
+    // side-tagged bridge rule. A series built a minute before it re-derives on
+    // its next read; one built a minute after is served as stored.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public async Task TheSideSeriesRevisionRebuildsOnlyWhatWasBuiltBeforeIt(int minutesFromRevision, bool expectRebuild)
+    {
+        Assert.Equal(new DateTimeOffset(2026, 11, 22, 19, 15, 0, TimeSpan.Zero), SeriesGraphBuilder.ClassificationRevisedAt);
+        Assert.True(SeriesGraphBuilder.ClassificationRevisedAt <= DateTimeOffset.UtcNow); // in the past, or every read would rebuild
+
+        using var db = CreateDb();
+        var seasonOne = Anime(1, new DateOnly(2018, 1, 1));
+        var seasonTwo = Anime(2, new DateOnly(2019, 1, 1));
+        seasonOne.RelatedAnime.Add(new AnimeRelatedAnime { AnimeId = 1, RelatedAnimeId = 2, RelationType = "sequel", Title = "Season Two" });
+        db.AnimeMetadata.AddRange(seasonOne, seasonTwo);
+
+        var builtAt = SeriesGraphBuilder.ClassificationRevisedAt.AddMinutes(minutesFromRevision);
+        db.Series.Add(new SeriesModel { Id = 1, BuiltAt = builtAt });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 1, SeriesId = 1, IsMainLine = true, Order = 0, IsPrimary = true });
+        db.SeriesMembers.Add(new SeriesMember { AnimeId = 2, SeriesId = 1, IsMainLine = true, Order = 1, IsPrimary = true });
+        await db.SaveChangesAsync();
+
+        await CreateService(db).GetSeriesAsync(1);
+
+        var stored = await db.Series.AsNoTracking().SingleAsync(s => s.Id == 1);
+        if (expectRebuild)
+            Assert.True(stored.BuiltAt > SeriesGraphBuilder.ClassificationRevisedAt);
+        else
+            Assert.Equal(builtAt, stored.BuiltAt);
+    }
+
     private sealed class FakeMetadataRefreshService : IMetadataRefreshService
     {
         public Task RefreshStaleBatchAsync(int batchSize, int? skipAnimeId, MalCallTally tally, CancellationToken ct = default) =>

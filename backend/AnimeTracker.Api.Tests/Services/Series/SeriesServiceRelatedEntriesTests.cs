@@ -131,6 +131,80 @@ public class SeriesServiceRelatedEntriesTests
         Assert.Equal(2, dto.Stats.MainLineCount);
     }
 
+    // fix-series-links-followed-breaks-and-settings-dot design.md D7, task 7.2:
+    // the Nisekoimonogatari PV, linked by `other` to Nisekoi and to
+    // Bakemonogatari, belongs to neither series and shows on both pages under
+    // Other, opening its own detail page and counted nowhere.
+    private static void SeedNisekoiMonogatari(AnimeTrackerDbContext db, string pvRelation = "other")
+    {
+        var bakemonogatari = Anime(5081, "tv", malScore: 8.0);
+        var nisemonogatari = Anime(11597, "tv", malScore: 8.0);
+        var nisekoi = Anime(18897, "tv", malScore: 7.0);
+        var nisekoi2 = Anime(27787, "tv", malScore: 7.0);
+        var pv = Anime(30514, "pv", malScore: 10.0);
+        Relate(bakemonogatari, nisemonogatari, "sequel");
+        Relate(nisemonogatari, bakemonogatari, "prequel");
+        Relate(nisekoi, nisekoi2, "sequel");
+        Relate(nisekoi2, nisekoi, "prequel");
+        Relate(pv, nisekoi, pvRelation);
+        Relate(pv, bakemonogatari, pvRelation);
+        if (pvRelation == "other")
+        {
+            Relate(nisekoi, pv, "other");
+            Relate(bakemonogatari, pv, "other");
+        }
+        db.AnimeMetadata.AddRange(bakemonogatari, nisemonogatari, nisekoi, nisekoi2, pv);
+    }
+
+    [Theory]
+    [InlineData(5081)]
+    [InlineData(18897)]
+    public async Task ACrossoverPvIsARelatedEntryUnderOtherOnBothFranchisesPages(int seriesAnimeId)
+    {
+        using var db = CreateDb();
+        SeedNisekoiMonogatari(db);
+        await db.SaveChangesAsync();
+
+        var dto = await CreateService(db).GetSeriesAsync(seriesAnimeId);
+
+        var pv = Assert.Single(dto.Extras, e => e.AnimeId == 30514);
+        Assert.True(pv.IsRelatedEntry);
+        Assert.False(pv.OpensOwnSeries);
+        Assert.Equal(nameof(RelationGroup.Other), pv.RelationGroup);
+        Assert.Equal(2, dto.Stats.MainLineCount);
+        Assert.Equal(0, dto.Stats.ExtrasCount);
+        Assert.Equal(2, dto.Scores.MalAll.ScoredCount); // the PV's 10.0 counts nowhere
+        int[] otherFranchiseIds = seriesAnimeId == 5081 ? [18897, 27787] : [5081, 11597];
+        Assert.DoesNotContain(dto.MainLine.Concat(dto.Extras), e => otherFranchiseIds.Contains(e.AnimeId));
+    }
+
+    // A song or PV that MAL links with a story relation is listed too, and
+    // still under Other: a crossover is no side story of either franchise.
+    [Fact]
+    public async Task ACrossoverLinkedByAStoryRelationIsStillListedUnderOther()
+    {
+        using var db = CreateDb();
+        SeedNisekoiMonogatari(db, pvRelation: "side_story");
+        await db.SaveChangesAsync();
+
+        var dto = await CreateService(db).GetSeriesAsync(5081);
+
+        var pv = Assert.Single(dto.Extras, e => e.AnimeId == 30514);
+        Assert.True(pv.IsRelatedEntry);
+        Assert.Equal(nameof(RelationGroup.Other), pv.RelationGroup);
+        Assert.Equal(0, dto.Stats.ExtrasCount);
+    }
+
+    [Fact]
+    public async Task TheSeriesReadForACrossoverReportsThatItBelongsToNoSeries()
+    {
+        using var db = CreateDb();
+        SeedNisekoiMonogatari(db);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<SeriesNotFoundException>(() => CreateService(db).GetSeriesAsync(30514));
+    }
+
     private sealed class NoOpRefreshService : IMetadataRefreshService
     {
         public Task RefreshStaleBatchAsync(int batchSize, int? skipAnimeId, MalCallTally tally, CancellationToken ct = default) =>

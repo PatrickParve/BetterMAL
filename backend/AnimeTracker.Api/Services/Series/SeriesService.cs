@@ -125,8 +125,11 @@ public class SeriesService(
                     // is what lets a first visit self-heal instead of always
                     // depending on the user clicking Rebuild.
                     var built = await graphBuilder.BuildWithResultAsync(animeId, fetchBudget, probeBudget, expandLeanMembers: true, ct);
-                    buildFellShort = built.Series is null && built.TraversalIncomplete;
-                    series = built.Series ?? series;
+                    buildFellShort = built.Series is null && built.TraversalIncomplete && !built.SeedIsCrossover;
+                    // A crossover song or PV belongs to no series, whatever was
+                    // stored for it before
+                    // (fix-series-links-followed-breaks-and-settings-dot design.md D7).
+                    series = built.SeedIsCrossover ? null : built.Series ?? series;
                 }
             }
         }
@@ -147,23 +150,22 @@ public class SeriesService(
         series is null || series.IsPartial || series.BuiltAt < DateTimeOffset.UtcNow - StaleAfter
         || series.BuiltAt < SeriesGraphBuilder.ClassificationRevisedAt;
 
-    // Filtered to IsPrimary (split-series-by-version task 7.1): an anime can
-    // now hold more than one membership (its own telling, plus any other
-    // telling it's a shared or boundary member of), and every "the series for
-    // this anime" lookup resolves to the one series-versions capability marks
-    // primary.
+    // Resolved to the primary membership (split-series-by-version task 7.1):
+    // an anime can hold more than one membership (its own series, plus any
+    // other series that holds it as a version neighbour), and every "the
+    // series for this anime" lookup resolves to the one the series-versions
+    // capability marks primary. Should two rows ever both be marked primary,
+    // SeriesPrimaryMembership picks the same one every time
+    // (fix-series-links-followed-breaks-and-settings-dot design.md D3).
     public async Task<int?> FindSeriesIdAsync(int animeId, CancellationToken ct = default) =>
         await db.SeriesMembers.AsNoTracking()
-            .Where(m => m.AnimeId == animeId && m.IsPrimary)
+            .PrimaryMembershipsOf(animeId)
             .Select(m => (int?)m.SeriesId)
             .FirstOrDefaultAsync(ct);
 
     private async Task<SeriesEntity?> FindSeriesAsync(int animeId, CancellationToken ct)
     {
-        var seriesId = await db.SeriesMembers.AsNoTracking()
-            .Where(m => m.AnimeId == animeId && m.IsPrimary)
-            .Select(m => (int?)m.SeriesId)
-            .FirstOrDefaultAsync(ct);
+        var seriesId = await FindSeriesIdAsync(animeId, ct);
 
         return seriesId is null
             ? null
@@ -441,26 +443,32 @@ public class SeriesService(
     /// fetched. Never requires a fetch: an outgoing far end with no cache row
     /// renders from the relation row's own snapshot. Excludes anything
     /// already a member of this series (task 7.4's "shown once, as a
-    /// member").</summary>
+    /// member").
+    ///
+    /// A song or PV that isn't a member is listed too, under Other, whatever
+    /// relation links it, story relations included: a crossover belongs to
+    /// no series and shows on each franchise's page this way
+    /// (fix-series-links-followed-breaks-and-settings-dot design.md D7).</summary>
     private async Task<List<RelatedEntryCandidate>> ProjectRelatedEntriesAsync(
         List<SeriesMember> mainLineMembers, HashSet<int> memberAnimeIds, CancellationToken ct)
     {
         var mainLineIds = mainLineMembers.Select(m => m.AnimeId).ToHashSet();
 
-        var outgoing = mainLineMembers
+        var outgoingCandidates = mainLineMembers
             .SelectMany(m => m.Anime.RelatedAnime
-                .Where(r => !SeriesRelations.TraversalSet.Contains(r.RelationType) && !memberAnimeIds.Contains(r.RelatedAnimeId))
+                .Where(r => !memberAnimeIds.Contains(r.RelatedAnimeId))
                 .Select(r => (FarEndId: r.RelatedAnimeId, r.RelationType, r.Title, r.PictureUrl, r.MediaType)))
             .ToList();
 
         var incoming = await db.AnimeRelatedAnime.AsNoTracking()
             .Where(r => mainLineIds.Contains(r.RelatedAnimeId) &&
-                !SeriesRelations.TraversalSet.Contains(r.RelationType) &&
+                (!SeriesRelations.TraversalSet.Contains(r.RelationType) ||
+                    SeriesRelations.CompanionMediaTypes.Contains(r.Anime.MediaType ?? "")) &&
                 !memberAnimeIds.Contains(r.AnimeId))
             .Select(r => new { r.AnimeId, r.RelationType })
             .ToListAsync(ct);
 
-        var farEndIds = outgoing.Select(o => o.FarEndId).Concat(incoming.Select(r => r.AnimeId)).Distinct().ToList();
+        var farEndIds = outgoingCandidates.Select(o => o.FarEndId).Concat(incoming.Select(r => r.AnimeId)).Distinct().ToList();
         if (farEndIds.Count == 0)
             return [];
 
@@ -468,6 +476,15 @@ public class SeriesService(
             .Include(a => a.UserEntry)
             .Where(a => farEndIds.Contains(a.Id))
             .ToDictionaryAsync(a => a.Id, ct);
+
+        // A story relation to a non-member is listed only when its far end is a
+        // song or PV (by its cached row, else by the relation row's snapshot).
+        var outgoing = outgoingCandidates
+            .Where(o => !SeriesRelations.TraversalSet.Contains(o.RelationType) ||
+                SeriesRelations.IsCompanionMedia(cachedFarEnds.TryGetValue(o.FarEndId, out var farEnd) ? farEnd.MediaType : o.MediaType))
+            .ToList();
+        if (outgoing.Count == 0 && incoming.Count == 0)
+            return [];
 
         var edgesByFarEndId = new Dictionary<int, List<(string RelationType, bool ExtraIsOwner)>>();
         foreach (var edge in outgoing)
@@ -483,11 +500,17 @@ public class SeriesService(
             list.Add((row.RelationType, ExtraIsOwner: true)); // the far end owns this edge
         }
 
+        // Only a song or PV's story relations reach this far, and they read as Other.
+        static RelationGroup GroupOf((string RelationType, bool ExtraIsOwner) edge) =>
+            SeriesRelations.IsTraversable(edge.RelationType)
+                ? RelationGroup.Other
+                : SeriesRelations.ResolveDirectional(edge.RelationType, edge.ExtraIsOwner);
+
         var candidates = new List<RelatedEntryCandidate>();
         foreach (var (farEndId, edges) in edgesByFarEndId)
         {
-            var winningEdge = edges.OrderBy(e => SeriesRelationGroupOrder.GroupOf(SeriesRelations.ResolveDirectional(e.RelationType, e.ExtraIsOwner))).First();
-            var group = SeriesRelations.ResolveDirectional(winningEdge.RelationType, winningEdge.ExtraIsOwner);
+            var winningEdge = edges.OrderBy(e => SeriesRelationGroupOrder.GroupOf(GroupOf(e))).First();
+            var group = GroupOf(winningEdge);
             var anime = cachedFarEnds.TryGetValue(farEndId, out var cached)
                 ? cached
                 : BuildSyntheticRelatedAnime(farEndId, outgoing);

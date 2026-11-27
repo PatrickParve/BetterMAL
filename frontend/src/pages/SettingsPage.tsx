@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   acceptAllHeldChanges,
@@ -184,13 +184,6 @@ const RECONCILIATION_CHANGE_TYPE_LABELS: Record<ReconciliationDiffChangeType, st
   RemovedOnMal: 'Removed on MyAnimeList',
 }
 
-// How long a completed outcome has to stay visible on this page before the
-// reporting effect (below, design.md D9) reports it as seen — long enough
-// that landing on the page is good evidence it was actually looked at,
-// rather than an instant poll marking it seen and clearing the navbar's dot
-// before I noticed anything.
-const OUTCOME_SEEN_DWELL_MS = 3000
-
 // The shared background-job readout (design.md decision 10, extended by
 // report-jobs-and-lost-mal-connection design.md D17): the wording beside a
 // JobProgressTrack (navbar-settings-status-indicator design.md D10), used
@@ -221,9 +214,9 @@ function JobProgress({
 }) {
   // Whether a completed run shows at all is decided once — the first time
   // this run (identified by finishedAt) is seen — and frozen for the rest of
-  // this page load: the reporting effect below marking it seen a few seconds
-  // from now must not make this row vanish out from under someone still
-  // looking at it. A run already reported seen before this page loaded (an
+  // this page load: the reporting effect below marking it seen the moment
+  // the page shows it must not make this row vanish out from under someone
+  // still looking at it. A run already reported seen before this page loaded (an
   // earlier visit's report already landed, or the app itself started with
   // it already flagged) never shows at all; a fresh one stays visible for
   // the rest of this page's life regardless of what gets reported meanwhile,
@@ -378,6 +371,7 @@ export function SettingsPage() {
     failed: appStatusFailed,
     retry: retryAppStatus,
     applyJob,
+    applyJobOutcomeSeen,
     applyWeeklyOutcomeSeen,
   } = useAppStatus()
 
@@ -461,74 +455,48 @@ export function SettingsPage() {
     }
   }, [appStatus])
 
-  // Reports what this page is showing as seen (design.md D9), after it's
-  // been showing it a little while (OUTCOME_SEEN_DWELL_MS) — long enough to
-  // be sure I was actually on the page and not just a moment's poll —
-  // deriving the outcomes not yet seen from the shared status and skipping
-  // any already scheduled in this page's lifetime (a run's
-  // finishedAt/lastRunAt is a stable key: scheduledOutcomesRef tracks
-  // in-flight timers across every poll tick, which is why this can't just
-  // use a plain state/effect pair — a poll landing mid-wait must not restart
-  // the clock, and one landing after the server's flag flips must not
-  // schedule a second report). Merges a successful report back into the
-  // shared status at once so the navbar's dot clears without waiting for the
-  // next poll; a failed report forgets its key so the next poll retries.
-  // Leaving the page before the wait elapses cancels it — the countdown
-  // starts over on the next visit. Either way this says nothing to the
-  // reader, and JobProgress's own row is unaffected by any of it once shown
-  // (frozen at first sight, above).
-  const scheduledOutcomesRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
-  const appStatusRef = useRef(appStatus)
-  useEffect(() => {
-    appStatusRef.current = appStatus
-  }, [appStatus])
-  useEffect(() => {
-    const scheduled = scheduledOutcomesRef.current
-    return () => {
-      for (const timeoutId of scheduled.values()) clearTimeout(timeoutId)
-      scheduled.clear()
-    }
-  }, [])
-  useEffect(() => {
-    if (!appStatus) return
-    const scheduled = scheduledOutcomesRef.current
+  // Reports what this page is showing as seen (design.md D9) as soon as it
+  // shows it: on opening, every outcome already here, and while it's open,
+  // each further one as its job ends. There is no wait on the page, so a
+  // quick visit clears the navbar's dot. Each outcome is reported once per
+  // page lifetime, keyed by its run (finishedAt, or the weekly check's
+  // lastRunAt) in reportedOutcomesRef across every poll. A failed report
+  // forgets its key, so the next poll's read tries again, and says nothing.
+  // Leaving the page cancels nothing: a report already sent still reaches
+  // the server.
+  //
+  // It starts once the page itself has loaded, so every JobProgress row has
+  // first seen its run as not yet seen (and frozen there, above) before
+  // anything marks it seen. It marks the shared status seen as it reports,
+  // and again whenever a poll still says unseen while that report is out or
+  // has landed, rather than waiting for the answer. As a layout effect this
+  // happens before the browser paints, so the dot never shows for an
+  // outcome this page is showing.
+  const reportedOutcomesRef = useRef<Set<string>>(new Set())
+  useLayoutEffect(() => {
+    if (loading || !appStatus) return
+    const reported = reportedOutcomesRef.current
     const outcomes = unseenOutcomes(appStatus)
 
     for (const { name, finishedAt } of outcomes.jobs) {
       const key = `${name}:${finishedAt}`
-      if (scheduled.has(key)) continue
-      scheduled.set(
-        key,
-        setTimeout(() => {
-          scheduled.delete(key)
-          reportOutcomesSeen({ jobs: [{ name, finishedAt }] })
-            .then(() => {
-              const current = appStatusRef.current?.jobs[name]
-              if (current && current.finishedAt === finishedAt) applyJob(name, { ...current, outcomeSeen: true })
-            })
-            .catch(() => {})
-        }, OUTCOME_SEEN_DWELL_MS),
-      )
+      if (!reported.has(key)) {
+        reported.add(key)
+        reportOutcomesSeen({ jobs: [{ name, finishedAt }] }).catch(() => reported.delete(key))
+      }
+      applyJobOutcomeSeen(name, finishedAt)
     }
 
     const weeklyLastRunAt = outcomes.weeklyCheckLastRunAt
     if (weeklyLastRunAt !== null) {
       const key = `weekly:${weeklyLastRunAt}`
-      if (!scheduled.has(key)) {
-        scheduled.set(
-          key,
-          setTimeout(() => {
-            scheduled.delete(key)
-            reportOutcomesSeen({ weeklyCheckLastRunAt: weeklyLastRunAt })
-              .then(() => {
-                if (appStatusRef.current?.weeklyCheck?.lastRunAt === weeklyLastRunAt) applyWeeklyOutcomeSeen()
-              })
-              .catch(() => {})
-          }, OUTCOME_SEEN_DWELL_MS),
-        )
+      if (!reported.has(key)) {
+        reported.add(key)
+        reportOutcomesSeen({ weeklyCheckLastRunAt: weeklyLastRunAt }).catch(() => reported.delete(key))
       }
+      applyWeeklyOutcomeSeen(weeklyLastRunAt)
     }
-  }, [appStatus, applyJob, applyWeeklyOutcomeSeen])
+  }, [loading, appStatus, applyJobOutcomeSeen, applyWeeklyOutcomeSeen])
 
   async function handleSyncNow() {
     if (startingSyncNow || appStatus?.jobs.syncNow.phase === 'Running') return
@@ -786,8 +754,7 @@ export function SettingsPage() {
     setImportDetailsOpen(false)
     try {
       setImportStatus(await dismissTransferImport(run))
-      const current = appStatusRef.current?.jobs.fileImport
-      if (current && current.finishedAt === run) applyJob('fileImport', { ...current, outcomeSeen: true })
+      applyJobOutcomeSeen('fileImport', run)
     } catch {
       setClosedImportRun(null)
       setImportCloseError("Couldn't close this. Please try again.")

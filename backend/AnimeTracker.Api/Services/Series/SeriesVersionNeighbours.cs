@@ -27,7 +27,17 @@ namespace AnimeTracker.Api.Services.Series;
 /// relation back at a member — because <c>AnimeRelatedAnime</c> can be
 /// one-sided the same way story relations already are
 /// (rebuild-series-by-story-component design.md D3: "in both directions";
-/// task 4.2).</summary>
+/// task 4.2).
+///
+/// A story relation counts whichever row stores it
+/// (fix-series-links-followed-breaks-and-settings-dot design.md D2): the
+/// caller passes the candidates some other anime's row names in a story
+/// relation. A candidate whose cached row holds no relations at all is
+/// <i>lean</i>, saved from a listing rather than fetched in full, so "no story
+/// relation" can't be read from it. Unless a story relation elsewhere names
+/// it, it folds in <see cref="Neighbour.IsProvisional"/>: never its primary
+/// series. The builder tries to fetch such a row in full before classifying
+/// it.</summary>
 internal static class SeriesVersionNeighbours
 {
     internal sealed class Neighbour
@@ -35,13 +45,25 @@ internal static class SeriesVersionNeighbours
         public required int AnimeId { get; init; }
         public required MembershipKind MembershipKind { get; init; }
         public required AnimeMetadata Anime { get; init; }
+
+        /// <summary>A <see cref="MembershipKind.FoldedVersion"/> judged from a
+        /// lean row (design.md D2). Stored with <c>IsPrimary = false</c>, so the
+        /// anime's own series is still built when it is next asked for.</summary>
+        public bool IsProvisional { get; init; }
     }
+
+    /// <summary>A cached row that holds no relations of any kind: saved from a
+    /// listing, never fetched in full.</summary>
+    internal static bool IsLean(AnimeMetadata anime) => anime.RelatedAnime.Count == 0;
 
     /// <summary><paramref name="cachedNeighbours"/> need only contain the
     /// version-relation far ends that actually have a cached row — any
     /// candidate absent from it is silently excluded from the result, exactly
-    /// as a neighbour with no cached metadata row should be.</summary>
-    internal static List<Neighbour> Classify(List<AnimeMetadata> componentMembers, List<AnimeMetadata> cachedNeighbours)
+    /// as a neighbour with no cached metadata row should be.
+    /// <paramref name="namedByStoryRelation"/> holds the candidates that a story
+    /// relation stored on any row points at.</summary>
+    internal static List<Neighbour> Classify(
+        List<AnimeMetadata> componentMembers, List<AnimeMetadata> cachedNeighbours, IReadOnlySet<int>? namedByStoryRelation = null)
     {
         var componentMemberIds = componentMembers.Select(m => m.Id).ToHashSet();
 
@@ -67,12 +89,14 @@ internal static class SeriesVersionNeighbours
             if (!cachedNeighbourById.TryGetValue(candidateId, out var neighbourMetadata))
                 continue;
 
-            var hasOwnStoryRelation = neighbourMetadata.RelatedAnime.Any(r => SeriesRelations.IsTraversable(r.RelationType));
+            var hasOwnStoryRelation = neighbourMetadata.RelatedAnime.Any(r => SeriesRelations.IsTraversable(r.RelationType)) ||
+                namedByStoryRelation?.Contains(candidateId) == true;
             neighbours.Add(new Neighbour
             {
                 AnimeId = candidateId,
                 Anime = neighbourMetadata,
                 MembershipKind = hasOwnStoryRelation ? MembershipKind.NeighbourTelling : MembershipKind.FoldedVersion,
+                IsProvisional = !hasOwnStoryRelation && IsLean(neighbourMetadata),
             });
         }
 

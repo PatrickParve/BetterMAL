@@ -65,13 +65,18 @@ internal sealed class SetupLibrary
             .Where(listIds.Contains)
             .ToHashSet();
 
-        var covered = (await db.SeriesMembers.AsNoTracking()
-                .Where(m => m.IsPrimary)
-                .Join(db.Series.AsNoTracking(), m => m.SeriesId, s => s.Id, (m, s) => new { m.AnimeId, s.BuiltAt, s.IsPartial })
-                .Where(x => x.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt && !x.IsPartial)
-                .Select(x => x.AnimeId)
-                .ToListAsync(ct))
-            .Where(listIds.Contains)
+        // Judged on the anime's primary series as the series read resolves it
+        // (fix-series-links-followed-breaks-and-settings-dot design.md D3), so
+        // every primary row is loaded before the pick, not only complete ones.
+        var primaryRows = await db.SeriesMembers.AsNoTracking()
+            .Where(m => m.IsPrimary)
+            .Join(db.Series.AsNoTracking(), m => m.SeriesId, s => s.Id,
+                (m, s) => new { m.AnimeId, m.SeriesId, m.MembershipKind, s.BuiltAt, s.IsPartial })
+            .ToListAsync(ct);
+        var covered = SeriesPrimaryMembership
+            .PickPerAnime(primaryRows.Where(r => listIds.Contains(r.AnimeId)), r => r.AnimeId, r => r.MembershipKind, r => r.SeriesId)
+            .Where(kvp => kvp.Value.BuiltAt >= SeriesGraphBuilder.ClassificationRevisedAt && !kvp.Value.IsPartial)
+            .Select(kvp => kvp.Key)
             .ToHashSet();
 
         return new SetupLibrary { Anime = anime, Marked = marked, Covered = covered };

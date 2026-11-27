@@ -14,7 +14,8 @@ type AppStatusContextValue = {
   // server next becomes reachable.
   retry: () => void
   applyJob: <K extends keyof AppStatusJobsDto>(key: K, dto: AppStatusJobsDto[K]) => void
-  applyWeeklyOutcomeSeen: () => void
+  applyJobOutcomeSeen: (key: keyof AppStatusJobsDto, finishedAt: string) => void
+  applyWeeklyOutcomeSeen: (lastRunAt: string) => void
 }
 
 const AppStatusContext = createContext<AppStatusContextValue | null>(null)
@@ -112,13 +113,26 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Merges the weekly check's own seen report at once, the same way applyJob
-  // does for a job (design.md D9): the Settings page reports it as it shows
-  // it, and the navbar's indicator clears in the same render rather than
-  // waiting for the next poll.
-  const applyWeeklyOutcomeSeen = useCallback(() => {
+  // Marks one ended run's outcome as seen (design.md D9), so the navbar's
+  // indicator clears in the same render rather than waiting for the next
+  // poll. Only while that run, by its finishedAt, is still the one held: a
+  // newer run a poll has already brought in keeps its own state. Read
+  // against the latest status, not a page's snapshot, so a report whose
+  // page has since closed still merges correctly.
+  const applyJobOutcomeSeen = useCallback((key: keyof AppStatusJobsDto, finishedAt: string) => {
     setStatus((prev) => {
-      if (!prev?.weeklyCheck) return prev
+      const job = prev?.jobs[key]
+      if (!prev || !job || job.finishedAt !== finishedAt || job.outcomeSeen) return prev
+      const next = { ...prev, jobs: { ...prev.jobs, [key]: { ...job, outcomeSeen: true } } }
+      statusRef.current = next
+      return next
+    })
+  }, [])
+
+  // The same for the weekly check's own failure, by its lastRunAt.
+  const applyWeeklyOutcomeSeen = useCallback((lastRunAt: string) => {
+    setStatus((prev) => {
+      if (!prev?.weeklyCheck || prev.weeklyCheck.lastRunAt !== lastRunAt || prev.weeklyCheck.outcomeSeen) return prev
       const next = { ...prev, weeklyCheck: { ...prev.weeklyCheck, outcomeSeen: true } }
       statusRef.current = next
       return next
@@ -126,8 +140,8 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ status, failed, refresh, retry, applyJob, applyWeeklyOutcomeSeen }),
-    [status, failed, refresh, retry, applyJob, applyWeeklyOutcomeSeen],
+    () => ({ status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen }),
+    [status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen],
   )
 
   return <AppStatusContext.Provider value={value}>{children}</AppStatusContext.Provider>
