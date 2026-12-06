@@ -185,7 +185,29 @@ public record ScopeOptionsDto(List<string> TopAnime, List<string> Rewatched);
 
 public record ScoreDistributionBucketDto(int Score, int Count);
 
-public record ScoreDistributionDto(List<ScoreDistributionBucketDto> Buckets, double? MeanScore);
+/// <summary>One scored anime on the profile's all-time score board, carrying
+/// only what the board draws and orders its slots by (add-profile-score-board
+/// design.md D2). <c>MyRank</c> is the anime's place in my whole-list
+/// ranking, the same rank a recap row carries, and is null for an anime the
+/// ranking leaves out, such as a scored Plan to watch or not-yet-aired
+/// entry.</summary>
+public record ScoreBoardItemDto(
+    int AnimeId,
+    string Title,
+    string? EnglishTitle,
+    string? PictureUrl,
+    int MyScore,
+    int? MyRank);
+
+/// <summary><c>Items</c> are the anime behind the buckets' counts: every
+/// entry with a score, whatever its status, built from the same list the
+/// buckets are counted from, so a score board slot and its distribution row
+/// can never disagree (add-profile-score-board design.md D1). They are sent
+/// in anime-id order; the client orders each slot.</summary>
+public record ScoreDistributionDto(
+    List<ScoreDistributionBucketDto> Buckets,
+    double? MeanScore,
+    List<ScoreBoardItemDto> Items);
 
 /// <summary><c>IsCompleted</c> is the server-computed "may this MAL score be
 /// shown under 'always show completed scores'" flag — true for Completed

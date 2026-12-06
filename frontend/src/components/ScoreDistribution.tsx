@@ -30,23 +30,31 @@ type ScoreDistributionProps = {
 // shape); rendered highest first.
 //
 // `hrefForScore` (design.md decision 6) makes each row a link into my list
-// scoped to that score, used only by the recap page — left unset, the
-// profile page's block renders exactly as it did before this existed. A
-// bucket with nothing in it has no anime to lead to, so it keeps the same
-// accent highlight as the rows around it but renders as an unlinked `<div>`
-// rather than a `<Link>`.
+// scoped to that score: the recap's links carry its period's scope, the
+// profile's cover my whole list. A bucket with nothing in it has no anime to
+// lead to, so it keeps the same accent highlight as the rows around it but
+// renders as an unlinked `<div>` rather than a `<Link>`. Outside the compact
+// block, link rows are drawn at the profile's density
+// (`score-distribution--followable`, add-profile-score-board design.md D6),
+// which takes the highlight's room out of the row spacing so the block grows
+// no taller.
 //
 // `tiered` (design.md decision 5) colours each row's bar and label by the
-// same scoreTier the score board reads, rather than the flat accent — used
-// only by the recap page, so the profile page's whole-list distribution,
-// which never sets it, renders exactly as it did before this existed.
+// same scoreTier the score board reads, rather than the flat accent. Both
+// pages set it, so their blocks and the boards they open share one set of
+// colours.
 export function ScoreDistribution({ buckets, meanScore, scoredCount, compact, hrefForScore, tiered }: ScoreDistributionProps) {
   const totalRated = buckets.reduce((sum, b) => sum + b.count, 0)
   const maxBucketCount = Math.max(0, ...buckets.map((b) => b.count))
+  const blockClass = compact
+    ? 'score-distribution score-distribution--compact'
+    : hrefForScore
+      ? 'score-distribution score-distribution--followable'
+      : 'score-distribution'
 
   return (
     <>
-      <div className={compact ? 'score-distribution score-distribution--compact' : 'score-distribution'}>
+      <div className={blockClass}>
         {[...buckets].reverse().map((bucket) => {
           const share = formatShare(bucket.count, totalRated)
           const tierClass = tiered ? ` score-distribution__row--tiered score-distribution__row--tier-${scoreTier(bucket.score)}` : ''

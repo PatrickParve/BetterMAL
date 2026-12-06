@@ -94,7 +94,7 @@ public class ProfileService(
             recentActivity,
             BuildTopAnimeSection(entries, rankingSnapshot, TopAnimeMediaTypeScope.All),
             BuildRewatchedSection(entries, TopAnimeMediaTypeScope.All),
-            BuildScoreDistribution(entries),
+            BuildScoreDistribution(entries, rankingSnapshot),
             theyLikedItIDidnt,
             iLikedItTheyDidnt,
             favouriteSeasons,
@@ -597,7 +597,11 @@ public class ProfileService(
         return new ScopeOptionsDto(topAnime, rewatched);
     }
 
-    private static ScoreDistributionDto BuildScoreDistribution(List<UserAnimeEntry> entries)
+    // The items come from the same scored list the buckets count, so each
+    // score's items number exactly its bucket's count (add-profile-score-board
+    // design.md D1/D2). They go out in anime-id order so the payload is
+    // stable; the board orders each slot itself, as the recap's does.
+    private static ScoreDistributionDto BuildScoreDistribution(List<UserAnimeEntry> entries, AnimeRankingSnapshot rankingSnapshot)
     {
         var scored = entries.Where(e => e.MyScore is not null).ToList();
         var counts = scored.GroupBy(e => e.MyScore!.Value).ToDictionary(g => g.Key, g => g.Count());
@@ -608,7 +612,14 @@ public class ProfileService(
 
         var meanScore = scored.Count > 0 ? Math.Round(scored.Average(e => e.MyScore!.Value), 2) : (double?)null;
 
-        return new ScoreDistributionDto(buckets, meanScore);
+        var items = scored
+            .OrderBy(e => e.AnimeId)
+            .Select(e => new ScoreBoardItemDto(
+                e.AnimeId, e.Anime.Title, e.Anime.EnglishTitle, e.Anime.PictureUrl,
+                e.MyScore!.Value, rankingSnapshot.RankOf(e.AnimeId)))
+            .ToList();
+
+        return new ScoreDistributionDto(buckets, meanScore, items);
     }
 
     private static (List<OpinionDivergenceItemDto> TheyLikedItIDidnt, List<OpinionDivergenceItemDto> ILikedItTheyDidnt)

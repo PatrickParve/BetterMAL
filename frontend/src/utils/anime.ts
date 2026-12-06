@@ -44,8 +44,9 @@ export type ScoreTier = 'apex' | 'red' | 'blue' | 'gold' | 'silver' | 'bronze'
 // add-recap-score-board-and-hold-scroll) — a design decision, not a computed
 // ranking, so it's stated here where TypeScript can be read rather than
 // derived from `score` in CSS. Shared by ScoreBoardOverlay and
-// ScoreDistribution's recap-only tier colouring so the two can never
-// disagree on which colour a score carries.
+// ScoreDistribution's tier colouring (the recap's and the profile's
+// distributions) so the two can never disagree on which colour a score
+// carries.
 export function scoreTier(score: number): ScoreTier {
   if (score === 10) return 'apex'
   if (score === 9) return 'red'

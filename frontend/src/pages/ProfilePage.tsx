@@ -39,6 +39,7 @@ import {
   rankByScoreCount,
   RankingSection,
 } from '../components/RankingSection.tsx'
+import { ScoreBoardOverlay } from '../components/ScoreBoardOverlay.tsx'
 import { ScoreDistribution } from '../components/ScoreDistribution.tsx'
 import { FavouriteCombos } from '../components/Taste/FavouriteCombos.tsx'
 import { TasteSplit } from '../components/Taste/TasteSplit.tsx'
@@ -54,6 +55,7 @@ import { useDragScroll } from '../hooks/useDragScroll.ts'
 import { useRestorableScroll } from '../hooks/useRestorableScroll.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import { formatRewatchTime, formatTimestamp, pickDisplayTitle, sourceLabel } from '../utils/anime.ts'
+import { scoreGroupsOf } from '../utils/scoreBoard.ts'
 import { describeGenreRanking, describeStudioRanking, type TasteBasis } from '../utils/tasteRankings.ts'
 import './ProfilePage.css'
 
@@ -604,6 +606,11 @@ export function ProfilePage() {
   const shownWatchingYear =
     offeredWatchingYears.find((entry) => entry.year === watchingDaysYear) ?? offeredWatchingYears.at(-1) ?? null
 
+  // The all-time score board, opened from Rating distribution (add-profile-score-board
+  // design.md D4/D8). Whether it is open is restorable, as on the recap. Its anime come
+  // with the profile read, so a restore lays its slots out on the first paint.
+  const [scoreBoardOpen, setScoreBoardOpen] = useRestorableState<boolean>('scoreBoard', false)
+
   const [showHistory, setShowHistory] = useState(false)
   const [showTopAnimeSelect, setShowTopAnimeSelect] = useState(false)
   const [showUnresolvedEpisodes, setShowUnresolvedEpisodes] = useState(false)
@@ -655,6 +662,7 @@ export function ProfilePage() {
   const splitCount = taste
     ? [taste.demographics, taste.sources, taste.eras].filter((categories) => categories.length > 0).length
     : 0
+  const scoredCount = profile.scoreDistribution.buckets.reduce((sum, b) => sum + b.count, 0)
 
   return (
     <div className="profile-page">
@@ -709,11 +717,28 @@ export function ProfilePage() {
         </section>
 
         <section className="profile-box">
-          <h2>Rating distribution</h2>
+          <div className="profile-box__header-row">
+            <h2>Rating distribution</h2>
+            <div className="profile-box__controls">
+              <button
+                type="button"
+                className="profile-box__control"
+                disabled={scoredCount === 0}
+                title={scoredCount === 0 ? 'Nothing scored yet' : undefined}
+                onClick={() => setScoreBoardOpen(true)}
+              >
+                Score board
+              </button>
+            </div>
+          </div>
+          {/* Each row opens my list at its score, every status included, so the list
+              holds exactly the row's count (add-profile-score-board design.md D5). */}
           <ScoreDistribution
             buckets={profile.scoreDistribution.buckets}
             meanScore={profile.scoreDistribution.meanScore}
-            scoredCount={profile.scoreDistribution.buckets.reduce((sum, b) => sum + b.count, 0)}
+            scoredCount={scoredCount}
+            tiered
+            hrefForScore={(score) => `/my-list?focus=score-${score}`}
           />
         </section>
 
@@ -1295,6 +1320,14 @@ export function ProfilePage() {
             setShowTopAnimeSelect(false)
             openRanking({ mediaType, onSaved: reloadTopAnime })
           }}
+        />
+      )}
+      {scoreBoardOpen && (
+        <ScoreBoardOverlay
+          title="Score board — All time"
+          groups={scoreGroupsOf(profile.scoreDistribution.items)}
+          emptyMessage="Nothing scored yet."
+          onClose={() => setScoreBoardOpen(false)}
         />
       )}
     </div>

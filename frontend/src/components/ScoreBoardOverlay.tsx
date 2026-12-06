@@ -1,16 +1,15 @@
 import { Link } from 'react-router-dom'
-import type { RecapRowDto } from '../api/types.ts'
 import { useRestorableScroll } from '../hooks/useRestorableScroll.ts'
 import { pickDisplayTitle, scoreTier } from '../utils/anime.ts'
+import type { ScoreBoardGroup } from '../utils/scoreBoard.ts'
 import { Modal } from './Modal.tsx'
 import { PosterPicture } from './PosterPicture.tsx'
 import './ScoreBoardOverlay.css'
 
-export type ScoreBoardGroup = { score: number; items: RecapRowDto[] }
-
 type ScoreBoardOverlayProps = {
   title: string
   groups: ScoreBoardGroup[]
+  emptyMessage?: string
   onClose: () => void
 }
 
@@ -19,8 +18,15 @@ type ScoreBoardOverlayProps = {
 // board leaves out the scores that hold no anime and does no other
 // filtering — `groups` is `scoreGroupsOf`'s output otherwise handed straight
 // through, so a slot's count and its distribution row's count can never
-// disagree.
-export function ScoreBoardOverlay({ title, groups, onClose }: ScoreBoardOverlayProps) {
+// disagree. The recap's board covers a period and the profile's my whole list
+// (add-profile-score-board design.md D4), so each says in its own words that
+// nothing is scored.
+export function ScoreBoardOverlay({
+  title,
+  groups,
+  emptyMessage = 'Nothing scored in this period.',
+  onClose,
+}: ScoreBoardOverlayProps) {
   const scrollRef = useRestorableScroll('scoreBoard', 'vertical')
   const slots = groups.filter((group) => group.items.length > 0).reverse()
 
@@ -38,7 +44,7 @@ export function ScoreBoardOverlay({ title, groups, onClose }: ScoreBoardOverlayP
 
         <div className="score-board__slots">
           {slots.length === 0 ? (
-            <p className="score-board__empty">Nothing scored in this period.</p>
+            <p className="score-board__empty">{emptyMessage}</p>
           ) : (
             slots.map((group) => {
               const tier = scoreTier(group.score)

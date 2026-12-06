@@ -147,7 +147,8 @@
   margin-block: -1em;
 }
 
-/* Two controls on one title line (Latest updates: Calendar, then Full history). The
+/* A group of controls on a title line (Latest updates: Calendar, then Full history;
+   Rating distribution: Score board alone, grouped for the phone row below). The
    group takes over the single control's negative block margin, and its font size is
    the controls' own 13px, so 1em is the same and the row stays the title's height. */
 .profile-box__controls {
@@ -165,7 +166,9 @@
 /* On a phone the title and both controls need about 323px, more than the box gives
    (291px at 375 wide), so the controls take a row of their own beneath the title, at its
    end. The title stays on one line and is followed by a control row at the box's usual
-   12px gap, as a title is elsewhere. */
+   12px gap, as a title is elsewhere. Rating distribution's Score board takes the same
+   row, so the two boxes stacked there lay their controls out alike
+   (add-profile-score-board design.md D7). */
 @media (max-width: 480px) {
   .profile-box__header-row:has(> .profile-box__controls) {
     flex-wrap: wrap;
@@ -194,9 +197,16 @@
   flex: 0 0 auto;
 }
 
-.profile-box__control:hover {
+.profile-box__control:hover:not(:disabled) {
   color: var(--text-h);
   border-color: var(--accent-border);
+}
+
+/* Score board with nothing scored stays in place, dimmed, as the recap's board
+   button does (add-profile-score-board design.md D7). */
+.profile-box__control:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .profile-box__control--active {

@@ -551,9 +551,24 @@ export type ScoreDistributionBucketDto = {
   count: number
 }
 
+// One scored anime on the profile's all-time score board (add-profile-score-board
+// design.md D2). myRank is my whole-list rank, the same one a recap row carries, and
+// is null for an anime the ranking leaves out, such as a scored Plan to watch entry.
+export type ScoreBoardItemDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  myScore: number
+  myRank: number | null
+}
+
+// items are the anime behind the buckets' counts: every entry with a score, whatever
+// its status, in anime-id order (add-profile-score-board design.md D1).
 export type ScoreDistributionDto = {
   buckets: ScoreDistributionBucketDto[]
   meanScore: number | null
+  items: ScoreBoardItemDto[]
 }
 
 export type OpinionDivergenceItemDto = {
