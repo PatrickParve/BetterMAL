@@ -147,6 +147,41 @@
   margin-block: -1em;
 }
 
+/* Two controls on one title line (Latest updates: Calendar, then Full history). The
+   group takes over the single control's negative block margin, and its font size is
+   the controls' own 13px, so 1em is the same and the row stays the title's height. */
+.profile-box__controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.profile-box__header-row > .profile-box__controls {
+  margin-block: -1em;
+}
+
+/* On a phone the title and both controls need about 323px, more than the box gives
+   (291px at 375 wide), so the controls take a row of their own beneath the title, at its
+   end. The title stays on one line and is followed by a control row at the box's usual
+   12px gap, as a title is elsewhere. */
+@media (max-width: 480px) {
+  .profile-box__header-row:has(> .profile-box__controls) {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  .profile-box__header-row:has(> .profile-box__controls) > h2 {
+    flex-basis: 100%;
+  }
+
+  .profile-box__header-row > .profile-box__controls {
+    margin-block: 0;
+    margin-inline-start: auto;
+  }
+}
+
 .profile-box__control {
   font: inherit;
   font-size: 13px;

@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace AnimeTracker.Api.Controllers;
 
 [ApiController]
-public class ProfileController(IProfileService profileService) : ControllerBase
+public class ProfileController(
+    IProfileService profileService, IProfileWatchingDaysService watchingDaysService) : ControllerBase
 {
     /// <summary>Profile page data: anime stats, recent activity, my top anime
     /// (with tie-break candidates), score distribution, and opinion-divergence
@@ -110,5 +111,18 @@ public class ProfileController(IProfileService profileService) : ControllerBase
     {
         var section = await profileService.GetTasteSectionAsync(ct);
         return Ok(section);
+    }
+
+    /// <summary>The profile's watching days overlay: every local calendar year holding a
+    /// watching day, oldest first, each with that year's days, top days and figures, counted
+    /// over every entry whatever its status, plus the anime those days name (taste-stats "A
+    /// year's watching days across my whole list", design.md D5). Deliberately not embedded in
+    /// <see cref="Get"/>, like <see cref="GetTaste"/>: it is its own read, so the profile's
+    /// first paint does not wait on it. Computed from stored data alone.</summary>
+    [HttpGet("api/profile/watching-days")]
+    public async Task<IActionResult> GetWatchingDays(CancellationToken ct)
+    {
+        var watchingDays = await watchingDaysService.GetWatchingDaysAsync(ct);
+        return Ok(watchingDays);
     }
 }

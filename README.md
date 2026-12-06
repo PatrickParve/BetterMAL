@@ -21,9 +21,10 @@ its own.
   genre, studio, source, era and more.
 - **Recap and Profile**: recap any season, year or run of years, and open its
   watching days to see your busiest days, streaks and a calendar of what you
-  watched; see your stats, favourite genres and studios, favourite seasons,
-  where your scores differ most from MyAnimeList's, and rank your favourites,
-  by dragging them or by picking between two at a time.
+  watched; see your stats, a year-by-year calendar of everything you watched,
+  favourite genres and studios, favourite seasons, where your scores differ
+  most from MyAnimeList's, and rank your favourites, by dragging them or by
+  picking between two at a time.
 - **My rank**: see where an anime stands in your ranking on its page, and where
   a series stands among your series on its page.
 - **Updates**: news about the shows on your list, such as a sequel announced, a

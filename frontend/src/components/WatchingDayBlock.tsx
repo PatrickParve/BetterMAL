@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import type { RecapRowDto, RecapWatchingDayDto } from '../api/types.ts'
+import type { RecapWatchingDayDto, WatchingDayItemDto } from '../api/types.ts'
 import { episodeRunsLabel, formatIsoDayWithWeekday, pickDisplayTitle } from '../utils/anime.ts'
 import { RowPicture } from './RowPicture.tsx'
 import { TruncatedTitle } from './TruncatedTitle.tsx'
@@ -9,9 +9,9 @@ type WatchingDayBlockProps = {
   day: RecapWatchingDayDto
   // The day's place among the top days (1 to 10); omitted under the calendar.
   place?: number
-  // The recap's counted set by anime id: a day names its anime by id alone, so the
-  // title and picture are looked up here.
-  itemsById: Map<number, RecapRowDto>
+  // The anime the days name, by id: a day names its anime by id alone, so the title
+  // and picture are looked up here.
+  itemsById: Map<number, WatchingDayItemDto>
 }
 
 function episodesLabel(count: number): string {

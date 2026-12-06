@@ -34,6 +34,7 @@ import type {
   MyListItemDto,
   PendingReconciliationDiffDto,
   ProfileDto,
+  ProfileWatchingDaysDto,
   RecapAvailabilityDto,
   RecapDto,
   RecapQuery,
@@ -430,6 +431,13 @@ export function getTimeSpentSeriesSection(): Promise<TimeSpentSeriesSectionDto> 
 // does not wait on it (add-genre-and-studio-stats design.md D9).
 export function getTasteSection(): Promise<TasteSectionDto> {
   return fetchJson<TasteSectionDto>('/api/profile/taste')
+}
+
+// The profile's watching days: every year with a watching day across the whole list,
+// in one read, so stepping between years asks the server nothing
+// (add-profile-watching-calendar design.md D5). Its own read, like the taste read.
+export function getProfileWatchingDays(): Promise<ProfileWatchingDaysDto> {
+  return fetchJson<ProfileWatchingDaysDto>('/api/profile/watching-days')
 }
 
 // The ranking editor's score selector plus one tier (design.md D7).

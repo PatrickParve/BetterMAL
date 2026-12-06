@@ -188,6 +188,23 @@ public class ListViewReadParityTests
         AssertParity(lean, full);
     }
 
+    // The profile's watching days (add-profile-watching-calendar) read the
+    // same lean list. The fixture's logged progress makes a watching day, so
+    // the two reads compared are not both empty.
+    [Fact]
+    public async Task ProfileWatchingDaysReadIsUnaffectedByTheLeanProjection()
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var (lean, full) = await RunBothAsync(now, async (db, repo, _, _) =>
+            await new ProfileWatchingDaysService(
+                    repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), new FakeBroadcastLocalTimeConverter())
+                .GetWatchingDaysAsync());
+
+        Assert.NotEmpty(lean.Result.Years);
+        AssertParity(lean, full);
+    }
+
     // my-list-dashboard-read-performance design.md D3 (tasks.md 2.5): every
     // public writable AnimeMetadata property except RelatedAnime/UserEntry
     // must reach a non-default value somewhere in SeedAsync's fixture, or a

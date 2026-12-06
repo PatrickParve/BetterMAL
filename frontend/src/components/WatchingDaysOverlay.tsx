@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { RecapRowDto, RecapWatchingDayDto, RecapWatchingDaysDto } from '../api/types.ts'
+import type { RecapWatchingDayDto, RecapWatchingDaysDto, WatchingDayItemDto } from '../api/types.ts'
 import { useRestorableScroll } from '../hooks/useRestorableScroll.ts'
 import {
   ISO_WEEKDAY_NAMES,
@@ -17,10 +17,29 @@ import './WatchingDaysOverlay.css'
 
 export type WatchingDaysTab = 'top' | 'calendar'
 
+// The year buttons' targets: the nearest earlier and later year that can be shown,
+// null where there is none, which disables that button.
+export type WatchingDaysYearNav = {
+  previous: number | null
+  next: number | null
+  onStep: (year: number) => void
+}
+
 type WatchingDaysOverlayProps = {
   title: string
-  watchingDays: RecapWatchingDaysDto
-  items: RecapRowDto[]
+  // Null when there are no days to show: the overlay then draws `placeholder` under
+  // its title, in place of the figures, the tabs and the tab's content.
+  watchingDays: RecapWatchingDaysDto | null
+  placeholder?: ReactNode
+  // When set, the calendar shows January to December of this year instead of the
+  // months from the first watching day's to the last's.
+  calendarYear?: number
+  // When set, previous-year and next-year buttons sit on the title line, beside the ✕.
+  // They are left out while there are no days.
+  yearNav?: WatchingDaysYearNav
+  // Each anime the days name, for its title and picture: the recap passes its rows,
+  // which carry these fields too.
+  items: WatchingDayItemDto[]
   tab: WatchingDaysTab
   onTabChange: (tab: WatchingDaysTab) => void
   // The calendar's chosen day as an ISO day; null (or a day that is no longer a
@@ -59,9 +78,22 @@ function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
-type CalendarMonth = { year: number; month: number; label: string; days: number; leading: number }
+// `leading` blank cells put the 1st under its weekday; `trailing` ones follow the last
+// day, to give the month a fixed height.
+type CalendarMonth = { year: number; month: number; label: string; days: number; leading: number; trailing: number }
 
 const SHORT_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function calendarMonth(year: number, month: number): CalendarMonth {
+  return {
+    year,
+    month,
+    label: `${SHORT_MONTH_NAMES[month - 1]} ${year}`,
+    days: new Date(Date.UTC(year, month, 0)).getUTCDate(),
+    leading: isoWeekdayOf(`${year}-${pad(month)}-01`) - 1,
+    trailing: 0,
+  }
+}
 
 // Every month from the first watching day's through the last's, including a month
 // between them that holds none.
@@ -70,13 +102,7 @@ function monthsOf(days: RecapWatchingDayDto[]): CalendarMonth[] {
   const [lastYear, lastMonth] = days[days.length - 1].date.split('-').map(Number)
   const months: CalendarMonth[] = []
   for (let year = firstYear, month = firstMonth; year < lastYear || (year === lastYear && month <= lastMonth); ) {
-    months.push({
-      year,
-      month,
-      label: `${SHORT_MONTH_NAMES[month - 1]} ${year}`,
-      days: new Date(Date.UTC(year, month, 0)).getUTCDate(),
-      leading: isoWeekdayOf(`${year}-${pad(month)}-01`) - 1,
-    })
+    months.push(calendarMonth(year, month))
     month += 1
     if (month > 12) {
       month = 1
@@ -86,6 +112,17 @@ function monthsOf(days: RecapWatchingDayDto[]): CalendarMonth[] {
   return months
 }
 
+// January to December of one year, whichever months hold a watching day, so the
+// months keep their size and place from one year to the next. A month's days span
+// four to six weeks depending on the weekday it starts on, so each is filled out to
+// six weeks: otherwise a row of months would change height between years.
+function monthsOfYear(year: number): CalendarMonth[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = calendarMonth(year, i + 1)
+    return { ...month, trailing: 6 * 7 - month.leading - month.days }
+  })
+}
+
 // The recap's Watching days overlay (list-recaps "The watching days overlay" and
 // "The watching days calendar"): four figures, then Top days or a Calendar. It is
 // controlled: the recap page holds the tab and the chosen day as restorable state
@@ -93,6 +130,9 @@ function monthsOf(days: RecapWatchingDayDto[]): CalendarMonth[] {
 export function WatchingDaysOverlay({
   title,
   watchingDays,
+  placeholder,
+  calendarYear,
+  yearNav,
   items,
   tab,
   onTabChange,
@@ -101,6 +141,99 @@ export function WatchingDaysOverlay({
   onClose,
 }: WatchingDaysOverlayProps) {
   const scrollRef = useRestorableScroll('watchingDays', 'vertical')
+  const previousRef = useRef<HTMLButtonElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+  // The year button a step was taken from while it held focus. A step to the first or
+  // last year disables that button, which would drop focus out of the overlay, so once
+  // the step has landed the other year button takes focus.
+  const steppedFromRef = useRef<'previous' | 'next' | null>(null)
+
+  useLayoutEffect(() => {
+    const from = steppedFromRef.current
+    steppedFromRef.current = null
+    if (from === 'previous' && yearNav?.previous === null) nextRef.current?.focus()
+    else if (from === 'next' && yearNav?.next === null) previousRef.current?.focus()
+  }, [yearNav?.previous, yearNav?.next])
+
+  function step(from: 'previous' | 'next', event: MouseEvent<HTMLButtonElement>) {
+    const year = from === 'previous' ? yearNav?.previous : yearNav?.next
+    if (!yearNav || year === null || year === undefined) return
+    steppedFromRef.current = document.activeElement === event.currentTarget ? from : null
+    yearNav.onStep(year)
+  }
+
+  return (
+    <Modal onClose={onClose} labelledBy="watching-days-title" className="modal--watching-days" contentRef={scrollRef}>
+      <div className="watching-days">
+        <div className="watching-days__header">
+          <h2 id="watching-days-title" className="watching-days__title">
+            {title}
+          </h2>
+          {watchingDays && yearNav && (
+            <div className="watching-days__years">
+              <button
+                ref={previousRef}
+                type="button"
+                aria-label="Previous year"
+                title={yearNav.previous === null ? undefined : String(yearNav.previous)}
+                disabled={yearNav.previous === null}
+                onClick={(event) => step('previous', event)}
+              >
+                &lsaquo;
+              </button>
+              <button
+                ref={nextRef}
+                type="button"
+                aria-label="Next year"
+                title={yearNav.next === null ? undefined : String(yearNav.next)}
+                disabled={yearNav.next === null}
+                onClick={(event) => step('next', event)}
+              >
+                &rsaquo;
+              </button>
+            </div>
+          )}
+          <button type="button" className="watching-days__close" onClick={onClose} aria-label="Close watching days">
+            <CloseIcon />
+          </button>
+        </div>
+
+        {watchingDays ? (
+          <WatchingDaysContent
+            watchingDays={watchingDays}
+            calendarYear={calendarYear}
+            items={items}
+            tab={tab}
+            onTabChange={onTabChange}
+            selectedDay={selectedDay}
+            onSelectDay={onSelectDay}
+          />
+        ) : (
+          placeholder
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+// The four figures, the tabs and the chosen tab: everything beneath the title line.
+function WatchingDaysContent({
+  watchingDays,
+  calendarYear,
+  items,
+  tab,
+  onTabChange,
+  selectedDay,
+  onSelectDay,
+}: {
+  watchingDays: RecapWatchingDaysDto
+  calendarYear: number | undefined
+  items: WatchingDayItemDto[]
+  tab: WatchingDaysTab
+  onTabChange: (tab: WatchingDaysTab) => void
+  selectedDay: string | null
+  onSelectDay: (day: string) => void
+}) {
   const itemsById = useMemo(() => new Map(items.map((item) => [item.animeId, item])), [items])
   const dayByDate = useMemo(() => new Map(watchingDays.days.map((day) => [day.date, day])), [watchingDays])
 
@@ -134,95 +267,90 @@ export function WatchingDaysOverlay({
   ]
 
   return (
-    <Modal onClose={onClose} labelledBy="watching-days-title" className="modal--watching-days" contentRef={scrollRef}>
-      <div className="watching-days">
-        <div className="watching-days__header">
-          <h2 id="watching-days-title" className="watching-days__title">
-            {title}
-          </h2>
-          <button type="button" className="watching-days__close" onClick={onClose} aria-label="Close watching days">
-            <CloseIcon />
-          </button>
-        </div>
+    <>
+      <div className="watching-days__tiles">
+        {tiles.map((tile) => {
+          const content = (
+            <>
+              <span className="watching-days__tile-label">{tile.label}</span>
+              <span className="watching-days__tile-value" title={tile.value}>
+                {tile.value}
+              </span>
+              <span className="watching-days__tile-line">{tile.line}</span>
+            </>
+          )
+          return tile.to ? (
+            <Link key={tile.label} to={tile.to} className="watching-days__tile watching-days__tile--link">
+              {content}
+            </Link>
+          ) : (
+            <div key={tile.label} className="watching-days__tile">
+              {content}
+            </div>
+          )
+        })}
+      </div>
 
-        <div className="watching-days__tiles">
-          {tiles.map((tile) => {
-            const content = (
-              <>
-                <span className="watching-days__tile-label">{tile.label}</span>
-                <span className="watching-days__tile-value" title={tile.value}>
-                  {tile.value}
-                </span>
-                <span className="watching-days__tile-line">{tile.line}</span>
-              </>
-            )
-            return tile.to ? (
-              <Link key={tile.label} to={tile.to} className="watching-days__tile watching-days__tile--link">
-                {content}
-              </Link>
-            ) : (
-              <div key={tile.label} className="watching-days__tile">
-                {content}
-              </div>
-            )
+      <div className="watching-days__tabs" role="group" aria-label="Watching days view">
+        <button
+          type="button"
+          className={tab === 'top' ? 'recap-page__tab recap-page__tab--active' : 'recap-page__tab'}
+          aria-pressed={tab === 'top'}
+          onClick={() => onTabChange('top')}
+        >
+          Top days
+        </button>
+        <button
+          type="button"
+          className={tab === 'calendar' ? 'recap-page__tab recap-page__tab--active' : 'recap-page__tab'}
+          aria-pressed={tab === 'calendar'}
+          onClick={() => onTabChange('calendar')}
+        >
+          Calendar
+        </button>
+      </div>
+
+      {tab === 'top' ? (
+        <div className="watching-days__top">
+          {watchingDays.topDays.map((date, index) => {
+            const day = dayByDate.get(date)
+            return day ? <WatchingDayBlock key={date} day={day} place={index + 1} itemsById={itemsById} /> : null
           })}
         </div>
-
-        <div className="watching-days__tabs" role="group" aria-label="Watching days view">
-          <button
-            type="button"
-            className={tab === 'top' ? 'recap-page__tab recap-page__tab--active' : 'recap-page__tab'}
-            aria-pressed={tab === 'top'}
-            onClick={() => onTabChange('top')}
-          >
-            Top days
-          </button>
-          <button
-            type="button"
-            className={tab === 'calendar' ? 'recap-page__tab recap-page__tab--active' : 'recap-page__tab'}
-            aria-pressed={tab === 'calendar'}
-            onClick={() => onTabChange('calendar')}
-          >
-            Calendar
-          </button>
-        </div>
-
-        {tab === 'top' ? (
-          <div className="watching-days__top">
-            {watchingDays.topDays.map((date, index) => {
-              const day = dayByDate.get(date)
-              return day ? <WatchingDayBlock key={date} day={day} place={index + 1} itemsById={itemsById} /> : null
-            })}
-          </div>
-        ) : (
-          <WatchingDaysCalendar
-            watchingDays={watchingDays}
-            dayByDate={dayByDate}
-            itemsById={itemsById}
-            selectedDay={selectedDay}
-            onSelectDay={onSelectDay}
-          />
-        )}
-      </div>
-    </Modal>
+      ) : (
+        <WatchingDaysCalendar
+          watchingDays={watchingDays}
+          calendarYear={calendarYear}
+          dayByDate={dayByDate}
+          itemsById={itemsById}
+          selectedDay={selectedDay}
+          onSelectDay={onSelectDay}
+        />
+      )}
+    </>
   )
 }
 
 function WatchingDaysCalendar({
   watchingDays,
+  calendarYear,
   dayByDate,
   itemsById,
   selectedDay,
   onSelectDay,
 }: {
   watchingDays: RecapWatchingDaysDto
+  calendarYear: number | undefined
   dayByDate: Map<string, RecapWatchingDayDto>
-  itemsById: Map<number, RecapRowDto>
+  itemsById: Map<number, WatchingDayItemDto>
   selectedDay: string | null
   onSelectDay: (day: string) => void
 }) {
   const { days, topDays } = watchingDays
-  const months = useMemo(() => monthsOf(days), [days])
+  const months = useMemo(
+    () => (calendarYear === undefined ? monthsOf(days) : monthsOfYear(calendarYear)),
+    [calendarYear, days],
+  )
   const thresholds = useMemo(() => stepThresholds(days), [days])
   const containerRef = useRef<HTMLDivElement>(null)
   const focusAfterSelectRef = useRef(false)
@@ -293,6 +421,9 @@ function WatchingDaysCalendar({
                   />
                 )
               })}
+              {Array.from({ length: month.trailing }, (_, i) => (
+                <span key={`trailing-${i}`} className="watching-calendar__blank" aria-hidden="true" />
+              ))}
             </div>
           </section>
         ))}

@@ -1487,6 +1487,29 @@ export type TasteSplitDto = {
   values: string[]
 }
 
+// An anime a profile watching day names: what its row is titled and pictured with.
+// RecapRowDto has these fields too, so the watching days overlay takes either.
+export type WatchingDayItemDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+}
+
+// One local calendar year's watching days across the whole list (taste-stats "A
+// year's watching days across my whole list").
+export type ProfileWatchingYearDto = {
+  year: number
+  watchingDays: RecapWatchingDaysDto
+}
+
+// GET /api/profile/watching-days: every year holding a watching day, oldest first,
+// and each anime those days name, once. Both lists are empty when no year holds one.
+export type ProfileWatchingDaysDto = {
+  years: ProfileWatchingYearDto[]
+  items: WatchingDayItemDto[]
+}
+
 // GET /api/profile/taste (add-genre-and-studio-stats design.md D9): everything
 // the profile's Hidden gems, Top genres, Top studios, Favourite combos and the
 // three split boxes draw. A separate read, like Top series, so the profile's

@@ -47,6 +47,40 @@
   outline-offset: -2px;
 }
 
+/* The year buttons, beside the ✕: the recap's round period arrows
+   (RecapPage.css .recap-page__period-nav button), value for value. A step can change
+   the title's width, and sitting at the far end of the line they never move with it. */
+.watching-days__years {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.watching-days__years button {
+  font: inherit;
+  font-size: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.watching-days__years button:hover:not(:disabled) {
+  color: var(--text-h);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.watching-days__years button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .watching-days__tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

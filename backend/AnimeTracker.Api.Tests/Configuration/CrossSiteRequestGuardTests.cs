@@ -161,6 +161,7 @@ public class CrossSiteRequestGuardTests
         "api/profile/time-spent-series",
         "api/profile/top-anime",
         "api/profile/top-series",            // writes: enqueues a background series build (ProfileService/GetTopSeriesSectionAsync)
+        "api/profile/watching-days",         // read-only: each year's watching days from the stored list and log, no outside call, nothing written (ProfileWatchingDaysService.GetWatchingDaysAsync)
         "api/rankings",
         "api/recap",
         "api/recap/availability",

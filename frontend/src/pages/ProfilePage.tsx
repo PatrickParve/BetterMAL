@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { Link } from 'react-router-dom'
 import {
   getProfile,
+  getProfileWatchingDays,
   getRewatchedSection,
   getRewatchedSeriesSection,
   getTasteSection,
@@ -12,6 +13,7 @@ import {
 import type {
   OpinionDivergenceItemDto,
   ProfileDto,
+  ProfileWatchingDaysDto,
   RewatchedSectionDto,
   RewatchedSeriesSectionDto,
   TasteGenreDto,
@@ -42,6 +44,7 @@ import { FavouriteCombos } from '../components/Taste/FavouriteCombos.tsx'
 import { TasteSplit } from '../components/Taste/TasteSplit.tsx'
 import { TruncatedTitle } from '../components/TruncatedTitle.tsx'
 import { UnresolvedEpisodesOverlay } from '../components/UnresolvedEpisodesOverlay.tsx'
+import { WatchingDaysOverlay, type WatchingDaysTab } from '../components/WatchingDaysOverlay.tsx'
 import { useAnimeRank } from '../context/AnimeRankContext.tsx'
 import { useScoreVisibility } from '../context/ScoreVisibilityContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
@@ -570,6 +573,37 @@ export function ProfilePage() {
   const [storedGenresBasis, setGenresBasis] = useRestorableState<TasteBasis>('topGenresBasis', 'count')
   const [storedStudiosBasis, setStudiosBasis] = useRestorableState<TasteBasis>('topStudiosBasis', 'count')
 
+  // The watching days overlay, opened from Latest updates (add-profile-watching-calendar
+  // design.md D6/D10): every year's days in one read, its own resource like the taste
+  // read. The open flag, the tab, the year and the chosen day are restorable, as on the
+  // recap; a null year is the latest one offered and a null day is that year's biggest day.
+  const {
+    data: watchingDaysData,
+    failed: watchingDaysFailed,
+    retry: retryWatchingDays,
+  } = usePageData<ProfileWatchingDaysDto>('watching-days', getProfileWatchingDays)
+  const [watchingDaysOpen, setWatchingDaysOpen] = useRestorableState<boolean>('watchingDays', false)
+  const [watchingDaysTab, setWatchingDaysTab] = useRestorableState<WatchingDaysTab>('watchingDaysTab', 'calendar')
+  const [watchingDaysYear, setWatchingDaysYear] = useRestorableState<number | null>('watchingDaysYear', null)
+  const [watchingDaysDay, setWatchingDaysDay] = useRestorableState<string | null>('watchingDaysDay', null)
+  // Opening from the control always starts fresh: Calendar, the latest year, its biggest day.
+  function openWatchingDays() {
+    setWatchingDaysTab('calendar')
+    setWatchingDaysYear(null)
+    setWatchingDaysDay(null)
+    setWatchingDaysOpen(true)
+  }
+  // A step shows the other year with its own biggest day chosen.
+  function stepWatchingDaysYear(year: number) {
+    setWatchingDaysYear(year)
+    setWatchingDaysDay(null)
+  }
+  // The stored year while it is still offered, otherwise the latest: a restore can find
+  // its year gone.
+  const offeredWatchingYears = watchingDaysData?.years ?? []
+  const shownWatchingYear =
+    offeredWatchingYears.find((entry) => entry.year === watchingDaysYear) ?? offeredWatchingYears.at(-1) ?? null
+
   const [showHistory, setShowHistory] = useState(false)
   const [showTopAnimeSelect, setShowTopAnimeSelect] = useState(false)
   const [showUnresolvedEpisodes, setShowUnresolvedEpisodes] = useState(false)
@@ -686,9 +720,14 @@ export function ProfilePage() {
         <section className="profile-box">
           <div className="profile-box__header-row">
             <h2>Latest updates</h2>
-            <button type="button" className="profile-box__control" onClick={() => setShowHistory(true)}>
-              Full history
-            </button>
+            <div className="profile-box__controls">
+              <button type="button" className="profile-box__control" onClick={openWatchingDays}>
+                Calendar
+              </button>
+              <button type="button" className="profile-box__control" onClick={() => setShowHistory(true)}>
+                Full history
+              </button>
+            </div>
           </div>
           {profile.recentActivity.length === 0 ? (
             <p className="profile-page__section-empty">No activity yet.</p>
@@ -1205,6 +1244,37 @@ export function ProfilePage() {
         />
       )}
       {showHistory && <EditHistoryOverlay onClose={() => setShowHistory(false)} />}
+      {watchingDaysOpen && (
+        <WatchingDaysOverlay
+          title={shownWatchingYear ? `Watching days — ${shownWatchingYear.year}` : 'Watching days'}
+          watchingDays={shownWatchingYear?.watchingDays ?? null}
+          placeholder={
+            watchingDaysFailed ? (
+              <LoadFailedNotice compact what="your watching days" onRetry={retryWatchingDays} />
+            ) : watchingDaysData ? (
+              <p className="profile-page__section-empty">No watching days yet.</p>
+            ) : (
+              <LoadingNotice />
+            )
+          }
+          calendarYear={shownWatchingYear?.year}
+          yearNav={
+            shownWatchingYear && offeredWatchingYears.length > 1
+              ? {
+                  previous: offeredWatchingYears[offeredWatchingYears.indexOf(shownWatchingYear) - 1]?.year ?? null,
+                  next: offeredWatchingYears[offeredWatchingYears.indexOf(shownWatchingYear) + 1]?.year ?? null,
+                  onStep: stepWatchingDaysYear,
+                }
+              : undefined
+          }
+          items={watchingDaysData?.items ?? []}
+          tab={watchingDaysTab}
+          onTabChange={setWatchingDaysTab}
+          selectedDay={watchingDaysDay}
+          onSelectDay={setWatchingDaysDay}
+          onClose={() => setWatchingDaysOpen(false)}
+        />
+      )}
       {showUnresolvedEpisodes && (
         <UnresolvedEpisodesOverlay
           entries={profile.episodeProgress.unresolvedAnime}
