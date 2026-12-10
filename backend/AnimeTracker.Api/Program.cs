@@ -4,6 +4,7 @@ using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Artwork;
 using AnimeTracker.Api.Services.Airing.AniList;
 using AnimeTracker.Api.Services.AnimeThemes;
+using AnimeTracker.Api.Services.Compare;
 using AnimeTracker.Api.Services.Dashboard;
 using AnimeTracker.Api.Services.Detail;
 using AnimeTracker.Api.Services.Entries;
@@ -88,6 +89,13 @@ builder.Services.AddHttpClient<IMalClient, MalClient>(client =>
 // through the singleton MalRequestPacer, so setup's requests and everyone else's
 // still go out at one pace.
 builder.Services.AddHttpClient<IMalSetupClient, MalClient>(client =>
+{
+    client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
+}).AddHttpMessageHandler<MalAuthPacingHandler>();
+
+// And for the compare page's lean single-anime read (IMalCompareClient), on the same
+// handler and so at the same shared pace.
+builder.Services.AddHttpClient<IMalCompareClient, MalClient>(client =>
 {
     client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
 }).AddHttpMessageHandler<MalAuthPacingHandler>();
@@ -333,6 +341,10 @@ builder.Services.AddScoped<ISeriesService, SeriesService>();
 builder.Services.AddScoped<IDeviceIdentityInitializer, DeviceIdentityInitializer>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddScoped<IListBackupService, ListBackupService>();
+
+// --- List comparison (spec `list-comparison`) ---
+builder.Services.AddScoped<ICompareAnimeService, CompareAnimeService>();
+
 builder.Services.AddSingleton<ITransferImportProgressTracker, TransferImportProgressTracker>();
 builder.Services.AddSingleton<ITransferImportTrigger, TransferImportTrigger>();
 builder.Services.AddScoped<ITransferImportService, TransferImportService>();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   acceptAllHeldChanges,
   acceptHeldChange,
@@ -801,7 +801,7 @@ export function SettingsPage() {
           checked={hideHentai}
           onChange={toggleHideHentai}
           label="Hide NSFW"
-          hint="Hides Rx titles when browsing seasons and years."
+          hint="Hides Rx titles in seasons, years, games and compared lists. A song video marked NSFW waits until you ask for it."
         />
       </SettingsGroup>
 
@@ -1096,6 +1096,15 @@ export function SettingsPage() {
               {backingUp ? 'Backing up…' : 'Back up'}
             </button>
           }
+        />
+
+        {/* Opens the compare page, which takes the file itself; this action
+            takes no file and starts nothing (settings-page "The compare
+            action opens the compare page"), so it is no drop target. */}
+        <SettingsAction
+          title="Compare lists"
+          hint="Compares someone else's list with yours."
+          button={<Link to="/compare">Compare</Link>}
         />
 
         <SettingsAction

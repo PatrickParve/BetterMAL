@@ -32,8 +32,11 @@ gone wrong.
 - **Always show MAL scores for completed and dropped shows**: when you hide
   scores with the navbar's toggle, the scores of shows you've finished or
   dropped stay visible.
-- **Hide NSFW**: hides Rx-rated titles when you browse seasons and years.
-  Nothing else is affected.
+- **Hide NSFW**: leaves Rx-rated titles out of seasons, years and the games, and
+  out of the anime only the other list has when you compare lists. A song video
+  marked NSFW waits until you ask for it, and Guess the Opening/Ending leaves
+  those songs out (see [ANIMETHEMES.md](ANIMETHEMES.md)). My list, search and
+  the other pages still show every title.
 
 Both are saved in your browser, so each browser keeps its own.
 
@@ -144,6 +147,16 @@ recently. See [TMDB.md](TMDB.md).
 
 Saves your list as a JSON file: every anime's status, episodes, score, dates and
 rewatches. It's a copy to keep. The app never imports it.
+
+### Compare lists
+
+**Compare** opens a page that sets someone else's list beside yours, to see
+where your scores agree, where they differ, and what only one of you has. It
+takes a list backup from BetterMAL, or an anime list exported from MyAnimeList,
+either as the `.xml.gz` file MyAnimeList gives you or unpacked.
+
+Nothing from the file is saved. The page holds it in the browser tab until you
+clear it, choose another file or reload.
 
 ### Export to a file
 

@@ -407,6 +407,57 @@ public class MalClientTests
         Assert.Equal(new[] { 0, 100 }, RequestedOffsets(stub));
     }
 
+    // --- GetLeanAnimeAsync (the compare page's fetch, add-list-comparison design.md D8) ---
+
+    [Fact]
+    public async Task LeanAnimeAsksForExactlyTheSeasonListingsFieldsWithTheClientId()
+    {
+        var seasonStub = new OffsetScriptedHandler(new Dictionary<int, (HttpStatusCode, string)> { [0] = (HttpStatusCode.OK, AnimeListPage(1, 1)) });
+        await CreateClient(seasonStub).GetFullSeasonAsync(2024, "spring");
+        var seasonFields = Query(seasonStub.Requests.Single(), "fields");
+
+        var stub = new RecordingHandler(HttpStatusCode.OK,
+            """{"id":52991,"title":"Sousou no Frieren","alternative_titles":{"en":"Frieren: Beyond Journey's End"},"mean":9.3,"media_type":"tv","num_episodes":28,"rating":"pg_13"}""");
+        var node = await CreateClient(stub).GetLeanAnimeAsync(52991);
+
+        var request = stub.Request!;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/v2/anime/52991", request.RequestUri!.AbsolutePath);
+        var fields = Query(request.RequestUri, "fields");
+        Assert.Equal(seasonFields, fields);
+        foreach (var fullDetailOnly in new[] { "related_anime", "pictures", "genres", "synopsis", "background", "source" })
+            Assert.DoesNotContain(fullDetailOnly, fields);
+        Assert.True(request.Options.TryGetValue(MalRequestOptions.AuthModeKey, out var mode));
+        Assert.Equal(MalAuthMode.ClientId, mode);
+
+        Assert.NotNull(node);
+        Assert.Equal(52991, node.Id);
+        Assert.Equal("Frieren: Beyond Journey's End", node.AlternativeTitles?.En);
+        Assert.Equal(9.3, node.Mean);
+        Assert.Equal(28, node.NumEpisodes);
+        Assert.Equal("pg_13", node.Rating);
+    }
+
+    [Fact]
+    public async Task LeanAnimeIsNullWhenMyAnimeListHasNoSuchAnime()
+    {
+        var stub = new RecordingHandler(HttpStatusCode.NotFound, """{"message":"not found","error":"not_found"}""");
+
+        Assert.Null(await CreateClient(stub).GetLeanAnimeAsync(99999999));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task LeanAnimeThrowsOnAnyOtherFailure(HttpStatusCode status)
+    {
+        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(new RecordingHandler(status, "{}")).GetLeanAnimeAsync(52991));
+
+        Assert.Equal(status, thrown.StatusCode);
+    }
+
     // --- UpdateMyListStatusAsync ---
 
     [Fact]

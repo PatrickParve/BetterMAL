@@ -12,6 +12,7 @@ import { ContentFilterProvider } from './context/ContentFilterContext.tsx'
 import { PageStateProvider } from './state/PageStateContext.tsx'
 import { useScrollRestoration } from './hooks/useScrollRestoration.ts'
 import { useCardPressFocus } from './hooks/useCardPressFocus.ts'
+import { useDropdownPressFocus } from './hooks/useDropdownPressFocus.ts'
 import { HomePage } from './pages/HomePage.tsx'
 import { SeasonPage } from './pages/SeasonPage.tsx'
 import { YearPage } from './pages/YearPage.tsx'
@@ -30,6 +31,7 @@ import { HigherLowerPage } from './pages/HigherLowerPage.tsx'
 import { GuessTheAnimePage } from './pages/GuessTheAnimePage.tsx'
 import { GuessTheThemePage } from './pages/GuessTheThemePage.tsx'
 import { ThisOrThatPage } from './pages/ThisOrThatPage.tsx'
+import { ComparePage } from './pages/ComparePage.tsx'
 
 // Mounted once the "Connect to MAL" gate in App.tsx confirms a token is on
 // file. Providers here (score visibility, entry editor, content filter) are
@@ -41,6 +43,7 @@ import { ThisOrThatPage } from './pages/ThisOrThatPage.tsx'
 // above this component has no navbar to read it.
 export function AppShell() {
   useCardPressFocus()
+  useDropdownPressFocus()
   return (
     <ScoreVisibilityProvider>
       <ContentFilterProvider>
@@ -75,6 +78,8 @@ export function AppShell() {
                             optional score, so /ranking and /ranking/8 are the same page
                             instance and the address correction keeps its state. */}
                         <Route path="/ranking/:score?" element={<ThisOrThatPage />} />
+                        {/* No navbar link either: My list and Settings lead here. */}
+                        <Route path="/compare" element={<ComparePage />} />
                         <Route path="*" element={<HomePage />} />
                       </Routes>
                     </main>

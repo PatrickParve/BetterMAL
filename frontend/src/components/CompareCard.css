@@ -1,0 +1,134 @@
+/* The compare page's card (add-list-comparison design.md D11): an AnimeCard
+   with room inside each edge for a status bar. Both bars are always there, see-
+   through where a list doesn't hold the anime, so every card is the same width.
+   The padding is the bar plus a gap, keeping the bar off the poster's rounded
+   corner. Border-box, so the padding fits inside the grid track like the plain
+   card's 100% width. */
+.compare-card {
+  --compare-mine-bar: transparent;
+  --compare-theirs-bar: transparent;
+  box-sizing: border-box;
+  padding-inline: 8px;
+}
+
+/* Both bars are strips down the left and right edges of one pseudo-element,
+   the card's whole height, their outer corners rounded by its radius. ::after
+   rather than the card's own border: the hover plate (AnimeCard.css's ::before,
+   z-index -1) paints over the card's own border and background, while this
+   paints over the plate, so a hovered card keeps its bars at their own colours.
+   Strips rather than borders: at the plate's 12px radius below, WebKit painted
+   the right border's colour into the top-left corner. */
+.compare-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background:
+    linear-gradient(var(--compare-mine-bar), var(--compare-mine-bar)) left / 4px 100% no-repeat,
+    linear-gradient(var(--compare-theirs-bar), var(--compare-theirs-bar)) right / 4px 100% no-repeat;
+  pointer-events: none;
+  transition: inset 0.12s ease, border-radius 0.12s ease;
+}
+
+/* While the plate is lit (AnimeCard.css's two conditions), the bars move out
+   onto its edges, at its inset and radius, and become its sides, rather than
+   standing as two more lines inside it. */
+.compare-card:hover::after,
+.compare-card:has(:focus-visible:not(select))::after {
+  inset: -6px;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compare-card::after {
+    transition: none;
+  }
+}
+
+/* My list's status colours (MyListPage.css's .my-list-row--*), one modifier per
+   side and status. */
+.compare-card--mine-watching {
+  --compare-mine-bar: var(--status-watching);
+}
+.compare-card--mine-completed {
+  --compare-mine-bar: var(--status-completed);
+}
+.compare-card--mine-plantowatch {
+  --compare-mine-bar: var(--status-plantowatch);
+}
+.compare-card--mine-onhold {
+  --compare-mine-bar: var(--status-onhold);
+}
+.compare-card--mine-dropped {
+  --compare-mine-bar: var(--status-dropped);
+}
+.compare-card--mine-rewatching {
+  --compare-mine-bar: var(--status-rewatching);
+}
+.compare-card--theirs-watching {
+  --compare-theirs-bar: var(--status-watching);
+}
+.compare-card--theirs-completed {
+  --compare-theirs-bar: var(--status-completed);
+}
+.compare-card--theirs-plantowatch {
+  --compare-theirs-bar: var(--status-plantowatch);
+}
+.compare-card--theirs-onhold {
+  --compare-theirs-bar: var(--status-onhold);
+}
+.compare-card--theirs-dropped {
+  --compare-theirs-bar: var(--status-dropped);
+}
+.compare-card--theirs-rewatching {
+  --compare-theirs-bar: var(--status-rewatching);
+}
+
+/* Mine at the start of the line and theirs at the end, under the title. Its
+   height is held when both cells are empty, so the cards of a row line up. */
+.compare-card__scores {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 1.3em;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* A list that holds the anime unscored: the app's dash for a value with none, in
+   the quiet text colour rather than a score colour. */
+.compare-card__score--none {
+  color: var(--text);
+  font-weight: 400;
+}
+
+/* Plan to watch and Edit: the app's small outlined button, the card's width. */
+.compare-card__action {
+  font: inherit;
+  font-size: 13px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.compare-card__action:hover:not(:disabled) {
+  color: var(--text-h);
+  border-color: var(--accent-border);
+}
+
+.compare-card__action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.compare-card__action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

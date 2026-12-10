@@ -47,7 +47,8 @@ public interface IAnimeSearchIndex
     /// change's proposal: <c>TopAnimeService</c>, <c>SeasonBrowseService</c>,
     /// <c>ReconciliationService</c>, <c>InitialImportService</c>,
     /// <c>MetadataRefreshService</c> (two methods),
-    /// <c>ArtworkSelectionService</c> (three methods), and first-run setup's
-    /// list and details steps (<c>SetupListStep</c>, <c>SetupDetailsStep</c>).</summary>
+    /// <c>ArtworkSelectionService</c> (three methods), first-run setup's
+    /// list and details steps (<c>SetupListStep</c>, <c>SetupDetailsStep</c>),
+    /// and the compare page's lean fetch (<c>CompareAnimeService.FetchAsync</c>).</summary>
     void Invalidate();
 }

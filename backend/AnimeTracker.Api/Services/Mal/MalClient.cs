@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace AnimeTracker.Api.Services.Mal;
 
-public class MalClient(HttpClient http) : IMalClient, IMalSetupClient
+public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompareClient
 {
     // MAL uses snake_case field names throughout; this maps our PascalCase DTOs
     // without needing a [JsonPropertyName] on every property.
@@ -119,6 +119,12 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient
         var fieldsParam = fields is { Count: > 0 } ? string.Join(",", fields) : FullDetailAnimeFields;
         return GetAsync<MalAnimeNode>($"anime/{animeId}?fields={fieldsParam}", MalAuthMode.ClientId, ct);
     }
+
+    // The compare page's fetch of an anime the app has never stored (add-list-comparison
+    // design.md D8): the season listing's own field set, so the row it stores is the row a
+    // season listing would have stored.
+    public Task<MalAnimeNode?> GetLeanAnimeAsync(int animeId, CancellationToken ct = default) =>
+        GetAsyncOrNotFound<MalAnimeNode>($"anime/{animeId}?fields={DefaultAnimeFields}", MalAuthMode.ClientId, ct);
 
     public Task<MalPagedResponse<MalUserAnimeListEdge>> GetUserAnimeListAsync(string? status = null, int limit = 100, int offset = 0, CancellationToken ct = default) =>
         GetUserAnimeListPageAsync(UserAnimeListFields, status, limit, offset, ct);

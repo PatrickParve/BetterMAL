@@ -19,6 +19,9 @@ its own.
   you are and your scores next to MyAnimeList's.
 - **My list**: grouped by status, with sorting and filters by score, type,
   genre, studio, source, era and more.
+- **Compare lists**: set someone else's list beside yours, from a BetterMAL list
+  backup or a MyAnimeList list export, and see where your scores agree, where
+  they differ, and what only one of you has.
 - **Recap and Profile**: recap any season, year or run of years, and open its
   watching days to see your busiest days, streaks and a calendar of what you
   watched; see your stats, your ratings with an all-time score board and each

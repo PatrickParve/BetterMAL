@@ -426,6 +426,32 @@ export type MyListItemDto = {
   airedFrom: string | null
 }
 
+// One stored anime as the compare page shows it, mirroring backend
+// Services/Compare/CompareAnimeDto.cs (add-list-comparison design.md D9): what a
+// card needs for an anime only the compared file holds, and what the entry editor
+// needs once it has been added. `pictureUrl` is the picture the app displays.
+// `isHentai` is true only for a stored Rx rating, so an anime whose rating isn't
+// known counts as not hentai.
+export type CompareAnimeDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  mediaType: string | null
+  totalEpisodes: number | null
+  malScore: number | null
+  airingStatus: string | null
+  episodesAired: number | null
+  isHentai: boolean
+}
+
+// POST api/compare/anime's answer: the stored anime among the ids asked for, and
+// the ids with no stored record at all, each in the order asked.
+export type CompareAnimeLookupDto = {
+  items: CompareAnimeDto[]
+  missingIds: number[]
+}
+
 export type TopAnimeItemDto = {
   rank: number
   animeId: number

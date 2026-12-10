@@ -19,9 +19,13 @@
   letter-spacing: normal;
 }
 
+/* Also drawn on a link (Compare lists), so the letter-spacing and focus-ring
+   offset a browser gives a <button> are set here, and the link matches the
+   buttons beside it. */
 .my-list-page__clear-filters {
   font: inherit;
   font-size: 13px;
+  letter-spacing: normal;
   height: var(--control-h);
   box-sizing: border-box;
   display: inline-flex;
@@ -37,6 +41,10 @@
 .my-list-page__clear-filters:hover {
   color: var(--text-h);
   border-color: var(--accent-border);
+}
+
+.my-list-page__clear-filters:focus-visible {
+  outline-offset: 0;
 }
 
 /* Reset filters & sort is the way out of a narrowed list, so it is drawn as
@@ -110,14 +118,19 @@
   flex-wrap: wrap;
 }
 
-/* Recap a period + (while off-default) Reset filters & sort, pushed
-   together to the far end of the tabs row as one unit. The margin-left:
-   auto sits on this wrapper rather than on either button, so Reset
+/* Recap a period, Compare lists and (while off-default) Reset filters &
+   sort, pushed together to the far end of the tabs row as one unit. The
+   margin-left: auto sits on this wrapper rather than on any button, so Reset
    appearing/disappearing can't shift Recap — the drift design D2 ruled out
    for the controls block was several controls each fighting for their own
-   push, not one wrapper with a fixed pair inside it. */
+   push, not one wrapper with a fixed pair inside it. With Compare lists
+   between them the three no longer fit one line on a phone, so they wrap
+   rather than squeeze their labels onto two lines, and wrap to the right so
+   Reset appearing there leaves Recap and Compare where they were. */
 .my-list-page__tabs-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -422,8 +435,10 @@
   cursor: pointer;
 }
 
+/* Its focus tint is a focus mark like the ring, so a pick made with the
+   pointer leaves neither (index.css's data-pointer-pick). */
 .my-list-row__score-select:hover:not(:disabled),
-.my-list-row__score-select:focus-visible {
+.my-list-row__score-select:focus-visible:not([data-pointer-pick]) {
   color: var(--text-h);
   background: var(--code-bg);
 }

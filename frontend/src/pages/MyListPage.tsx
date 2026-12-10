@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError, getMyList, getRecap, updateEntry } from '../api/client.ts'
 import { RECAP_SEASONS, type IncrementTarget, type MyListItemDto, type RecapDto, type RecapMode, type RecapSeasonName, type RecapTimeFilter, type UserAnimeEntryDto, type WatchStatus } from '../api/types.ts'
 import type { FilterMultiSelectOption } from '../components/FilterMultiSelect.tsx'
@@ -991,13 +991,19 @@ export function MyListPage() {
             </button>
           )
         })}
-        {/* Both page-action buttons together, pushed to the far end as one
+        {/* The page-action buttons together, pushed to the far end as one
             unit — a single margin-left: auto here rather than on each
-            button, so Reset appearing/disappearing can't shift Recap. */}
+            button, so Reset appearing/disappearing can't shift Recap.
+            Compare lists is a link (it opens the compare page) drawn as
+            Recap's button (library-views "Compare lists control on my
+            list"). */}
         <div className="my-list-page__tabs-actions">
           <button type="button" className="my-list-page__clear-filters" onClick={() => setPickerOpen(true)}>
             Recap a period
           </button>
+          <Link to="/compare" className="my-list-page__clear-filters">
+            Compare lists
+          </Link>
           {isOffDefault && (
             <button type="button" className="my-list-page__clear-filters my-list-page__clear-filters--reset" onClick={clearFilters}>
               Reset filters &amp; sort

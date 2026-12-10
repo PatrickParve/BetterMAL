@@ -8,6 +8,8 @@ import type {
   AnimeUpdateDto,
   AppStatusDto,
   AppStatusSeenRequest,
+  CompareAnimeDto,
+  CompareAnimeLookupDto,
   GamePoolDto,
   GameSettings,
   GuessTheAnimeEndDto,
@@ -349,6 +351,30 @@ export function refreshYear(year: number): Promise<YearRefreshResultDto> {
 
 export function getMyList(): Promise<MyListItemDto[]> {
   return fetchJson<MyListItemDto[]>('/api/my-list')
+}
+
+// The compare page's lookup (add-list-comparison design.md D9): which of a compared
+// file's anime the app has stored, and what a card shows for each. The file's ids
+// are all it sends. A POST although it only reads, since the ids can run past what
+// a URL holds; it changes nothing on the server.
+export function lookupCompareAnime(animeIds: number[]): Promise<CompareAnimeLookupDto> {
+  return fetchJson<CompareAnimeLookupDto>('/api/compare/anime', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ animeIds }),
+  })
+}
+
+// One anime of a compared file that the app has never stored, fetched from
+// MyAnimeList with the fields a season listing stores (design D8), and stored. null
+// when MyAnimeList has no such anime. Any other failure throws ApiError; MyAnimeList
+// failing is a 502 carrying the reason, which leaves the app reachable.
+export async function fetchCompareAnime(animeId: number): Promise<CompareAnimeDto | null> {
+  const url = `/api/compare/anime/${animeId}/fetch`
+  const res = await fetchRaw(url, { method: 'POST' })
+  if (res.status === 404) return null
+  if (!res.ok) throw new ApiError(url, res.status, await readErrorReason(res))
+  return res.json() as Promise<CompareAnimeDto>
 }
 
 // startYear doubles as "the year" for yearly/season modes; endYear is

@@ -276,9 +276,13 @@
 /* The accept/decline pairs (.settings-box__buttons) and the job actions
    (.settings-action__control, SettingsAction's button prop) are the same
    kind of button — a plain, unclassed <button> in a titled block — so they
-   deliberately share one recipe rather than each growing its own. */
+   deliberately share one recipe rather than each growing its own. The
+   compare action's Compare is a link, since it opens a page, and takes the
+   same recipe; the rule below gives it what a browser gives a <button>: its
+   box, letter-spacing and focus-ring offset. */
 .settings-box__buttons button,
-.settings-action__control button {
+.settings-action__control button,
+.settings-action__control a {
   font: inherit;
   font-size: 13px;
   padding: 6px 12px;
@@ -289,8 +293,18 @@
   cursor: pointer;
 }
 
+.settings-action__control a {
+  display: inline-block;
+  letter-spacing: normal;
+}
+
+.settings-action__control a:focus-visible {
+  outline-offset: 0;
+}
+
 .settings-box__buttons button:hover:not(:disabled),
-.settings-action__control button:hover:not(:disabled) {
+.settings-action__control button:hover:not(:disabled),
+.settings-action__control a:hover {
   color: var(--text-h);
   border-color: var(--accent-border);
 }
