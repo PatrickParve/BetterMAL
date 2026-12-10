@@ -242,6 +242,24 @@ public static class MalMappingExtensions
         target.LastScoreSyncedAt = now;
     }
 
+    /// <summary>What the compare page's fetch adds to an anime's record (add-compare-stats
+    /// design.md D5), from a node read with <see cref="IMalCompareClient"/>'s fields:
+    /// <list type="bullet">
+    /// <item>Genres and studios, written as a full fetch writes them, but as empty lists when
+    /// the node holds none. A stored list, even an empty one, is what marks the anime as
+    /// fetched for its details, so it is never fetched for them again.</item>
+    /// <item>The episode length and premiere date, only where the record has none.</item>
+    /// </list>
+    /// Nothing else: titles, picture, scores, episode count, rating and every sync timestamp
+    /// stay as stored, so the anime still counts as never fully fetched.</summary>
+    public static void ApplyCompareDetailsTo(this MalAnimeNode node, AnimeMetadata target)
+    {
+        target.Genres = node.Genres?.Select(g => g.Name).ToList() ?? [];
+        target.Studios = node.StudioNames() ?? [];
+        target.AverageEpisodeDurationSeconds ??= node.AverageEpisodeDuration;
+        target.AiredFrom ??= ParseMalDate(node.StartDate);
+    }
+
     /// <summary>Builds a user-list entry from MAL's list-status shape (e.g. from
     /// import or reconciliation) — always PendingSync=false since the data came
     /// from MAL and there is nothing to push back.</summary>

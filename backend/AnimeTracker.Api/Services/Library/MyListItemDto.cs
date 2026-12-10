@@ -12,7 +12,9 @@ namespace AnimeTracker.Api.Services.Library;
 /// studio filter runs over the loaded list the same way. <c>Source</c> is the
 /// source material as MyAnimeList stores it and <c>AiredFrom</c> the air-start
 /// date, null when unknown, so the source and era filters run over the loaded list
-/// too.</summary>
+/// too. <c>AverageEpisodeDurationSeconds</c> is the stored episode length, null when
+/// none is stored, so the compare page works out my Days as the profile does
+/// (add-compare-stats design.md D4).</summary>
 public record MyListItemDto(
     int AnimeId,
     string Title,
@@ -29,4 +31,5 @@ public record MyListItemDto(
     List<string> Genres,
     List<string> Studios,
     string? Source,
-    DateOnly? AiredFrom);
+    DateOnly? AiredFrom,
+    int? AverageEpisodeDurationSeconds);

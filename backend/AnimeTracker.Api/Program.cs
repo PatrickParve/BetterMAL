@@ -93,7 +93,7 @@ builder.Services.AddHttpClient<IMalSetupClient, MalClient>(client =>
     client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
 }).AddHttpMessageHandler<MalAuthPacingHandler>();
 
-// And for the compare page's lean single-anime read (IMalCompareClient), on the same
+// And for the compare page's single-anime read (IMalCompareClient), on the same
 // handler and so at the same shared pace.
 builder.Services.AddHttpClient<IMalCompareClient, MalClient>(client =>
 {

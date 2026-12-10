@@ -42,6 +42,7 @@ import {
 import { ScoreBoardOverlay } from '../components/ScoreBoardOverlay.tsx'
 import { ScoreDistribution } from '../components/ScoreDistribution.tsx'
 import { FavouriteCombos } from '../components/Taste/FavouriteCombos.tsx'
+import { TasteBasisTabs } from '../components/Taste/TasteBasisTabs.tsx'
 import { TasteSplit } from '../components/Taste/TasteSplit.tsx'
 import { TruncatedTitle } from '../components/TruncatedTitle.tsx'
 import { UnresolvedEpisodesOverlay } from '../components/UnresolvedEpisodesOverlay.tsx'
@@ -55,6 +56,7 @@ import { useDragScroll } from '../hooks/useDragScroll.ts'
 import { useRestorableScroll } from '../hooks/useRestorableScroll.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import { formatRewatchTime, formatTimestamp, pickDisplayTitle, sourceLabel } from '../utils/anime.ts'
+import { formatStatValue, STAT_LABELS } from '../utils/animeStats.ts'
 import { scoreGroupsOf } from '../utils/scoreBoard.ts'
 import { describeGenreRanking, describeStudioRanking, type TasteBasis } from '../utils/tasteRankings.ts'
 import './ProfilePage.css'
@@ -207,14 +209,6 @@ function isScopeOffered(scope: RewatchedScope, offered: TopAnimeMediaType[] | un
   return offered.includes(scope)
 }
 
-// Top genres' and Top studios' two orders (profile-stats "Top genres and Top
-// studios"): the same two tabs on both, Most watched first. `Highest rated` is
-// offered only while some row has a scored anime.
-const TASTE_BASIS_TABS: { value: TasteBasis; label: string }[] = [
-  { value: 'count', label: 'Most watched' },
-  { value: 'score', label: 'Highest rated' },
-]
-
 // A tab orders the shipped rows by the server's rank for it and nothing else, so
 // the client never re-implements a tie-break (design.md D9). Highest rated holds
 // only the rows with a scored anime, which are the ones that have a score rank.
@@ -231,56 +225,6 @@ function watchedLink(filter: 'genre' | 'studio' | 'source' | 'era', values: stri
   const params = new URLSearchParams({ focus: 'watched' })
   for (const value of values) params.append(filter, value)
   return `/my-list?${params.toString()}`
-}
-
-function TasteBasisTabs({
-  label,
-  selected,
-  onSelect,
-}: {
-  label: string
-  selected: TasteBasis
-  onSelect: (basis: TasteBasis) => void
-}) {
-  return (
-    <div className="profile-media-tabs profile-media-tabs--family" role="tablist" aria-label={label}>
-      {TASTE_BASIS_TABS.map((tab) => (
-        <button
-          key={tab.value}
-          type="button"
-          role="tab"
-          aria-selected={selected === tab.value}
-          className={
-            selected === tab.value ? 'profile-media-tabs__tab profile-media-tabs__tab--active' : 'profile-media-tabs__tab'
-          }
-          onClick={() => onSelect(tab.value)}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-const STAT_LABELS: { key: keyof ProfileDto['stats']; label: string }[] = [
-  { key: 'totalEntries', label: 'Total entries' },
-  { key: 'completed', label: 'Completed' },
-  { key: 'watching', label: 'Watching' },
-  { key: 'rewatching', label: 'Rewatching' },
-  { key: 'planToWatch', label: 'Plan to watch' },
-  { key: 'onHold', label: 'On-hold' },
-  { key: 'dropped', label: 'Dropped' },
-  { key: 'days', label: 'Days' },
-  { key: 'rewatched', label: 'Rewatched' },
-  { key: 'rewatchedEpisodes', label: 'Rewatched ep' },
-  { key: 'episodes', label: 'Episodes' },
-  { key: 'movies', label: 'Movies' },
-]
-
-function formatStatValue(key: keyof ProfileDto['stats'], value: number | null): string {
-  if (value === null) return '—'
-  if (key === 'days') return value.toFixed(1)
-  return String(value)
 }
 
 // Scrolling for a horizontal poster strip: drag-to-scroll is `useDragScroll`'s

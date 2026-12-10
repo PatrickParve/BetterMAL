@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using static AnimeTracker.Api.Tests.Services.Tmdb.TmdbTestData;
 using AnimeTracker.Api.Tests.Services.AnimeThemes;
+using AnimeTracker.Api.Tests.Services.Compare;
 using AnimeTracker.Api.Tests.Services.ScoreHistory;
 
 namespace AnimeTracker.Api.Tests.Services.Detail;
@@ -83,6 +84,27 @@ public class AnimeDetailServiceTests
         await CreateService(db, refresh).GetDetailAsync(1);
 
         Assert.Contains(1, refresh.Calls);
+    }
+
+    // add-compare-stats task 2.3 (metadata-refresh "Still never fully fetched"): the compare
+    // page's fetch fills a listing-only anime's genres, studios and episode length, and the
+    // anime's first detail-page visit still makes its full-detail fetch.
+    [Fact]
+    public async Task GetDetailAsync_AnAnimeTheComparePageFetchedForItsDetailsIsStillFetchedInFull()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(CompareTestKit.ListingRow(CompareTestKit.ListingNode(1)));
+        await db.SaveChangesAsync();
+        var compareMal = new CompareTestKit.FakeMal();
+        var compared = await CompareTestKit.Service(db, compareMal).FetchAsync(1);
+        Assert.Equal([1], compareMal.Calls);
+        Assert.True(compared!.HasDetails);
+        Assert.NotEmpty(compared.Genres);
+
+        var refresh = new FakeMetadataRefreshService(db);
+        await CreateService(db, refresh).GetDetailAsync(1);
+
+        Assert.Equal([1], refresh.Calls);
     }
 
     [Fact]

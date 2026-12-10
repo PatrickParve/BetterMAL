@@ -38,40 +38,60 @@ public class CompareAnimeService(
 
     public async Task<CompareAnimeDto?> FetchAsync(int animeId, CancellationToken ct = default)
     {
-        if (await ReadOneAsync(animeId, ct) is { } stored)
+        if (await ReadOneAsync(animeId, ct) is { HasDetails: true } stored)
             return stored;
 
         // The detail page's own key: this fetch and a first visit to the anime's page take
         // turns, and whichever comes second checks again here, so the two never make
-        // overlapping MyAnimeList requests for one anime.
+        // overlapping MyAnimeList requests for one anime. Two overlapping compare fetches of
+        // one anime take turns the same way.
         using (await refreshGate.LockAsync($"anime:{animeId}", ct))
         {
-            if (await ReadOneAsync(animeId, ct) is { } storedMeanwhile)
+            if (await ReadOneAsync(animeId, ct) is { HasDetails: true } storedMeanwhile)
                 return storedMeanwhile;
 
-            var node = await FetchLeanAsync(animeId, ct);
+            var node = await FetchFromMalAsync(animeId, ct);
             if (node is null)
                 return null;
 
-            // The season ingest's created branch as it is: the lean row and its premiere date.
-            // No listing row, no relations, no change detection (a first observation is not
-            // news, so no series build either), and LastSyncedAt left at its default, so the
-            // anime still counts as never fully fetched and its detail page fetches it in full.
-            var created = node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow);
-            created.AiredFrom = MalMappingExtensions.ParseMalDate(node.StartDate);
-            db.AnimeMetadata.Add(created);
-            await db.SaveChangesAsync(ct);
-            searchIndex.Invalidate();
+            await StoreAsync(animeId, node, ct);
         }
 
         return await ReadOneAsync(animeId, ct);
     }
 
-    private async Task<MalAnimeNode?> FetchLeanAsync(int animeId, CancellationToken ct)
+    /// <summary>Stores what the fetch brought (add-compare-stats design.md D5). Neither branch
+    /// writes a listing row or relations, runs change detection (so no series build is
+    /// queued), or touches <c>LastSyncedAt</c>: the anime still counts as never fully fetched,
+    /// and its detail page still makes its first full fetch.</summary>
+    private async Task StoreAsync(int animeId, MalAnimeNode node, CancellationToken ct)
+    {
+        var stored = await db.AnimeMetadata.SingleOrDefaultAsync(a => a.Id == animeId, ct);
+        if (stored is not null)
+        {
+            // Stored from a listing without its details: they are all it gains. Its titles,
+            // picture, scores, total and rating stay as stored. The search index holds none
+            // of what changes, so it is left alone.
+            node.ApplyCompareDetailsTo(stored);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        // Never stored: the season ingest's created branch as it is (the lean row and its
+        // premiere date), plus the details the stats read.
+        var created = node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow);
+        created.AiredFrom = MalMappingExtensions.ParseMalDate(node.StartDate);
+        node.ApplyCompareDetailsTo(created);
+        db.AnimeMetadata.Add(created);
+        await db.SaveChangesAsync(ct);
+        searchIndex.Invalidate();
+    }
+
+    private async Task<MalAnimeNode?> FetchFromMalAsync(int animeId, CancellationToken ct)
     {
         try
         {
-            return await malClient.GetLeanAnimeAsync(animeId, ct);
+            return await malClient.GetCompareAnimeAsync(animeId, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -85,7 +105,7 @@ public class CompareAnimeService(
     }
 
     /// <summary>Why a fetch failed, for the notice the page shows. A 404 never gets here: the
-    /// lean read answers it with null.</summary>
+    /// client's read answers it with null.</summary>
     private static string FailureReason(Exception ex) => MalCallFailure.Classify(ex) == MalCallFailureKind.Outage
         ? "MyAnimeList couldn't be reached."
         : "MyAnimeList didn't give its details.";
@@ -113,6 +133,11 @@ public class CompareAnimeService(
                 a.MalScore,
                 a.AiringStatus,
                 IsHentai = a.Rating == HentaiRating,
+                a.Genres,
+                a.Studios,
+                a.AiredFrom,
+                a.AverageEpisodeDurationSeconds,
+                a.LastSyncedAt,
             })
             .ToListAsync(ct);
 
@@ -129,6 +154,18 @@ public class CompareAnimeService(
             r.MalScore,
             r.AiringStatus,
             airedByAnimeId.TryGetValue(r.Id, out var episodesAired) ? episodesAired : null,
-            r.IsHentai));
+            r.IsHentai,
+            r.Genres ?? [],
+            r.Studios ?? [],
+            r.AiredFrom,
+            r.AverageEpisodeDurationSeconds,
+            HasDetails(r.LastSyncedAt, r.Genres)));
     }
+
+    /// <summary>Whether the anime holds what the page's stats read (add-compare-stats design.md
+    /// D4): it has had a full-detail fetch, or it holds its genres, which only a fetch that asked
+    /// MyAnimeList for them writes. It decides whether the compare page's fetch asks
+    /// MyAnimeList, and nothing about when a detail page fetches.</summary>
+    private static bool HasDetails(DateTimeOffset lastSyncedAt, List<string>? genres) =>
+        lastSyncedAt != default || genres is not null;
 }

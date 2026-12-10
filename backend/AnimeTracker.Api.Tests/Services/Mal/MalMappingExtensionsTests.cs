@@ -1,6 +1,8 @@
+using System.Text.Json;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Dto;
+using AnimeTracker.Api.Tests.Data.Repositories;
 
 namespace AnimeTracker.Api.Tests.Services.Mal;
 
@@ -441,4 +443,118 @@ public class MalMappingExtensionsTests
         Assert.Null(row.AverageEpisodeDurationSeconds);
         Assert.Null(row.Source);
     }
+
+    // --- ApplyCompareDetailsTo (the compare page's fetch, add-compare-stats design.md D5) ---
+
+    [Fact]
+    public void CompareDetailsWriteTheGenresAndStudiosInMalOrderAndTheLengthAndPremiereDate()
+    {
+        var node = new MalAnimeNode
+        {
+            Id = 1,
+            Title = "T",
+            Genres = [new MalGenre { Id = 2, Name = "Adventure" }, new MalGenre { Id = 8, Name = "Drama" }, new MalGenre { Id = 27, Name = "Shounen" }],
+            Studios = [new MalStudio { Id = 11, Name = "Madhouse" }, new MalStudio { Id = 99, Name = " " }, new MalStudio { Id = 12, Name = "Studio B" }],
+            AverageEpisodeDuration = 1440,
+            StartDate = "2023-09-29",
+        };
+        var target = new AnimeMetadata { Id = 1, Title = "T" };
+
+        node.ApplyCompareDetailsTo(target);
+
+        Assert.Equal(["Adventure", "Drama", "Shounen"], target.Genres);
+        Assert.Equal(["Madhouse", "Studio B"], target.Studios); // a blank name skipped, as a full fetch skips it
+        Assert.Equal(1440, target.AverageEpisodeDurationSeconds);
+        Assert.Equal(new DateOnly(2023, 9, 29), target.AiredFrom);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompareDetailsWriteEmptyListsWhenTheNodeHoldsNoGenresOrStudios(bool fieldsLeftOut)
+    {
+        var node = new MalAnimeNode
+        {
+            Id = 1,
+            Title = "T",
+            Genres = fieldsLeftOut ? null : [],
+            Studios = fieldsLeftOut ? null : [],
+        };
+        var target = new AnimeMetadata { Id = 1, Title = "T" };
+
+        node.ApplyCompareDetailsTo(target);
+
+        Assert.NotNull(target.Genres);
+        Assert.Empty(target.Genres);
+        Assert.NotNull(target.Studios);
+        Assert.Empty(target.Studios);
+        Assert.Null(target.AverageEpisodeDurationSeconds);
+        Assert.Null(target.AiredFrom);
+    }
+
+    [Fact]
+    public void CompareDetailsKeepAStoredEpisodeLengthAndPremiereDate()
+    {
+        var node = new MalAnimeNode { Id = 1, Title = "T", AverageEpisodeDuration = 1440, StartDate = "2023-09-29" };
+        var target = new AnimeMetadata { Id = 1, Title = "T", AverageEpisodeDurationSeconds = 1420, AiredFrom = new DateOnly(2023, 9, 28) };
+
+        node.ApplyCompareDetailsTo(target);
+
+        Assert.Equal(1420, target.AverageEpisodeDurationSeconds);
+        Assert.Equal(new DateOnly(2023, 9, 28), target.AiredFrom);
+    }
+
+    [Fact]
+    public void CompareDetailsChangeNoOtherColumn()
+    {
+        // Every column distinctive, and a node differing from it in every field: a write of
+        // any column but the genres and studios shows. The fixture holds an episode length
+        // and a premiere date, so both must be kept too.
+        var target = AnimeMetadataFixture.FullyPopulatedAnime(7);
+        var before = ColumnValues(target);
+
+        EveryFieldNode().ApplyCompareDetailsTo(target);
+
+        var after = ColumnValues(target);
+        foreach (var (column, value) in before)
+        {
+            if (column is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.Studios))
+                continue;
+            Assert.True(value == after[column], $"{column} was {value} and is now {after[column]}");
+        }
+        Assert.Equal(["Action"], target.Genres);
+        Assert.Equal(["Bones"], target.Studios);
+        Assert.Empty(target.RelatedAnime);
+    }
+
+    /// <summary>Every field set, each to a value no column of
+    /// <see cref="AnimeMetadataFixture.FullyPopulatedAnime"/> holds.</summary>
+    private static MalAnimeNode EveryFieldNode() => new()
+    {
+        Id = 7,
+        Title = "Other title",
+        AlternativeTitles = new MalAlternativeTitles { En = "Other English" },
+        MainPicture = new MalMainPicture { Medium = "https://img/other-m.jpg", Large = "https://img/other-l.jpg" },
+        Mean = 1.5,
+        MediaType = "ova",
+        Status = "currently_airing",
+        NumEpisodes = 99,
+        StartDate = "2001-02-03",
+        EndDate = "2001-05-06",
+        Studios = [new MalStudio { Id = 4, Name = "Bones" }],
+        Broadcast = new MalBroadcast { DayOfTheWeek = "sunday", StartTime = "17:00" },
+        Popularity = 3,
+        Rank = 2,
+        Rating = "r",
+        Genres = [new MalGenre { Id = 1, Name = "Action" }],
+        Synopsis = "Other synopsis",
+        Background = "Other background",
+        AverageEpisodeDuration = 600,
+        Source = "original",
+        Pictures = [new MalMainPicture { Large = "https://img/p1.jpg" }],
+        RelatedAnime = [new MalRelatedAnimeEdge { Node = new MalAnimeNode { Id = 9, Title = "Related" }, RelationType = "sequel" }],
+    };
+
+    private static Dictionary<string, string> ColumnValues(AnimeMetadata anime) =>
+        AnimeMetadataFixture.CheckedProperties.ToDictionary(p => p.Name, p => JsonSerializer.Serialize(p.GetValue(anime)));
 }

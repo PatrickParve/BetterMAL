@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
@@ -56,8 +57,9 @@ internal static class CompareTestKit
 
     /// <summary>MyAnimeList's answer for one anime, with every field a season listing asks for
     /// and, as well, the full-detail fields (airing status and end date, studios, broadcast,
-    /// genres, synopsis, background, duration, source, relations). The lean read never asks
-    /// for those, so a lean store must keep none of them even when they come back.</summary>
+    /// genres, synopsis, background, duration, source, relations). The compare read asks only
+    /// for the listing's fields plus genres and duration, so a store must keep none of the
+    /// others even when they come back.</summary>
     public static MalAnimeNode Node(int id) => new()
     {
         Id = id,
@@ -91,10 +93,94 @@ internal static class CompareTestKit
         ],
     };
 
+    /// <summary>A season listing's answer for the same anime, read while it was airing: every
+    /// lean field differs from <see cref="Node"/>'s (English title, picture, score, episode
+    /// count, popularity, rank, rating, premiere date), so a write of the lean fields over a
+    /// stored row would show.</summary>
+    public static MalAnimeNode ListingNode(int id) => new()
+    {
+        Id = id,
+        Title = "Sousou no Frieren",
+        AlternativeTitles = new MalAlternativeTitles { En = "Frieren" },
+        MainPicture = new MalMainPicture
+        {
+            Medium = "https://cdn.myanimelist.net/images/anime/1015/100000.jpg",
+            Large = "https://cdn.myanimelist.net/images/anime/1015/100000l.jpg",
+        },
+        Mean = 9.1,
+        MediaType = "tv",
+        NumEpisodes = 0,
+        StartDate = "2023-09-28",
+        Popularity = 300,
+        Rank = 5,
+        StartSeason = new MalStartSeason { Year = 2023, Season = "fall" },
+        Rating = "pg",
+    };
+
+    /// <summary>The row a season listing stores for <paramref name="node"/> when it hasn't seen
+    /// the anime (the season ingest's created branch): the lean fields and the premiere date.
+    /// No genres, studios or episode length, and never fully fetched.</summary>
+    public static AnimeMetadata ListingRow(MalAnimeNode node)
+    {
+        var row = node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow.AddDays(-30));
+        row.AiredFrom = MalMappingExtensions.ParseMalDate(node.StartDate);
+        return row;
+    }
+
+    /// <summary>Every column of the stored anime, read through a fresh context, each written
+    /// as JSON, so two reads can be compared column by column.</summary>
+    public static async Task<Dictionary<string, string>> ColumnsAsync(string name, int animeId)
+    {
+        using var db = CreateDb(name);
+        var row = await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == animeId);
+        return typeof(AnimeMetadata).GetProperties()
+            .Where(p => p.Name is not (nameof(AnimeMetadata.RelatedAnime) or nameof(AnimeMetadata.UserEntry)))
+            .ToDictionary(p => p.Name, p => JsonSerializer.Serialize(p.GetValue(row)));
+    }
+
+    /// <summary>Every column but <paramref name="changed"/> holds what it held before.</summary>
+    public static void AssertUnchangedBut(
+        IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after, params string[] changed)
+    {
+        Assert.Equal(before.Keys.Order(), after.Keys.Order());
+        foreach (var (column, value) in before)
+        {
+            if (changed.Contains(column))
+                continue;
+            Assert.True(value == after[column], $"{column} was {value} and is now {after[column]}");
+        }
+    }
+
     /// <summary>The lookup never calls MyAnimeList; a call here fails the test.</summary>
     private sealed class NoCallsMal : IMalCompareClient
     {
-        public Task<MalAnimeNode?> GetLeanAnimeAsync(int animeId, CancellationToken ct = default) =>
+        public Task<MalAnimeNode?> GetCompareAnimeAsync(int animeId, CancellationToken ct = default) =>
             throw new InvalidOperationException($"Unexpected MyAnimeList call for anime {animeId}.");
+    }
+
+    /// <summary>Stands in for MyAnimeList's compare read: records each call, can hold a call
+    /// open or fail it, and otherwise answers with <see cref="Node"/>.</summary>
+    internal sealed class FakeMal(Func<int, MalAnimeNode?>? answer = null) : IMalCompareClient
+    {
+        private readonly object _callsLock = new();
+        private readonly List<int> _calls = [];
+
+        public List<int> Calls
+        {
+            get { lock (_callsLock) return [.. _calls]; }
+        }
+
+        public Exception? Failure { get; set; }
+        public Func<CancellationToken, Task>? OnFetch { get; init; }
+
+        public async Task<MalAnimeNode?> GetCompareAnimeAsync(int animeId, CancellationToken ct = default)
+        {
+            lock (_callsLock) _calls.Add(animeId);
+            if (OnFetch is not null)
+                await OnFetch(ct);
+            if (Failure is not null)
+                throw Failure;
+            return (answer ?? Node)(animeId);
+        }
     }
 }

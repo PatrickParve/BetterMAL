@@ -1,18 +1,8 @@
 import { Link } from 'react-router-dom'
 import type { ScoreDistributionBucketDto } from '../api/types.ts'
 import { scoreTier } from '../utils/anime.ts'
+import { formatShare } from '../utils/scoreShare.ts'
 import './ScoreDistribution.css'
-
-// `<1%` covers a bucket that has anime in it but rounds down to nothing —
-// showing a flat 0% there would read as "no anime has this score", which is
-// false. No share at all renders when nothing is rated, since a percentage
-// of zero is a meaningless comparison.
-function formatShare(count: number, totalRated: number): string | null {
-  if (totalRated === 0) return null
-  const rounded = Math.round((count / totalRated) * 100)
-  if (count > 0 && rounded === 0) return '<1%'
-  return `${rounded}%`
-}
 
 type ScoreDistributionProps = {
   buckets: ScoreDistributionBucketDto[]

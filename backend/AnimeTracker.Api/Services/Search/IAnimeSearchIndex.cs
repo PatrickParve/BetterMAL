@@ -49,6 +49,7 @@ public interface IAnimeSearchIndex
     /// <c>MetadataRefreshService</c> (two methods),
     /// <c>ArtworkSelectionService</c> (three methods), first-run setup's
     /// list and details steps (<c>SetupListStep</c>, <c>SetupDetailsStep</c>),
-    /// and the compare page's lean fetch (<c>CompareAnimeService.FetchAsync</c>).</summary>
+    /// and the compare page's fetch of an anime it has never stored
+    /// (<c>CompareAnimeService.FetchAsync</c>).</summary>
     void Invalidate();
 }

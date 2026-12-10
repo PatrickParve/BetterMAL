@@ -4,7 +4,7 @@ import type { ListFileEntry } from './compareFile.ts'
 import { mediaTypeFilterOptions, pickDisplayTitle } from './anime.ts'
 
 // The compare page's model (add-list-comparison design.md D4 to D6): one row per
-// anime in either list, each in one of six types, and the summary, counts,
+// anime in either list, each in one of six types, and the score gaps, counts,
 // filters and sorts worked out over those rows in the browser. Nothing here
 // reaches the server.
 
@@ -34,10 +34,15 @@ export const COMPARE_SORT_OPTIONS: { value: CompareSortKey; label: string }[] = 
 
 export const DEFAULT_COMPARE_SORT: CompareSortKey = 'myScore'
 
+const NO_NAMES: readonly string[] = []
+
 // One list's hold on an anime. `score` is null when that list holds it unscored.
+// The two counts are what the stats read (add-compare-stats design.md D3).
 export type CompareSide = {
   status: WatchStatus
   score: number | null
+  episodesWatched: number
+  rewatchCount: number
 }
 
 export type CompareRow = {
@@ -54,8 +59,15 @@ export type CompareRow = {
   totalEpisodes: number | null
   airingStatus: string | null
   episodesAired: number | null
-  // A stored Rx rating. Only an anime held by the file alone is ever left out for it.
+  // A stored Rx rating. Only the card of an anime held by the file alone is ever
+  // left out for it (cardRows).
   isHentai: boolean
+  // What the stats read about the anime itself (add-compare-stats design.md D3),
+  // from where its title comes from: empty lists and nulls while nothing is known.
+  genres: readonly string[]
+  studios: readonly string[]
+  airedFrom: string | null
+  averageEpisodeDurationSeconds: number | null
   // The app holds a record of the anime. A row the file alone describes is plain:
   // the file's title, no picture and no type, and nothing to add.
   stored: boolean
@@ -88,7 +100,6 @@ export type CompareInputs = {
   // Anime this page fetched from MyAnimeList since the lookup was read.
   fetched: Readonly<Record<number, CompareAnimeDto>>
   pins: ComparePins
-  hideHentai: boolean
 }
 
 // The type an anime falls into from the two sides alone.
@@ -104,11 +115,12 @@ export function classify(mine: CompareSide | null, theirs: CompareSide | null): 
 // One row per anime in either list (design D4). My side is my list as the my-list
 // read has it, with this page's own edits over it. Where a card's details come
 // from, in order: my-list data, then a record fetched on this page, then the
-// lookup's record, then the file's own titles. A pin overrides the type. While
-// Hide NSFW is on, an Rx anime only the file holds is left out before anything is
-// counted; an anime in my list is kept whatever its rating, as My list keeps it.
+// lookup's record, then the file's own titles. A pin overrides the type. Every
+// anime of both lists gets a row, Rx anime included: the stats count both whole
+// lists, and cardRows leaves out the cards Hide NSFW hides (add-compare-stats
+// design.md D3).
 export function buildCompareRows(inputs: CompareInputs): CompareRow[] {
-  const { myList, myEdits, fileEntries, lookup, fetched, pins, hideHentai } = inputs
+  const { myList, myEdits, fileEntries, lookup, fetched, pins } = inputs
   const listItems = new Map<number, MyListItemDto>()
   for (const item of myList) listItems.set(item.animeId, item)
   const fileById = new Map<number, ListFileEntry>()
@@ -131,11 +143,18 @@ export function buildCompareRows(inputs: CompareInputs): CompareRow[] {
     // file describes yet: nothing to draw it with until my list is read again.
     if (!source && !fileEntry) continue
 
-    const mine: CompareSide | null = entry ? { status: entry.status, score: entry.myScore } : null
-    const theirs: CompareSide | null = fileEntry ? { status: fileEntry.status, score: fileEntry.score } : null
+    const mine: CompareSide | null = entry
+      ? { status: entry.status, score: entry.myScore, episodesWatched: entry.episodesWatched, rewatchCount: entry.rewatchCount }
+      : null
+    const theirs: CompareSide | null = fileEntry
+      ? {
+          status: fileEntry.status,
+          score: fileEntry.score,
+          episodesWatched: fileEntry.episodesWatched,
+          rewatchCount: fileEntry.rewatchCount,
+        }
+      : null
     const type = pins[animeId] ?? classify(mine, theirs)
-    const isHentai = record?.isHentai ?? false
-    if (hideHentai && type === 'theirsOnly' && isHentai) continue
 
     const title = source ? source.title : (fileEntry?.title ?? '')
     const englishTitle = source ? source.englishTitle : (fileEntry?.englishTitle ?? null)
@@ -151,7 +170,11 @@ export function buildCompareRows(inputs: CompareInputs): CompareRow[] {
       totalEpisodes: source?.totalEpisodes ?? null,
       airingStatus: source?.airingStatus ?? null,
       episodesAired: source?.episodesAired ?? null,
-      isHentai,
+      isHentai: record?.isHentai ?? false,
+      genres: source?.genres ?? NO_NAMES,
+      studios: source?.studios ?? NO_NAMES,
+      airedFrom: source?.airedFrom ?? null,
+      averageEpisodeDurationSeconds: source?.averageEpisodeDurationSeconds ?? null,
       stored: source !== null,
       mine,
       theirs,
@@ -162,6 +185,15 @@ export function buildCompareRows(inputs: CompareInputs): CompareRow[] {
   return rows
 }
 
+// The cards' rows: every row but those Hide NSFW hides, an Rx anime only the file
+// holds (list-comparison "Hide NSFW leaves out Rx anime that only the file holds").
+// An anime in my list is kept whatever its rating, as My list keeps it. The
+// sections, the chip counts, the Type filter and the fetch order read these; the
+// stats read every row.
+export function cardRows(rows: readonly CompareRow[], hideHentai: boolean): readonly CompareRow[] {
+  return hideHentai ? rows.filter((row) => !(row.type === 'theirsOnly' && row.isHentai)) : rows
+}
+
 // How far apart the two scores are, whichever is higher; null unless both are
 // scored.
 export function scoreGap(row: Pick<CompareRow, 'mine' | 'theirs'>): number | null {
@@ -170,43 +202,35 @@ export function scoreGap(row: Pick<CompareRow, 'mine' | 'theirs'>): number | nul
   return mine != null && theirs != null ? Math.abs(mine - theirs) : null
 }
 
-// The agreement summary (design D5), over every row of the three scored types.
-// The share within one point is a whole percentage and the average gap is to one
-// decimal, both rounded from whole numbers, so 2 of 3 is 67% and a gap of 4 over 3
-// is 1.3. The direction is 'same' when the gap rounds to 0.0.
+// The score gaps (add-compare-stats design.md D8), over every row of the three
+// scored types: how many anime we have both scored, how many of those are the same
+// score, 1, 2, 3, and 4 or more apart, whichever is higher, so they always add up to
+// scoredByBoth, a pinned card included; and the average gap to one decimal, rounded
+// from whole numbers (half up on exact tenths), null when nothing is scored on both
+// sides.
+export type ScoreGaps = readonly [same: number, one: number, two: number, three: number, fourOrMore: number]
+
 export type CompareSummary = {
   scoredByBoth: number
-  agreement: {
-    withinOnePercent: number
-    averageGap: number
-    direction: 'higher' | 'lower' | 'same'
-  } | null
+  gaps: ScoreGaps
+  averageGap: number | null
 }
 
 export function summarize(rows: readonly CompareRow[]): CompareSummary {
   let count = 0
-  let withinOne = 0
-  let difference = 0
+  let apart = 0
+  const gaps: [number, number, number, number, number] = [0, 0, 0, 0, 0]
   for (const row of rows) {
     if (row.type !== 'same' && row.type !== 'higher' && row.type !== 'lower') continue
     const mine = row.mine?.score
     const theirs = row.theirs?.score
     if (mine == null || theirs == null) continue
     count++
-    if (Math.abs(mine - theirs) <= 1) withinOne++
-    difference += mine - theirs
+    const gap = Math.abs(mine - theirs)
+    apart += gap
+    gaps[Math.min(gap, 4)]++
   }
-  if (count === 0) return { scoredByBoth: 0, agreement: null }
-
-  const tenths = Math.round((Math.abs(difference) * 10) / count)
-  return {
-    scoredByBoth: count,
-    agreement: {
-      withinOnePercent: Math.round((withinOne * 100) / count),
-      averageGap: tenths / 10,
-      direction: tenths === 0 ? 'same' : difference > 0 ? 'higher' : 'lower',
-    },
-  }
+  return { scoredByBoth: count, gaps, averageGap: count === 0 ? null : Math.round((apart * 10) / count) / 10 }
 }
 
 // Each type's count over the whole comparison: the chips' own numbers.

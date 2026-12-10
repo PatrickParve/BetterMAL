@@ -160,13 +160,8 @@
 }
 
 /* The anchor for the fetch's progress line, so it appearing never moves the page. */
-.compare-page__summary-row {
+.compare-page__stats {
   position: relative;
-}
-
-.compare-page__summary {
-  color: var(--text-h);
-  font-size: 15px;
 }
 
 /* The type chips: My list's status tabs without their colours (design D5), so
@@ -336,14 +331,14 @@
   border-color: var(--accent-border);
 }
 
-/* The never-stored fetch's progress: beneath the summary, inside the gap above
-   the chips (20px; this line is 12px at 1.3 plus 2px), out of the flow so it
-   takes no room. One line: short enough for a 360px phone with four-digit counts. */
+/* The fetch's progress: just above the stats, inside the gap under the file bar
+   (20px; this line is 12px at 1.3 plus 2px), out of the flow so it takes no room.
+   One line: short enough for a 360px phone with four-digit counts. */
 .compare-page__fetch-progress {
   position: absolute;
-  top: 100%;
+  bottom: 100%;
   left: 0;
-  margin-top: 2px;
+  margin-bottom: 2px;
   font-size: 12px;
   line-height: 1.3;
   color: var(--text);

@@ -21,20 +21,29 @@ using static AnimeTracker.Api.Tests.Services.Compare.CompareTestKit;
 namespace AnimeTracker.Api.Tests.Services.Compare;
 
 // add-list-comparison task 2.2: the compare page's fetch of an anime the app has never stored
-// (design.md D8). A stored record is answered with no MyAnimeList call; otherwise the anime's
-// RefreshGate is taken, the record checked again, and the anime fetched lean and stored exactly
-// as the season ingest stores an anime it hasn't seen. A 404 or a failure stores nothing.
+// (design.md D8). The anime's RefreshGate is taken, the record checked again, and the anime
+// stored exactly as the season ingest stores an anime it hasn't seen. A 404 or a failure
+// stores nothing.
+//
+// add-compare-stats task 2.3 (design.md D5): the fetch asks for genres and episode length too,
+// and a new anime is stored with its genres, studios and episode length. It also takes a stored
+// anime without its details (never fully fetched, no stored genres) and fills only those, and
+// its premiere date where it has none. An anime holding its details makes no call. Genres and
+// studios MyAnimeList doesn't list are stored as empty lists, so each anime is fetched once.
 public class CompareAnimeServiceFetchTests
 {
     private const int Frieren = 52991;
 
     // ---- when it calls MyAnimeList ----
 
-    [Fact]
-    public async Task AStoredAnimeIsAnsweredWithNoMyAnimeListCall()
+    [Theory]
+    [InlineData("fully fetched")]
+    [InlineData("genres stored")]
+    [InlineData("no genres listed")]
+    public async Task AStoredAnimeWithItsDetailsIsAnsweredWithNoMyAnimeListCall(string details)
     {
         using var db = CreateDb();
-        db.AnimeMetadata.Add(Stored(Frieren, english: "Frieren"));
+        db.AnimeMetadata.Add(WithDetails(Stored(Frieren, english: "Frieren"), details));
         await db.SaveChangesAsync();
         var mal = new FakeMal();
 
@@ -43,13 +52,14 @@ public class CompareAnimeServiceFetchTests
         Assert.Empty(mal.Calls);
         Assert.NotNull(answer);
         Assert.Equal("Frieren", answer.EnglishTitle);
+        Assert.True(answer.HasDetails);
     }
 
     [Fact]
-    public async Task AStoredAnimeIsAnsweredAtOnceEvenWhileItsGateIsHeld()
+    public async Task AStoredAnimeWithItsDetailsIsAnsweredAtOnceEvenWhileItsGateIsHeld()
     {
         using var db = CreateDb();
-        db.AnimeMetadata.Add(Stored(Frieren));
+        db.AnimeMetadata.Add(WithDetails(Stored(Frieren), "genres stored"));
         await db.SaveChangesAsync();
         var gate = new RefreshGate();
         var mal = new FakeMal();
@@ -63,7 +73,7 @@ public class CompareAnimeServiceFetchTests
     }
 
     [Fact]
-    public async Task AnAnimeNeverStoredIsFetchedOnceLeanAndStoredAsASeasonListingStoresIt()
+    public async Task AnAnimeNeverStoredIsFetchedOnceAndStoredAsASeasonListingStoresItWithItsDetails()
     {
         using var db = CreateDb();
         var mal = new FakeMal();
@@ -89,19 +99,21 @@ public class CompareAnimeServiceFetchTests
         Assert.Equal(new DateOnly(2023, 9, 29), row.AiredFrom);
         Assert.NotNull(row.LastScoreSyncedAt);
 
+        // The details the stats read, from the same answer.
+        Assert.Equal(["Adventure"], row.Genres);
+        Assert.Equal(["Madhouse"], row.Studios);
+        Assert.Equal(1440, row.AverageEpisodeDurationSeconds);
+
         // Never fully fetched, so the detail page still makes its first full fetch.
         Assert.Equal(default, row.LastSyncedAt);
 
-        // Nothing a full-detail fetch writes, even though MyAnimeList's answer carried it.
+        // Nothing else a full-detail fetch writes, even though MyAnimeList's answer carried it.
         Assert.Null(row.AiringStatus);
         Assert.Null(row.AiredTo);
-        Assert.Null(row.Studios);
         Assert.Null(row.BroadcastDayOfWeek);
         Assert.Null(row.BroadcastTime);
-        Assert.Null(row.Genres);
         Assert.Null(row.Synopsis);
         Assert.Null(row.Background);
-        Assert.Null(row.AverageEpisodeDurationSeconds);
         Assert.Null(row.Source);
         Assert.Null(row.PictureUrls);
         Assert.Null(row.PicturesSyncedAt);
@@ -128,6 +140,11 @@ public class CompareAnimeServiceFetchTests
         Assert.Null(answer.AiringStatus);
         Assert.Null(answer.EpisodesAired);
         Assert.False(answer.IsHentai);
+        Assert.Equal(["Adventure"], answer.Genres);
+        Assert.Equal(["Madhouse"], answer.Studios);
+        Assert.Equal(new DateOnly(2023, 9, 29), answer.AiredFrom);
+        Assert.Equal(1440, answer.AverageEpisodeDurationSeconds);
+        Assert.True(answer.HasDetails);
     }
 
     [Fact]
@@ -142,7 +159,7 @@ public class CompareAnimeServiceFetchTests
     }
 
     [Fact]
-    public async Task TheStoredRowIsTheRowASeasonListingStoresForAnAnimeItHasNotSeen()
+    public async Task TheStoredRowIsTheRowASeasonListingStoresForAnAnimeItHasNotSeenPlusItsDetails()
     {
         // The season ingest's created branch, run for real over the same answer.
         using var seasonDb = CreateDb();
@@ -181,10 +198,23 @@ public class CompareAnimeServiceFetchTests
                 continue;
             }
 
+            if (property.Name is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.Studios)
+                or nameof(AnimeMetadata.AverageEpisodeDurationSeconds))
+            {
+                // The details the stats read: a season listing stores none of them.
+                Assert.Null(seasonValue);
+                Assert.NotNull(compareValue);
+                continue;
+            }
+
             Assert.True(
                 JsonSerializer.Serialize(seasonValue) == JsonSerializer.Serialize(compareValue),
                 $"{property.Name}: the season listing stored {JsonSerializer.Serialize(seasonValue)}, the compare fetch {JsonSerializer.Serialize(compareValue)}");
         }
+
+        Assert.Equal(["Adventure"], byCompare.Genres);
+        Assert.Equal(["Madhouse"], byCompare.Studios);
+        Assert.Equal(1440, byCompare.AverageEpisodeDurationSeconds);
     }
 
     [Fact]
@@ -201,6 +231,232 @@ public class CompareAnimeServiceFetchTests
         Assert.DoesNotContain(typeof(IMetadataRefreshService), dependencies);
         Assert.DoesNotContain(typeof(IMalClient), dependencies);
         Assert.Contains(typeof(IMalCompareClient), dependencies);
+    }
+
+    // ---- a stored anime without its details (add-compare-stats task 2.3) ----
+
+    [Fact]
+    public async Task AListingOnlyAnimeIsFetchedOnceAndGainsOnlyItsGenresStudiosAndEpisodeLength()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+
+        var before = await ColumnsAsync(name, Frieren);
+        var mal = new FakeMal();
+        var searchIndex = new FakeAnimeSearchIndex();
+
+        CompareAnimeDto? answer;
+        using (var db = CreateDb(name))
+            answer = await Service(db, mal, searchIndex: searchIndex).FetchAsync(Frieren);
+
+        Assert.Equal([Frieren], mal.Calls);
+
+        // Every other column, LastSyncedAt and the lean fields MyAnimeList answered differently
+        // included, holds what the listing stored.
+        var after = await ColumnsAsync(name, Frieren);
+        AssertUnchangedBut(before, after,
+            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.AverageEpisodeDurationSeconds));
+
+        using var check = CreateDb(name);
+        var row = await check.AnimeMetadata.AsNoTracking().SingleAsync();
+        Assert.Equal(["Adventure"], row.Genres);
+        Assert.Equal(["Madhouse"], row.Studios);
+        Assert.Equal(1440, row.AverageEpisodeDurationSeconds);
+        Assert.Equal(default, row.LastSyncedAt);
+        Assert.Equal(new DateOnly(2023, 9, 28), row.AiredFrom); // the listing's, though MyAnimeList now says the 29th
+
+        Assert.Equal(0, await check.AnimeRelatedAnime.CountAsync());
+        Assert.Equal(0, await check.SeasonAnimeListings.CountAsync());
+        Assert.Equal(0, await check.AnimeUpdates.CountAsync());
+        Assert.Equal(0, await check.AnimeScoreRecords.CountAsync());
+        Assert.Equal(0, await check.Series.CountAsync());
+
+        // No title or picture changed, so the type-ahead's cache stays as it is.
+        Assert.Equal(0, searchIndex.InvalidateCallCount);
+
+        // The card reads what was stored; the stats read the details.
+        Assert.NotNull(answer);
+        Assert.Equal("Frieren", answer.EnglishTitle);
+        Assert.Equal("https://cdn.myanimelist.net/images/anime/1015/100000l.jpg", answer.PictureUrl);
+        Assert.Equal(9.1, answer.MalScore);
+        Assert.Null(answer.TotalEpisodes);
+        Assert.Equal(["Adventure"], answer.Genres);
+        Assert.Equal(["Madhouse"], answer.Studios);
+        Assert.Equal(1440, answer.AverageEpisodeDurationSeconds);
+        Assert.True(answer.HasDetails);
+    }
+
+    [Fact]
+    public async Task AnAnimeStoredFromTopAnimeGainsItsPremiereDateToo()
+    {
+        // The Top Anime listing stores the lean row with no premiere date.
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingNode(Frieren).ToLeanAnimeMetadata(DateTimeOffset.UtcNow.AddDays(-30)));
+            await seed.SaveChangesAsync();
+        }
+
+        var before = await ColumnsAsync(name, Frieren);
+        using (var db = CreateDb(name))
+            await Service(db, new FakeMal()).FetchAsync(Frieren);
+
+        var after = await ColumnsAsync(name, Frieren);
+        AssertUnchangedBut(before, after,
+            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.AverageEpisodeDurationSeconds),
+            nameof(AnimeMetadata.AiredFrom));
+        using var check = CreateDb(name);
+        Assert.Equal(new DateOnly(2023, 9, 29), (await check.AnimeMetadata.AsNoTracking().SingleAsync()).AiredFrom);
+    }
+
+    [Fact]
+    public async Task AnAnimeFetchedForItsDetailsIsNotFetchedAgain()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+        var mal = new FakeMal();
+
+        using (var first = CreateDb(name))
+            await Service(first, mal).FetchAsync(Frieren);
+        CompareAnimeDto? second;
+        using (var db = CreateDb(name))
+            second = await Service(db, mal).FetchAsync(Frieren);
+
+        Assert.Equal([Frieren], mal.Calls);
+        Assert.True(second!.HasDetails);
+        Assert.Equal(["Adventure"], second.Genres);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GenresAndStudiosMyAnimeListDoesNotListAreStoredAsEmptyListsSoTheAnimeIsNotFetchedAgain(bool storedFromAListing)
+    {
+        var name = Guid.NewGuid().ToString();
+        if (storedFromAListing)
+        {
+            using var seed = CreateDb(name);
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+        var mal = new FakeMal(id => { var node = Node(id); node.Genres = null; node.Studios = null; return node; });
+
+        using (var first = CreateDb(name))
+            await Service(first, mal).FetchAsync(Frieren);
+
+        using (var check = CreateDb(name))
+        {
+            var row = await check.AnimeMetadata.AsNoTracking().SingleAsync();
+            Assert.NotNull(row.Genres);
+            Assert.Empty(row.Genres);
+            Assert.NotNull(row.Studios);
+            Assert.Empty(row.Studios);
+        }
+
+        CompareAnimeDto? next;
+        using (var db = CreateDb(name))
+            next = await Service(db, mal).FetchAsync(Frieren);
+
+        Assert.Equal([Frieren], mal.Calls);
+        Assert.True(next!.HasDetails);
+        Assert.Empty(next.Genres);
+        Assert.Empty(next.Studios);
+    }
+
+    [Fact]
+    public async Task MyAnimeListNotHavingAStoredAnimeLeavesItExactlyAsItWas()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+
+        var before = await ColumnsAsync(name, Frieren);
+        var mal = new FakeMal(_ => null);
+        var searchIndex = new FakeAnimeSearchIndex();
+
+        CompareAnimeDto? answer;
+        using (var db = CreateDb(name))
+            answer = await Service(db, mal, searchIndex: searchIndex).FetchAsync(Frieren);
+
+        Assert.Null(answer);
+        Assert.Equal([Frieren], mal.Calls);
+        AssertUnchangedBut(before, await ColumnsAsync(name, Frieren));
+        Assert.Equal(0, searchIndex.InvalidateCallCount);
+    }
+
+    [Fact]
+    public async Task AFailedFetchOfAStoredAnimeStoresNothingLetsGoOfTheGateAndIsTriedAgain()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+
+        var before = await ColumnsAsync(name, Frieren);
+        var gate = new RefreshGate();
+        var mal = new FakeMal { Failure = new HttpRequestException("MyAnimeList is down") };
+
+        using (var db = CreateDb(name))
+            await Assert.ThrowsAsync<CompareAnimeFetchFailedException>(() => Service(db, mal, gate).FetchAsync(Frieren));
+
+        AssertUnchangedBut(before, await ColumnsAsync(name, Frieren));
+        using (var shortWait = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        using (await gate.LockAsync($"anime:{Frieren}", shortWait.Token))
+        {
+        }
+
+        mal.Failure = null;
+        CompareAnimeDto? retried;
+        using (var db = CreateDb(name))
+            retried = await Service(db, mal, gate).FetchAsync(Frieren);
+
+        Assert.Equal([Frieren, Frieren], mal.Calls);
+        Assert.True(retried!.HasDetails);
+    }
+
+    [Fact]
+    public async Task TwoOverlappingFetchesOfAListingOnlyAnimeMakeOneCall()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            seed.AnimeMetadata.Add(ListingRow(ListingNode(Frieren)));
+            await seed.SaveChangesAsync();
+        }
+        using var firstDb = CreateDb(name);
+        using var secondDb = CreateDb(name);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mal = new FakeMal { OnFetch = async _ => { entered.TrySetResult(); await release.Task; } };
+        var gate = new RefreshGate();
+
+        var first = Service(firstDb, mal, gate).FetchAsync(Frieren);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); // fails, rather than hangs, if no call is made
+        var second = Service(secondDb, mal, gate).FetchAsync(Frieren);
+        await Task.Delay(100);
+        Assert.False(second.IsCompleted); // waiting behind the first fetch
+        release.SetResult();
+
+        var firstAnswer = await first;
+        var secondAnswer = await second;
+
+        Assert.Equal([Frieren], mal.Calls);
+        Assert.Equal(["Adventure"], firstAnswer!.Genres);
+        Assert.Equal(["Adventure"], secondAnswer!.Genres);
+        Assert.True(secondAnswer.HasDetails);
     }
 
     // ---- MyAnimeList hasn't got it, or fails ----
@@ -309,7 +565,7 @@ public class CompareAnimeServiceFetchTests
         var gate = new RefreshGate();
 
         var first = Service(firstDb, mal, gate).FetchAsync(Frieren);
-        await entered.Task;
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); // fails, rather than hangs, if no call is made
         var second = Service(secondDb, mal, gate).FetchAsync(Frieren);
         await Task.Delay(100);
         Assert.False(second.IsCompleted); // waiting behind the first fetch
@@ -369,30 +625,26 @@ public class CompareAnimeServiceFetchTests
         Assert.Equal([2], mal.Calls);
     }
 
-    /// <summary>Stands in for MyAnimeList's lean read: records each call, can hold a call open
-    /// or fail it, and otherwise answers with <see cref="CompareTestKit.Node"/>.</summary>
-    private sealed class FakeMal(Func<int, MalAnimeNode?>? answer = null) : IMalCompareClient
+    /// <summary>The ways a stored anime holds what the stats read: a full-detail fetch (whose
+    /// genres MyAnimeList may not list), stored genres (setup's list read, or an earlier compare
+    /// fetch), or the empty list a compare fetch stores when MyAnimeList lists none.</summary>
+    private static AnimeMetadata WithDetails(AnimeMetadata anime, string details)
     {
-        private readonly object _callsLock = new();
-        private readonly List<int> _calls = [];
-
-        public List<int> Calls
+        switch (details)
         {
-            get { lock (_callsLock) return [.. _calls]; }
+            case "fully fetched":
+                anime.LastSyncedAt = DateTimeOffset.UtcNow.AddDays(-400);
+                break;
+            case "genres stored":
+                anime.Genres = ["Adventure"];
+                break;
+            case "no genres listed":
+                anime.Genres = [];
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(details));
         }
-
-        public Exception? Failure { get; set; }
-        public Func<CancellationToken, Task>? OnFetch { get; init; }
-
-        public async Task<MalAnimeNode?> GetLeanAnimeAsync(int animeId, CancellationToken ct = default)
-        {
-            lock (_callsLock) _calls.Add(animeId);
-            if (OnFetch is not null)
-                await OnFetch(ct);
-            if (Failure is not null)
-                throw Failure;
-            return (answer ?? Node)(animeId);
-        }
+        return anime;
     }
 
     /// <summary>MyAnimeList's season listing holding one anime, for the season ingest.</summary>

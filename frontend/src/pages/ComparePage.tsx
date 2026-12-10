@@ -13,6 +13,7 @@ import {
 import { ApiError, fetchCompareAnime, getMyList, lookupCompareAnime, updateEntry } from '../api/client.ts'
 import type { CompareAnimeDto, CompareAnimeLookupDto, MyListItemDto } from '../api/types.ts'
 import { CompareCard, type CompareCardAction } from '../components/CompareCard.tsx'
+import { CompareStats } from '../components/CompareStats/CompareStats.tsx'
 import { FilterMultiSelect } from '../components/FilterMultiSelect.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
@@ -29,6 +30,7 @@ import { MEDIA_TYPE_FILTER_OPTIONS } from '../utils/anime.ts'
 import {
   buildCompareRows,
   buildSections,
+  cardRows,
   COMPARE_SORT_OPTIONS,
   COMPARE_TYPE_LABELS,
   COMPARE_TYPES,
@@ -41,10 +43,11 @@ import {
   type ComparePins,
   type CompareRow,
   type CompareSortKey,
-  type CompareSummary,
   type CompareType,
 } from '../utils/compare.ts'
 import { readListFile, type ListFileRefusal } from '../utils/compareFile.ts'
+import { sideStats, statsEntries } from '../utils/compareStats.ts'
+import type { TasteBasis } from '../utils/tasteRankings.ts'
 import './ComparePage.css'
 
 // The reveal step, as on the Season and Year pages: four rows at six across.
@@ -52,16 +55,6 @@ const PAGE_SIZE = 24
 
 const EMPTY_LOOKUP: CompareAnimeLookupDto = { items: [], missingIds: [] }
 const NO_PINS: ComparePins = {}
-
-function summaryText(summary: CompareSummary): string {
-  const { agreement } = summary
-  if (agreement === null) return "There's no anime you've both scored."
-  const average =
-    agreement.direction === 'same'
-      ? 'you score the same on average'
-      : `you score ${agreement.averageGap.toFixed(1)} ${agreement.direction} on average`
-  return `You've both scored ${summary.scoredByBoth} · ${agreement.withinOnePercent}% within one point · ${average}`
-}
 
 function FindGlyph() {
   return (
@@ -76,7 +69,7 @@ function FindGlyph() {
 // list. The file is read here, in the browser, and held for the tab
 // (state/compareFile.ts); only its anime ids reach the server, to look up what a
 // card shows (design D1, D2). Every anime of either list falls into one of six
-// types, each a section of cards, and the summary, chips, find, Type filter and
+// types, each a section of cards, and the stats, chips, find, Type filter and
 // sort all work over rows built here (utils/compare.ts).
 export function ComparePage() {
   const held = useSyncExternalStore(subscribeHeldListFile, getHeldListFile)
@@ -257,6 +250,8 @@ export function ComparePage() {
 
   // ---- the comparison --------------------------------------------------------
   const lookupById = useMemo(() => new Map((lookup?.items ?? []).map((item) => [item.animeId, item])), [lookup])
+  // Every anime of both lists (add-compare-stats design.md D3), and the cards among
+  // them: Hide NSFW leaves out the card of an Rx anime only the file holds.
   const rows = useMemo(
     () =>
       ready
@@ -267,17 +262,28 @@ export function ComparePage() {
             lookup: lookupById,
             fetched,
             pins,
-            hideHentai,
           })
         : [],
-    [ready, myList, myEdits, held, lookupById, fetched, pins, hideHentai],
+    [ready, myList, myEdits, held, lookupById, fetched, pins],
   )
-  // Over the whole comparison, whatever the controls show (design D4).
+  const cards = useMemo(() => cardRows(rows, hideHentai), [rows, hideHentai])
+  // The score gaps, over the whole comparison whatever the controls show (design D4).
+  // An anime scored on both sides is in my list, so they read the same either way.
   const summary = useMemo(() => summarize(rows), [rows])
-  const counts = useMemo(() => countByType(rows), [rows])
-  const typeOptions = useMemo(() => typeFilterOptions(rows, mediaTypes), [rows, mediaTypes])
+  // The stats (add-compare-stats design.md D1, D3, D10): each side's figures over every
+  // row holding that side, before Hide NSFW and the controls, so neither changes them.
+  // Worked out again whenever the rows change, as when a fetched anime lands; never
+  // stored, so Back shows them as soon as the rows are back. Only the two tabs are.
+  const stats = useMemo(
+    () => (ready ? { mine: sideStats(statsEntries(rows, 'mine')), theirs: sideStats(statsEntries(rows, 'theirs')) } : null),
+    [ready, rows],
+  )
+  const [genresBasis, setGenresBasis] = useRestorableState<TasteBasis>('genresBasis', 'count')
+  const [studiosBasis, setStudiosBasis] = useRestorableState<TasteBasis>('studiosBasis', 'count')
+  const counts = useMemo(() => countByType(cards), [cards])
+  const typeOptions = useMemo(() => typeFilterOptions(cards, mediaTypes), [cards, mediaTypes])
   // Under the controls.
-  const filtered = useMemo(() => filterRows(rows, { types, query, mediaTypes }), [rows, types, query, mediaTypes])
+  const filtered = useMemo(() => filterRows(cards, { types, query, mediaTypes }), [cards, types, query, mediaTypes])
   const sections = useMemo(() => buildSections(filtered, sort), [filtered, sort])
 
   // One reveal budget spent section by section (design D7), as My list spends
@@ -315,28 +321,40 @@ export function ComparePage() {
   // where the section ends.
   const lastRowRef = useCompleteLastRow(filtered, visibleCount, setVisibleCount)
 
-  // ---- anime the app has never stored (design D8) --------------------------
-  // The ids still to fetch, in the order the page shows them, then any the
-  // controls hide. Read through a ref, so the loop below picks its next anime
-  // from what is on screen now without restarting on every control change.
+  // ---- anime to fetch from MyAnimeList (design D8, add-compare-stats D6) -----
+  // The ids still to fetch, read through a ref, so the loop below picks its next
+  // anime from what is on screen now without restarting on every control change:
+  //   1. anime the app has never stored, in the order the page shows them, then
+  //      any the controls hide;
+  //   2. then stored anime without the details the stats read, in the order the
+  //      page shows them, then any the controls hide;
+  //   3. then those whose cards Hide NSFW hides, which the stats still count.
+  // An anime in my list is never fetched for its details: its row reads them from
+  // the my-list read.
   const notOnMalSet = useMemo(() => new Set(notOnMal), [notOnMal])
+  const myListIds = useMemo(() => new Set((myList ?? []).map((item) => item.animeId)), [myList])
   const stillMissing = useMemo(() => {
     if (!ready) return []
-    const shown: number[] = []
+    const order: number[] = []
     const seen = new Set<number>()
+    const add = (id: number) => {
+      if (seen.has(id) || notOnMalSet.has(id) || id in fetched) return
+      seen.add(id)
+      order.push(id)
+    }
+    const lacksDetails = (id: number) => lookupById.get(id)?.hasDetails === false && !myListIds.has(id)
     for (const section of sections) {
-      for (const row of section.rows) {
-        if (!row.stored) {
-          shown.push(row.animeId)
-          seen.add(row.animeId)
-        }
-      }
+      for (const row of section.rows) if (!row.stored) add(row.animeId)
     }
-    for (const id of lookup.missingIds) {
-      if (!seen.has(id) && !(id in fetched)) shown.push(id)
+    for (const id of lookup.missingIds) add(id)
+    for (const section of sections) {
+      for (const row of section.rows) if (lacksDetails(row.animeId)) add(row.animeId)
     }
-    return shown.filter((id) => !notOnMalSet.has(id))
-  }, [ready, sections, lookup, fetched, notOnMalSet])
+    const cardIds = new Set(cards.map((row) => row.animeId))
+    for (const item of lookup.items) if (cardIds.has(item.animeId) && lacksDetails(item.animeId)) add(item.animeId)
+    for (const item of lookup.items) if (lacksDetails(item.animeId)) add(item.animeId)
+    return order
+  }, [ready, sections, cards, lookup, lookupById, fetched, notOnMalSet, myListIds])
   const stillMissingRef = useRef(stillMissing)
   stillMissingRef.current = stillMissing
 
@@ -490,16 +508,26 @@ export function ComparePage() {
 
     return (
       <>
-        {/* The fetch's progress hangs beneath the summary without taking room of
+        {/* The fetch's progress hangs just above the stats without taking room of
             its own, as the Year page's "Updating…" does: drawn in the flow, it
             would arrive after a Back had restored the scroll, and move every card
             down. */}
-        <div className="compare-page__summary-row">
-          <p className="compare-page__summary">{summaryText(summary)}</p>
+        <div className="compare-page__stats">
           {showFetchProgress && fetchProgress && (
             <p className="compare-page__fetch-progress">
               Getting anime from MyAnimeList… {fetchProgress.done} of {fetchProgress.total}
             </p>
+          )}
+          {stats && (
+            <CompareStats
+              mine={stats.mine}
+              theirs={stats.theirs}
+              summary={summary}
+              genresBasis={genresBasis}
+              onGenresBasis={setGenresBasis}
+              studiosBasis={studiosBasis}
+              onStudiosBasis={setStudiosBasis}
+            />
           )}
         </div>
 

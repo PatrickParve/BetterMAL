@@ -49,7 +49,8 @@ public class MyListService(
                 e.Anime.Genres ?? [],
                 e.Anime.Studios ?? [],
                 e.Anime.Source,
-                e.Anime.AiredFrom));
+                e.Anime.AiredFrom,
+                e.Anime.AverageEpisodeDurationSeconds));
         }
         return items;
     }

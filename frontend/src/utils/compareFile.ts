@@ -14,6 +14,10 @@ export type ListFileEntry = {
   englishTitle: string | null
   status: WatchStatus
   score: number | null
+  // For the stats (add-compare-stats design.md D7). Read leniently: a count left out, or
+  // given as anything but a whole number of 0 or more, reads 0 and never refuses the file.
+  episodesWatched: number
+  rewatchCount: number
 }
 
 // How the page names the file's side: `name` is "Windows · Chrome" or "Kaori's MyAnimeList
@@ -63,6 +67,7 @@ export const MAX_UNPACKED_LIST_BYTES = 50 * 1024 * 1024
 
 // The server takes anime ids as 32-bit integers.
 const MAX_ANIME_ID = 2_147_483_647
+const MAX_COUNT = 2_147_483_647
 
 const BACKUP_STATUSES: ReadonlySet<string> = new Set<WatchStatus>([
   'Watching', 'Completed', 'OnHold', 'Dropped', 'PlanToWatch', 'Rewatching',
@@ -200,6 +205,8 @@ function readBackup(root: Record<string, unknown>): ReadResult {
       englishTitle: nonBlank(entry.englishTitle),
       status: status as WatchStatus,
       score,
+      episodesWatched: count(entry.episodesWatched),
+      rewatchCount: count(entry.rewatchCount),
     })
   }
 
@@ -242,13 +249,19 @@ function readXml(text: string): ReadResult {
     if (status === null) return refuse('damaged')
     const score = wholeNumber(childText(anime, 'my_score'))
     if (score === null || !isScore(score, 0)) return refuse('damaged')
+    const rewatching = childText(anime, 'my_rewatching') === '1'
+    // A rewatch in progress counts its rewatch episodes once it has some (design.md D7).
+    const rewatchEpisodes = rewatching ? count(wholeNumber(childText(anime, 'my_rewatching_ep'))) : 0
     seen.add(animeId)
     entries.push({
       animeId,
       title: childText(anime, 'series_title') ?? '',
       englishTitle: null,
-      status: childText(anime, 'my_rewatching') === '1' ? 'Rewatching' : status,
+      status: rewatching ? 'Rewatching' : status,
       score: score === 0 ? null : score,
+      episodesWatched: rewatchEpisodes > 0 ? rewatchEpisodes : count(wholeNumber(childText(anime, 'my_watched_episodes'))),
+      // The times rewatched, not the times watched.
+      rewatchCount: count(wholeNumber(childText(anime, 'my_times_watched'))),
     })
   }
 
@@ -275,6 +288,12 @@ function isAnimeId(value: unknown): value is number {
 
 function isScore(value: unknown, lowest: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= lowest && value <= 10
+}
+
+// An episode or rewatch count, read leniently: anything but a whole number from 0 up to the
+// 32-bit limit the app keeps counts in reads 0.
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_COUNT ? value : 0
 }
 
 function nonBlank(value: unknown): string | null {

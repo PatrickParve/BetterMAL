@@ -14,7 +14,8 @@ using Microsoft.Extensions.Logging;
 namespace AnimeTracker.Api.Tests.Controllers;
 
 // add-list-comparison tasks 1.2 and 2.3: the lookup's answer by the fields the page reads, its
-// two refusals (no body, too many ids), and the fetch's three outcomes (200, 404, 502). Route
+// two refusals (no body, too many ids), and the fetch's three outcomes (200, 404, 502), plus
+// (add-compare-stats task 1.2) the fields the page's stats read. Route
 // binding and JSON only happen in a real pipeline, so these requests go over HTTP to the
 // controller alone, hosted on Kestrel in the process, with a fake service behind it. The cap
 // itself is the service's (CompareAnimeServiceLookupTests); here, the controller's answer to it.
@@ -30,7 +31,12 @@ public class CompareControllerTests
         MalScore: 9.3,
         AiringStatus: "finished_airing",
         EpisodesAired: 28,
-        IsHentai: false);
+        IsHentai: false,
+        Genres: ["Adventure", "Drama", "Fantasy", "Shounen"],
+        Studios: ["Madhouse"],
+        AiredFrom: new DateOnly(2023, 9, 29),
+        AverageEpisodeDurationSeconds: 1440,
+        HasDetails: true);
 
     // ---- POST api/compare/anime ----
 
@@ -56,13 +62,18 @@ public class CompareControllerTests
         Assert.Equal("finished_airing", item.GetProperty("airingStatus").GetString());
         Assert.Equal(28, item.GetProperty("episodesAired").GetInt32());
         Assert.False(item.GetProperty("isHentai").GetBoolean());
+        Assert.Equal(["Adventure", "Drama", "Fantasy", "Shounen"], item.GetProperty("genres").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["Madhouse"], item.GetProperty("studios").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("2023-09-29", item.GetProperty("airedFrom").GetString()); // an ISO day, as My list's airedFrom
+        Assert.Equal(1440, item.GetProperty("averageEpisodeDurationSeconds").GetInt32());
+        Assert.True(item.GetProperty("hasDetails").GetBoolean());
         Assert.Equal([7], json.RootElement.GetProperty("missingIds").EnumerateArray().Select(e => e.GetInt32()));
     }
 
     [Fact]
     public async Task UnknownValuesAreWrittenAsNull()
     {
-        var bare = new CompareAnimeDto(5, "Bare", null, null, null, null, null, null, null, true);
+        var bare = new CompareAnimeDto(5, "Bare", null, null, null, null, null, null, null, true, [], [], null, null, false);
         var fake = new FakeService { Lookup = new CompareAnimeLookupDto([bare], []) };
         await using var host = await TestHost.StartAsync(fake);
 
@@ -70,9 +81,17 @@ public class CompareControllerTests
 
         using var json = await Json(response);
         var item = json.RootElement.GetProperty("items")[0];
-        foreach (var field in new[] { "englishTitle", "pictureUrl", "mediaType", "totalEpisodes", "malScore", "airingStatus", "episodesAired" })
+        foreach (var field in new[] { "englishTitle", "pictureUrl", "mediaType", "totalEpisodes", "malScore", "airingStatus", "episodesAired", "airedFrom", "averageEpisodeDurationSeconds" })
             Assert.Equal(JsonValueKind.Null, item.GetProperty(field).ValueKind);
         Assert.True(item.GetProperty("isHentai").GetBoolean());
+
+        // No genres or studios stored is an empty list, never null.
+        foreach (var field in new[] { "genres", "studios" })
+        {
+            Assert.Equal(JsonValueKind.Array, item.GetProperty(field).ValueKind);
+            Assert.Equal(0, item.GetProperty(field).GetArrayLength());
+        }
+        Assert.False(item.GetProperty("hasDetails").GetBoolean());
     }
 
     [Fact]
@@ -135,6 +154,8 @@ public class CompareControllerTests
         Assert.Equal("https://cdn.myanimelist.net/images/anime/1015/138006l.jpg", json.RootElement.GetProperty("pictureUrl").GetString());
         Assert.Equal(9.3, json.RootElement.GetProperty("malScore").GetDouble());
         Assert.False(json.RootElement.GetProperty("isHentai").GetBoolean());
+        Assert.Equal(4, json.RootElement.GetProperty("genres").GetArrayLength()); // the stats take a fetched anime's details
+        Assert.True(json.RootElement.GetProperty("hasDetails").GetBoolean());
     }
 
     [Fact]

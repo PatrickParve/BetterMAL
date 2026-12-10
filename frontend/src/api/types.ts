@@ -424,6 +424,9 @@ export type MyListItemDto = {
   // era filters run over the loaded list.
   source: string | null
   airedFrom: string | null
+  // The anime's stored episode length in seconds, null when none is stored, so the
+  // compare page works out my Days as the profile does (add-compare-stats design.md D4).
+  averageEpisodeDurationSeconds: number | null
 }
 
 // One stored anime as the compare page shows it, mirroring backend
@@ -443,6 +446,16 @@ export type CompareAnimeDto = {
   airingStatus: string | null
   episodesAired: number | null
   isHentai: boolean
+  // What the page's stats read (add-compare-stats design.md D4): the stored genres and
+  // studios, never null (empty when none are stored); the air-start date as an ISO
+  // day and the episode length in seconds, null when unknown; and whether the anime
+  // holds its details (a full-detail fetch or stored genres). When it doesn't, the
+  // page fetches it for its stats.
+  genres: string[]
+  studios: string[]
+  airedFrom: string | null
+  averageEpisodeDurationSeconds: number | null
+  hasDetails: boolean
 }
 
 // POST api/compare/anime's answer: the stored anime among the ids asked for, and

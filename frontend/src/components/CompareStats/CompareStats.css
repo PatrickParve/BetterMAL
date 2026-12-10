@@ -1,0 +1,412 @@
+/* The compare page's stats area (add-compare-stats design.md D9): compact boxes in
+   four rows on a wide window (Anime stats above Score gaps, beside Rating
+   distribution; Top genres and Top studios; Favourite combos; Favourite years and
+   Favourite seasons), stacked in that order at 1024 px and below, as the profile's
+   rows stack. Inside a box the two sides stay side by side at every width. The line
+   height is set here rather than inherited from the page's (26 px at 18 px type),
+   which would leave every small row half empty. */
+.compare-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  line-height: 18px;
+}
+
+.compare-stats__row {
+  display: grid;
+  gap: 12px;
+  align-items: stretch;
+}
+
+/* The first row: Anime stats above Score gaps, Rating distribution beside the two.
+   The three end level, and none keeps an empty stretch at its foot: whichever side
+   is shorter spreads its rows a little to meet the other (below). */
+.compare-stats__row--first-full {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    'stats dist'
+    'gaps dist';
+}
+
+.compare-stats__row--first-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: 'stats dist';
+}
+
+.compare-stats__row--first-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.compare-stats__row--first-full > .compare-stats__box--stats,
+.compare-stats__row--first-pair > .compare-stats__box--stats {
+  grid-area: stats;
+}
+
+.compare-stats__row--first-full > .compare-stats__box--dist,
+.compare-stats__row--first-pair > .compare-stats__box--dist {
+  grid-area: dist;
+}
+
+.compare-stats__row--first-full > .compare-stats__box--gaps {
+  grid-area: gaps;
+}
+
+.compare-stats__row--pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* A box left alone in its row takes the row. */
+.compare-stats__row--pair > :only-child {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1024px) {
+  .compare-stats__row--first-full,
+  .compare-stats__row--first-pair,
+  .compare-stats__row--pair {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
+  }
+
+  .compare-stats__row--first-full > .compare-stats__box,
+  .compare-stats__row--first-pair > .compare-stats__box {
+    grid-area: auto;
+  }
+}
+
+/* A profile box's border and radius, tighter. */
+.compare-stats__box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.compare-stats__box h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.compare-stats__header-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+
+.compare-stats__legend {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.compare-stats__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.compare-stats__legend-item::before {
+  content: '';
+  width: 12px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.compare-stats__legend-item--mine,
+.compare-stats__col--mine,
+.compare-stats__side-title--mine {
+  color: var(--mine);
+}
+
+.compare-stats__legend-item--theirs,
+.compare-stats__col--theirs,
+.compare-stats__side-title--theirs {
+  color: var(--theirs);
+}
+
+/* Anime stats, and Scored and Mean score under the distribution: a label, then my
+   value and theirs. */
+.compare-stats__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-stats__table th,
+.compare-stats__table td {
+  padding: 2px 0 2px 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.compare-stats__table thead th,
+.compare-stats__table thead td {
+  padding-top: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* Anime stats' two halves side by side, one under the other when the box is too
+   narrow for both. Stretched, so a box made taller by its row spreads its rows. */
+.compare-stats__stat-tables {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+}
+
+.compare-stats__stat-tables > .compare-stats__table {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+/* With no Score gaps under it, Anime stats stands alone beside the distribution:
+   its halves stack, twelve rows, so it is near the distribution's height. */
+.compare-stats__row--first-pair .compare-stats__stat-tables > .compare-stats__table {
+  flex-basis: 100%;
+}
+
+.compare-stats__table th[scope='row'] {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.compare-stats__table td {
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+/* My figures in my purple, as my headings and bars are; theirs in their neutral. */
+.compare-stats__table td.compare-stats__value--mine,
+.compare-stats__line--mine .compare-stats__count,
+.compare-stats__line--mine .compare-stats__share {
+  color: var(--mine);
+}
+
+.compare-stats__table td.compare-stats__value--theirs {
+  color: var(--theirs);
+}
+
+/* The distribution: per score a numeral spanning two lines, mine above theirs.
+   Rows spread over a box made taller by its row, rather than leaving a gap. */
+.compare-stats__dist {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.compare-stats__dist-row {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+}
+
+.compare-stats__dist-score {
+  grid-row: span 2;
+  font-size: 16px;
+}
+
+.compare-stats__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.compare-stats__track {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.compare-stats__bar {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.compare-stats__line--mine .compare-stats__bar {
+  background: var(--mine);
+}
+
+.compare-stats__line--theirs .compare-stats__bar {
+  background: var(--theirs);
+}
+
+/* Fixed widths, as the profile's distribution has them, so every track is as long as
+   every other. */
+.compare-stats__count,
+.compare-stats__share {
+  width: 4ch;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Score gaps: one grid for the five rows, so their tracks line up; the rows spread
+   over a box made taller by its row. */
+.compare-stats__gaps {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) 4ch 4ch;
+  align-items: center;
+  align-content: space-between;
+  gap: 6px 8px;
+  font-size: 13px;
+}
+
+.compare-stats__gap-row {
+  display: contents;
+}
+
+.compare-stats__gap-label {
+  white-space: nowrap;
+  color: var(--text-h);
+}
+
+.compare-stats__bar--gap {
+  background: var(--text);
+}
+
+.compare-stats__average {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+/* Two columns, Mine and Theirs, each a panel tinted in its side's colour so the two
+   lists read apart: mine in my purple's tint, theirs in a faint tint of their
+   neutral. */
+.compare-stats__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.compare-stats__side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--compare-side-border);
+  border-radius: 8px;
+  background: var(--compare-side-bg);
+  container-type: inline-size;
+}
+
+.compare-stats__side--mine {
+  --compare-side-bg: var(--mine-bg);
+  --compare-side-border: var(--mine-border);
+}
+
+.compare-stats__side--theirs {
+  --compare-side-bg: color-mix(in srgb, var(--theirs) 5%, transparent);
+  --compare-side-border: color-mix(in srgb, var(--theirs) 16%, transparent);
+}
+
+.compare-stats__side-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.compare-stats__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One line: the rank, the name cut short with an ellipsis, the figure. */
+.compare-stats__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.compare-stats__rank {
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-stats__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.compare-stats__meta {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A column too narrow for name and figure on one line, as on a phone: the figure
+   moves under the name, which keeps its own line. */
+@container (max-width: 230px) {
+  .compare-stats__item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .compare-stats__meta {
+    grid-column: 2;
+    line-height: 16px;
+  }
+}
+
+.compare-stats__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* A trio: the profile's chips, a little smaller, wrapping rather than cut. */
+.compare-stats__combo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.compare-stats__combo .favourite-combos__chip {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.compare-stats__combo-count {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}

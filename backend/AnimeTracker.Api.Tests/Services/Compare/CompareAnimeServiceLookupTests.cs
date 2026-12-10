@@ -1,6 +1,7 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Compare;
+using AnimeTracker.Api.Services.Mal;
 using Microsoft.EntityFrameworkCore;
 using static AnimeTracker.Api.Tests.Services.Compare.CompareTestKit;
 
@@ -8,7 +9,9 @@ namespace AnimeTracker.Api.Tests.Services.Compare;
 
 // add-list-comparison task 1.1: the compare page's lookup (design.md D9) splits a file's anime
 // ids into the stored and the missing, answers each id once, refuses more than 20,000, passes
-// the displayed picture and the English title through, and writes nothing.
+// the displayed picture and the English title through, and writes nothing. add-compare-stats
+// task 1.1 (design.md D4): it also answers what the page's stats read, and whether the anime
+// holds it.
 public class CompareAnimeServiceLookupTests
 {
     [Fact]
@@ -139,13 +142,100 @@ public class CompareAnimeServiceLookupTests
         Assert.Null(item.EnglishTitle);
     }
 
+    // ---- what the stats read (add-compare-stats task 1.1, design.md D4) ----
+
+    [Fact]
+    public async Task AnAnimeHasItsDetailsAfterAFullFetchOrWithItsGenresButNotFromAListingAlone()
+    {
+        using var db = CreateDb();
+        var now = DateTimeOffset.UtcNow;
+
+        // Fully fetched, though MyAnimeList listed no genres for it, so none are stored.
+        var fullyFetched = Stored(1);
+        fullyFetched.LastSyncedAt = now.AddDays(-3);
+
+        // Setup's basic row: genres from the list read, but never fully fetched.
+        var basic = Node(2).ToBasicAnimeMetadata(now);
+
+        // Stored from a season listing only.
+        var listingOnly = Stored(3);
+
+        db.AnimeMetadata.AddRange(fullyFetched, basic, listingOnly);
+        await db.SaveChangesAsync();
+        Assert.Null(fullyFetched.Genres);
+        Assert.Equal(default, basic.LastSyncedAt);
+        Assert.NotNull(basic.Genres);
+
+        var result = await Service(db).LookupAsync([1, 2, 3]);
+
+        var hasDetails = result.Items.ToDictionary(i => i.AnimeId, i => i.HasDetails);
+        Assert.True(hasDetails[1]);
+        Assert.True(hasDetails[2]);
+        Assert.False(hasDetails[3]);
+
+        // Missing still means never stored: an anime stored without its details is answered.
+        Assert.Empty(result.MissingIds);
+    }
+
+    [Fact]
+    public async Task NoStoredGenresOrStudiosAreAnsweredAsEmptyLists()
+    {
+        using var db = CreateDb();
+        var noGenres = Stored(1);
+        noGenres.Studios = ["Madhouse"];
+        var noStudios = Stored(2);
+        noStudios.Genres = ["Adventure"];
+        var neither = Stored(3);
+        db.AnimeMetadata.AddRange(noGenres, noStudios, neither);
+        await db.SaveChangesAsync();
+
+        var items = (await Service(db).LookupAsync([1, 2, 3])).Items.ToDictionary(i => i.AnimeId);
+
+        Assert.Empty(items[1].Genres);
+        Assert.Equal(["Madhouse"], items[1].Studios);
+        Assert.Equal(["Adventure"], items[2].Genres);
+        Assert.Empty(items[2].Studios);
+        Assert.NotNull(items[3].Genres);
+        Assert.Empty(items[3].Genres);
+        Assert.NotNull(items[3].Studios);
+        Assert.Empty(items[3].Studios);
+        Assert.Null(items[3].AiredFrom);
+        Assert.Null(items[3].AverageEpisodeDurationSeconds);
+    }
+
+    [Fact]
+    public async Task TheStoredGenresStudiosAirDateAndEpisodeLengthPassThrough()
+    {
+        using var db = CreateDb();
+        var anime = Stored(52991);
+        anime.Genres = ["Adventure", "Drama", "Fantasy", "Shounen"];
+        anime.Studios = ["Madhouse", "Studio B"];
+        anime.AiredFrom = new DateOnly(2023, 9, 29);
+        anime.AverageEpisodeDurationSeconds = 1440;
+        db.AnimeMetadata.Add(anime);
+        await db.SaveChangesAsync();
+
+        var item = (await Service(db).LookupAsync([52991])).Items.Single();
+
+        Assert.Equal(["Adventure", "Drama", "Fantasy", "Shounen"], item.Genres); // as stored, in MyAnimeList's order
+        Assert.Equal(["Madhouse", "Studio B"], item.Studios);
+        Assert.Equal(new DateOnly(2023, 9, 29), item.AiredFrom);
+        Assert.Equal(1440, item.AverageEpisodeDurationSeconds);
+        Assert.True(item.HasDetails);
+    }
+
     [Fact]
     public async Task ALookupAddsNothingAndChangesNothing()
     {
         var name = Guid.NewGuid().ToString();
         using (var seed = CreateDb(name))
         {
-            seed.AnimeMetadata.AddRange(Stored(1, rating: "rx"), Stored(2, english: "Two"));
+            var detailed = Stored(5);
+            detailed.Genres = ["Adventure"];
+            detailed.Studios = ["Madhouse"];
+            detailed.AiredFrom = new DateOnly(2023, 9, 29);
+            detailed.AverageEpisodeDurationSeconds = 1440;
+            seed.AnimeMetadata.AddRange(Stored(1, rating: "rx"), Stored(2, english: "Two"), detailed);
             seed.EpisodeAirings.Add(new EpisodeAiring
             {
                 AnimeId = 1, Episode = 1, AirsAtUtc = DateTimeOffset.UtcNow.AddDays(-1), FetchedAt = DateTimeOffset.UtcNow,
@@ -156,7 +246,7 @@ public class CompareAnimeServiceLookupTests
         var before = await Snapshot(name);
         using (var db = CreateDb(name))
         {
-            await Service(db).LookupAsync([1, 2, 3, 4]);
+            await Service(db).LookupAsync([1, 2, 3, 4, 5]);
             Assert.Empty(db.ChangeTracker.Entries()); // untracked: nothing a later save could write
         }
 
@@ -171,7 +261,10 @@ public class CompareAnimeServiceLookupTests
         var anime = await db.AnimeMetadata.AsNoTracking().OrderBy(a => a.Id).ToListAsync();
         var rows = anime.Select(a => string.Join("|",
             a.Id, a.Title, a.EnglishTitle, a.PictureUrl, a.MalPictureUrl, a.SelectedPictureUrl, a.MediaType,
-            a.TotalEpisodes, a.MalScore, a.AiringStatus, a.Rating, a.LastSyncedAt, a.LastScoreSyncedAt));
+            a.TotalEpisodes, a.MalScore, a.AiringStatus, a.Rating, a.LastSyncedAt, a.LastScoreSyncedAt,
+            a.Genres is null ? "no genres" : string.Join(",", a.Genres),
+            a.Studios is null ? "no studios" : string.Join(",", a.Studios),
+            a.AiredFrom, a.AverageEpisodeDurationSeconds));
         return string.Join("\n", rows) +
                $"\nairings {await db.EpisodeAirings.CountAsync()}" +
                $"\nentries {await db.UserAnimeEntries.CountAsync()}" +

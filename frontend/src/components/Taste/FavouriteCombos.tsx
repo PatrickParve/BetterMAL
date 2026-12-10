@@ -1,6 +1,6 @@
-import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import type { TasteComboDto } from '../../api/types.ts'
+import { ComboChips } from './ComboChips.tsx'
 import './FavouriteCombos.css'
 
 // A combination's link into my list: every genre of it ticked in the Genre filter
@@ -23,18 +23,7 @@ function ComboList({ combos }: { combos: TasteComboDto[] }) {
             className="favourite-combos__link"
             aria-label={`${combo.genres.join(', ')}: ${combo.animeCount} anime`}
           >
-            <span className="favourite-combos__chips">
-              {combo.genres.map((genre, index) => (
-                <Fragment key={genre}>
-                  {index > 0 && (
-                    <span className="favourite-combos__plus" aria-hidden="true">
-                      +
-                    </span>
-                  )}
-                  <span className="favourite-combos__chip">{genre}</span>
-                </Fragment>
-              ))}
-            </span>
+            <ComboChips genres={combo.genres} />
             <span className="favourite-combos__count">{combo.animeCount}</span>
           </Link>
         </li>

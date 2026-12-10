@@ -11,7 +11,12 @@ import type { RankingOverlayRow } from '../components/RankingOverlay.tsx'
 // profile to the anime I have watched.
 export type TasteBasis = 'count' | 'score'
 
-function tasteMeta(row: TasteGenreDto | TasteStudioDto, basis: TasteBasis): string {
+// The figure a genre or studio row reads, shared with the compare page's Top genres
+// and Top studios (add-compare-stats design.md D9), which hold the same three figures.
+export function tasteMeta(
+  row: Pick<TasteGenreDto | TasteStudioDto, 'animeCount' | 'scoredCount' | 'weightedScore'>,
+  basis: TasteBasis,
+): string {
   if (basis === 'count') return `${row.animeCount} anime`
   return `${row.scoredCount} scored · ${row.weightedScore === null ? '—' : row.weightedScore.toFixed(2)}`
 }

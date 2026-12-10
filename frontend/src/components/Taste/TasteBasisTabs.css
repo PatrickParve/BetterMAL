@@ -1,0 +1,49 @@
+/* The profile's tab pills: Top genres' and Top studios' order tabs
+   (TasteBasisTabs, also on the compare page), and the profile's media-type and
+   ranking-basis tabs, which share these classes. */
+.profile-media-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-media-tabs__tab {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.profile-media-tabs__tab:hover {
+  color: var(--text-h);
+  border-color: var(--fam-border);
+}
+
+.profile-media-tabs__tab--active {
+  color: var(--text-h);
+  background: var(--fam-bg);
+  border-color: var(--fam-border);
+}
+
+/* A family-carrying tab's active state is a tint, not a fill (design.md
+   decision 4), so --text-h reads fine on the page's own background but not
+   on a blue/purple tint — the label follows the family instead. Scoped to
+   the two score-role classes this control ever carries, so the media-type
+   tabs (My top anime / Most rewatched), which pass no palette class, keep
+   --text-h exactly as they do today. */
+.profile-media-tabs__tab--active.family--mal,
+.profile-media-tabs__tab--active.family--mine {
+  color: var(--fam-from);
+}
+
+/* The same for the tabs that sit inside a family's own section (Top genres, Top
+   studios): the selected one carries the section's family as the favourites
+   rankings' All button does, the label following it. */
+.profile-media-tabs--family .profile-media-tabs__tab--active {
+  color: var(--fam-from);
+}

@@ -407,25 +407,32 @@ public class MalClientTests
         Assert.Equal(new[] { 0, 100 }, RequestedOffsets(stub));
     }
 
-    // --- GetLeanAnimeAsync (the compare page's fetch, add-list-comparison design.md D8) ---
+    // --- GetCompareAnimeAsync (the compare page's fetch, add-list-comparison design.md D8 and
+    // add-compare-stats design.md D5) ---
 
     [Fact]
-    public async Task LeanAnimeAsksForExactlyTheSeasonListingsFieldsWithTheClientId()
+    public async Task CompareAnimeAsksForTheSeasonListingsFieldsPlusGenresAndEpisodeLengthWithTheClientId()
     {
         var seasonStub = new OffsetScriptedHandler(new Dictionary<int, (HttpStatusCode, string)> { [0] = (HttpStatusCode.OK, AnimeListPage(1, 1)) });
         await CreateClient(seasonStub).GetFullSeasonAsync(2024, "spring");
-        var seasonFields = Query(seasonStub.Requests.Single(), "fields");
+        var seasonFields = Query(seasonStub.Requests.Single(), "fields")!;
 
         var stub = new RecordingHandler(HttpStatusCode.OK,
-            """{"id":52991,"title":"Sousou no Frieren","alternative_titles":{"en":"Frieren: Beyond Journey's End"},"mean":9.3,"media_type":"tv","num_episodes":28,"rating":"pg_13"}""");
-        var node = await CreateClient(stub).GetLeanAnimeAsync(52991);
+            """{"id":52991,"title":"Sousou no Frieren","alternative_titles":{"en":"Frieren: Beyond Journey's End"},"mean":9.3,"media_type":"tv","num_episodes":28,"rating":"pg_13","start_date":"2023-09-29","studios":[{"id":11,"name":"Madhouse"}],"genres":[{"id":2,"name":"Adventure"},{"id":8,"name":"Drama"}],"average_episode_duration":1470}""");
+        var node = await CreateClient(stub).GetCompareAnimeAsync(52991);
 
         var request = stub.Request!;
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("/v2/anime/52991", request.RequestUri!.AbsolutePath);
-        var fields = Query(request.RequestUri, "fields");
-        Assert.Equal(seasonFields, fields);
-        foreach (var fullDetailOnly in new[] { "related_anime", "pictures", "genres", "synopsis", "background", "source" })
+        var fields = Query(request.RequestUri, "fields")!;
+
+        // The season listing's fields and exactly the two the stats read, each asked once.
+        var asked = fields.Split(',');
+        Assert.Equal(asked.Length, asked.Distinct().Count());
+        Assert.Equal(
+            seasonFields.Split(',').Append("genres").Append("average_episode_duration").Order(),
+            asked.Order());
+        foreach (var fullDetailOnly in new[] { "synopsis", "background", "related_anime", "pictures", "source" })
             Assert.DoesNotContain(fullDetailOnly, fields);
         Assert.True(request.Options.TryGetValue(MalRequestOptions.AuthModeKey, out var mode));
         Assert.Equal(MalAuthMode.ClientId, mode);
@@ -436,24 +443,28 @@ public class MalClientTests
         Assert.Equal(9.3, node.Mean);
         Assert.Equal(28, node.NumEpisodes);
         Assert.Equal("pg_13", node.Rating);
+        Assert.Equal("2023-09-29", node.StartDate);
+        Assert.Equal(["Madhouse"], node.Studios!.Select(studio => studio.Name));
+        Assert.Equal(["Adventure", "Drama"], node.Genres!.Select(genre => genre.Name));
+        Assert.Equal(1470, node.AverageEpisodeDuration);
     }
 
     [Fact]
-    public async Task LeanAnimeIsNullWhenMyAnimeListHasNoSuchAnime()
+    public async Task CompareAnimeIsNullWhenMyAnimeListHasNoSuchAnime()
     {
         var stub = new RecordingHandler(HttpStatusCode.NotFound, """{"message":"not found","error":"not_found"}""");
 
-        Assert.Null(await CreateClient(stub).GetLeanAnimeAsync(99999999));
+        Assert.Null(await CreateClient(stub).GetCompareAnimeAsync(99999999));
     }
 
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.BadRequest)]
-    public async Task LeanAnimeThrowsOnAnyOtherFailure(HttpStatusCode status)
+    public async Task CompareAnimeThrowsOnAnyOtherFailure(HttpStatusCode status)
     {
         var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            CreateClient(new RecordingHandler(status, "{}")).GetLeanAnimeAsync(52991));
+            CreateClient(new RecordingHandler(status, "{}")).GetCompareAnimeAsync(52991));
 
         Assert.Equal(status, thrown.StatusCode);
     }
