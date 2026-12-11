@@ -65,20 +65,24 @@
   }
 }
 
-/* The musical note on Guess the Opening/Ending's disc: drawn, not typed, so it is the
-   same shape in every browser's fonts. */
-.vs-badge__note {
+/* The musical note on Guess the Opening/Ending's disc and the clock on Timeline's:
+   drawn, not typed, so each is the same shape in every browser's fonts, and the same
+   size as the other (add-timeline-game design.md D14). */
+.vs-badge__note,
+.vs-badge__clock {
   display: block;
   width: 26px;
   height: 26px;
 }
 
-.vs-badge--tile .vs-badge__note {
+.vs-badge--tile .vs-badge__note,
+.vs-badge--tile .vs-badge__clock {
   width: 22px;
   height: 22px;
 }
 
-.vs-badge--lobby .vs-badge__note {
+.vs-badge--lobby .vs-badge__note,
+.vs-badge--lobby .vs-badge__clock {
   width: 28px;
   height: 28px;
 }

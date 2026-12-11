@@ -7,7 +7,7 @@
     <!-- BetterMAL's version, three whole numbers. Settings names it, and shows the
          update notice while GitHub's latest release is higher. To make a release,
          raise it (guides/DEVELOPMENT.md, "Making a release"). -->
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

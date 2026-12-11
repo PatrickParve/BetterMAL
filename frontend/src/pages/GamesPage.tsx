@@ -1,6 +1,6 @@
-import { getGuessTheAnimeState, getGuessTheThemeState, getHigherOrLowerState } from '../api/client.ts'
-import type { GuessTheAnimeStateDto, GuessTheThemeStateDto, HigherOrLowerStateDto } from '../api/types.ts'
-import { GUESS_THE_ANIME, GUESS_THE_THEME, HIGHER_OR_LOWER } from '../components/Games/games.ts'
+import { getGuessTheAnimeState, getGuessTheThemeState, getHigherOrLowerState, getTimelineState } from '../api/client.ts'
+import type { GuessTheAnimeStateDto, GuessTheThemeStateDto, HigherOrLowerStateDto, TimelineStateDto } from '../api/types.ts'
+import { GUESS_THE_ANIME, GUESS_THE_THEME, HIGHER_OR_LOWER, TIMELINE } from '../components/Games/games.ts'
 import { GameTile } from '../components/Games/GameTile.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
@@ -13,9 +13,9 @@ import './GamesPage.css'
 // drawn, with no placeholder for one still to come. Each game's own state holds
 // its Continue progress and the two posters for its tile, so the page reads them all
 // at once inside its one `usePageData` and needs no route of its own
-// (add-guess-the-anime design.md D3: a read takes about 12ms, so the three in a
+// (add-guess-the-anime design.md D3: a read takes about 12ms, so the four in a
 // `Promise.all` cost nothing over one). It is keyed on Hide NSFW, which shapes
-// the posters. The read waits a moment for the six posters to download, so the
+// the posters. The read waits a moment for the eight posters to download, so the
 // tiles appear with their pictures instead of drawing them in a beat later; a
 // failed read fails the page, which shows the shared notice.
 // The longest the page waits for its pictures; a slow one is drawn when it comes.
@@ -25,22 +25,24 @@ type GamesData = {
   higherOrLower: HigherOrLowerStateDto
   guessTheAnime: GuessTheAnimeStateDto
   guessTheTheme: GuessTheThemeStateDto
+  timeline: TimelineStateDto
 }
 
 export function GamesPage() {
   const { hideHentai } = useContentFilter()
   const { data, failed, retry } = usePageData<GamesData>(`games:${hideHentai}`, async () => {
-    const [higherOrLower, guessTheAnime, guessTheTheme] = await Promise.all([
+    const [higherOrLower, guessTheAnime, guessTheTheme, timeline] = await Promise.all([
       getHigherOrLowerState({ hideHentai }),
       getGuessTheAnimeState({ hideHentai }),
       getGuessTheThemeState({ hideHentai }),
+      getTimelineState({ hideHentai }),
     ])
     await preloadPictures(
-      [...higherOrLower.pictures, ...guessTheAnime.pictures, ...guessTheTheme.pictures],
+      [...higherOrLower.pictures, ...guessTheAnime.pictures, ...guessTheTheme.pictures, ...timeline.pictures],
       'tile',
       PRELOAD_WAIT_MS,
     )
-    return { higherOrLower, guessTheAnime, guessTheTheme }
+    return { higherOrLower, guessTheAnime, guessTheTheme, timeline }
   })
 
   const streak =
@@ -74,6 +76,8 @@ export function GamesPage() {
             pictures={data.guessTheTheme.pictures}
             progress={data.guessTheTheme.game === null ? null : true}
           />
+          {/* One check per game, so there is no count to show either. */}
+          <GameTile game={TIMELINE} pictures={data.timeline.pictures} progress={data.timeline.game === null ? null : true} />
         </div>
       )}
       {failed && <LoadFailedNotice what="the games" onRetry={retry} />}

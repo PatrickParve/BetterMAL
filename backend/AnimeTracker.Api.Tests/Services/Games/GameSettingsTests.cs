@@ -93,6 +93,32 @@ public class GameSettingsTests
         Assert.True(settings.HideHentai);
     }
 
+    // add-timeline-game task 1.3.
+    [Fact]
+    public void ATimelineRunHandsBackTheSettingsItWasStartedWith()
+    {
+        var started = new GameSettings(1990, 2004, ["movie", "ova"], GameListScope.NotOnMyList, true);
+        var run = new TimelineRun
+        {
+            AnimeIds = [5, 4, 3, 2, 1],
+            YearFrom = started.YearFrom, YearTo = started.YearTo, MediaTypes = started.MediaTypes,
+            ListScope = started.List, HideHentai = started.HideHentai,
+        };
+
+        Assert.Equal(started, GameSettings.From(run), new SettingsComparer());
+    }
+
+    [Fact]
+    public void ATimelineRunWithEveryTypeAndAnyYearHandsBackJustThat()
+    {
+        var run = new TimelineRun { AnimeIds = [1, 2, 3, 4, 5], ListScope = GameListScope.All };
+
+        var settings = GameSettings.From(run);
+
+        Assert.Equal(AnyAnime, settings, new SettingsComparer());
+        Assert.Null(settings.MediaTypes);
+    }
+
     // The record's own equality compares MediaTypes by reference.
     private class SettingsComparer : IEqualityComparer<GameSettings>
     {

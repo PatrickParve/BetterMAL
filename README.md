@@ -42,8 +42,9 @@ its own.
 - **Games**: Higher or Lower, a quick game of guessing which of two anime has
   the higher MyAnimeList score, and how many you can get in a row; Guess the
   Anime, where you find a hidden anime in ten guesses, each one showing how close
-  it was; and Guess the Opening/Ending, where you name the anime from a clip of
-  its song, starting at a tenth of a second.
+  it was; Guess the Opening/Ending, where you name the anime from a clip of its
+  song, starting at a tenth of a second; and Timeline, where you drag five anime
+  into the order they first aired.
 - **Openings and endings**: every anime's and series' songs, with the artist and
   the episodes they play in, and a button to watch or listen. The search page's
   **OP/ED** switch finds a song by its title, its artist or its anime.

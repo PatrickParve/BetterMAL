@@ -2093,3 +2093,54 @@ export type GuessTheThemeReplaceDto = {
   outcome: 'Cleared' | null
   game: GuessTheThemeGameDto | null
 }
+
+// Timeline (add-timeline-game design.md D8): mirrors the backend's TimelineDtos.
+// Nothing about when any of the five started is in a response until the check:
+// a card in play carries no date, and its titles have lost a year in brackets at
+// their end (design.md D6).
+export type TimelineCardDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  mediaType: string | null
+}
+
+// A game in progress: its five cards in the order they were dealt. How they've been
+// arranged since lives in this browser (timelineArrangement.ts).
+export type TimelineGameDto = {
+  id: number
+  cards: TimelineCardDto[]
+}
+
+export type TimelineStateDto = {
+  game: TimelineGameDto | null
+  // The years the eligible anime cover; null when there are none.
+  years: { min: number; max: number } | null
+  // Two posters of popular anime for the Games tile and the setup screen. They
+  // carry no date. Fewer than two on a nearly empty database.
+  pictures: string[]
+}
+
+// One card of a checked game, with its full titles. `month` is 1 to 12. `year` and
+// `month` are null only for an anime whose start date went after it was dealt,
+// which sorts last.
+export type TimelineCheckedCardDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  mediaType: string | null
+  year: number | null
+  month: number | null
+  inMyList: boolean
+  rightPlace: boolean
+}
+
+// A checked game (design.md D7): how many cards were in the right place, the order
+// that was checked, and the cards in the real order, earliest first.
+export type TimelineCheckDto = {
+  rightPlaces: number
+  placed: number[]
+  cards: TimelineCheckedCardDto[]
+}

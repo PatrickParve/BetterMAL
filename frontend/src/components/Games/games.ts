@@ -8,8 +8,8 @@ export type GameListing = {
   name: string
   text: string
   to: string
-  /** The medallion on the game's poster pair: `vs`, `question` over blurred posters, or `note` over posters drawn clearly. */
-  badge: 'vs' | 'question' | 'note'
+  /** The medallion on the game's poster pair: `vs`, `question` over blurred posters, or `note` or `clock` over posters drawn clearly. */
+  badge: 'vs' | 'question' | 'note' | 'clock'
 }
 
 export const HIGHER_OR_LOWER: GameListing = {
@@ -31,4 +31,11 @@ export const GUESS_THE_THEME: GameListing = {
   text: 'Name the anime from a split second of its opening or ending. Every miss gives you a longer listen.',
   to: '/games/guess-the-theme',
   badge: 'note',
+}
+
+export const TIMELINE: GameListing = {
+  name: 'Timeline',
+  text: 'Drag five anime into the order they first aired.',
+  to: '/games/timeline',
+  badge: 'clock',
 }

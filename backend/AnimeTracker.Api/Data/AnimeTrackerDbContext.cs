@@ -50,6 +50,8 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
     public DbSet<StudioLink> StudioLinks => Set<StudioLink>();
     public DbSet<ThisOrThatRun> ThisOrThatRuns => Set<ThisOrThatRun>();
     public DbSet<UpdateCheckState> UpdateCheckStates => Set<UpdateCheckState>();
+    public DbSet<TimelineRun> TimelineRuns => Set<TimelineRun>();
+    public DbSet<TimelineAppearance> TimelineAppearances => Set<TimelineAppearance>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -327,6 +329,26 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
             entity.Property(e => e.Kind).HasConversion<string>();
             // Artists (text[]) and AcceptedAnimeIds (integer[]) come from the
             // List<string>/List<int> properties.
+        });
+
+        // The two Timeline tables (add-timeline-game design.md D2). The run is the
+        // game in progress and is deleted when it's checked or ended. Its five anime
+        // are an array, which can't carry a foreign key, as GuessedAnimeIds can't: a
+        // run naming an anime that's gone is no game, and the next Start replaces it.
+        // Nothing updates a run, so it has no concurrency token.
+        modelBuilder.Entity<TimelineRun>(entity =>
+        {
+            entity.Property(e => e.ListScope).HasConversion<string>();
+            // AnimeIds (integer[]) and MediaTypes (text[]) come from the
+            // List<int>/List<string> properties, as Genres and PictureUrls do.
+        });
+
+        modelBuilder.Entity<TimelineAppearance>(entity =>
+        {
+            entity.HasOne<AnimeMetadata>()
+                .WithMany()
+                .HasForeignKey(e => e.AnimeId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // The AnimeThemes catalogue (spec `anime-themes`, design.md D1): one row

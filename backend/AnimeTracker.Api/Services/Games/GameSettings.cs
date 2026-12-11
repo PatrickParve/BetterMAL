@@ -29,6 +29,9 @@ public record GameSettings(
     public static GameSettings From(GuessTheAnimeRun run) =>
         new(run.YearFrom, run.YearTo, run.MediaTypes, run.ListScope, run.HideHentai);
 
+    public static GameSettings From(TimelineRun run) =>
+        new(run.YearFrom, run.YearTo, run.MediaTypes, run.ListScope, run.HideHentai);
+
     /// <summary>These settings in their one canonical form: an empty list of
     /// types is every type, as removing the last type returns to All, so it is
     /// stored as null and a repeated type is counted once.</summary>

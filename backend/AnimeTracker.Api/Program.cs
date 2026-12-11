@@ -330,6 +330,11 @@ builder.Services.AddScoped<IHigherOrLowerService, HigherOrLowerService>();
 builder.Services.AddScoped<IGameAnimeDetails, GameAnimeDetails>();
 builder.Services.AddScoped<IGuessTheAnimeService, GuessTheAnimeService>();
 
+// Timeline (spec `timeline-game`). Deals, judges and reveals from stored data only, so it makes
+// no MyAnimeList or AniList request. The deal shares the app's Random, as the other draws do.
+builder.Services.AddScoped<TimelineDeal>();
+builder.Services.AddScoped<ITimelineService, TimelineService>();
+
 // Guess the Opening/Ending (spec `guess-the-theme`). It draws, judges and reveals from the stored
 // catalogue, so it makes no MyAnimeList or AniList request. The relay is the one thing that reads
 // AnimeThemes' media hosts: a song's audio and video, read ahead and held in memory for the game

@@ -56,6 +56,9 @@ import type {
   ThemeSearchResponseDto,
   ThisOrThatScoresDto,
   ThisOrThatScoreStateDto,
+  TimelineCheckDto,
+  TimelineGameDto,
+  TimelineStateDto,
   TimeSpentSeriesSectionDto,
   TopAnimeItemDto,
   TopAnimeMediaType,
@@ -1047,6 +1050,55 @@ export function replaceGuessTheThemeSong(runId: number, round: number): Promise<
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ round }),
   })
+}
+
+// Timeline (add-timeline-game design.md D8). The game runs on the server: it deals
+// the five, holds the game in progress and judges the check, so no start date is in
+// any response before the check. The first read serves both the Games tile and the
+// game's own page.
+export function getTimelineState(params: { hideHentai: boolean }): Promise<TimelineStateDto> {
+  const query = new URLSearchParams({ hideHentai: String(params.hideHentai) })
+  return fetchJson<TimelineStateDto>(`/api/games/timeline?${query.toString()}`)
+}
+
+// How many anime some settings leave, and whether they can give a game (five
+// different start months); the same query as the other games'.
+export function getTimelinePool(settings: GameSettings): Promise<GamePoolDto> {
+  const query = new URLSearchParams()
+  if (settings.yearFrom !== null) query.set('yearFrom', String(settings.yearFrom))
+  if (settings.yearTo !== null) query.set('yearTo', String(settings.yearTo))
+  for (const type of settings.mediaTypes ?? []) query.append('types', type)
+  query.set('list', settings.list)
+  query.set('hideHentai', String(settings.hideHentai))
+  return fetchJson<GamePoolDto>(`/api/games/timeline/pool?${query.toString()}`)
+}
+
+// Deals five anime, replacing any game in progress. 400 for settings that can't
+// describe a game and 409 when they can't give five anime under every rule; both
+// throw ApiError.
+export function startTimeline(settings: GameSettings): Promise<TimelineGameDto> {
+  return fetchJson<TimelineGameDto>('/api/games/timeline/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  })
+}
+
+// Checks the order on screen, earliest first, and ends the game. 404 for a game no
+// longer in progress (checked, ended or replaced elsewhere) and 400 for an order
+// that isn't the game's five both throw ApiError.
+export function checkTimeline(runId: number, order: number[]): Promise<TimelineCheckDto> {
+  return fetchJson<TimelineCheckDto>(`/api/games/timeline/runs/${runId}/check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order }),
+  })
+}
+
+// Ends the game without checking it, revealing nothing. 404 for a game no longer in
+// progress throws ApiError.
+export function endTimeline(runId: number): Promise<void> {
+  return fetchVoid(`/api/games/timeline/runs/${runId}/end`, { method: 'POST' })
 }
 
 // The first part of a round's song, as the bytes of an Ogg file for the browser to

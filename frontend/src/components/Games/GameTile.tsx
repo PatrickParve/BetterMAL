@@ -18,7 +18,7 @@ type GameTileProps = {
 // Play otherwise, with no score or result of any kind, since none is kept once a
 // game ends. Each game says what its progress is: a streak, a guess number. The
 // button is a span, not a button, because it sits inside the link. A game that
-// keeps no count at all (Guess the Opening/Ending) passes `true`.
+// keeps no count at all (Guess the Opening/Ending, Timeline) passes `true`.
 export function GameTile({ game, pictures, progress }: GameTileProps) {
   return (
     <Link to={game.to} className="game-tile">

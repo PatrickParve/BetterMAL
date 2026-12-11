@@ -1,0 +1,463 @@
+/* One anime on Timeline's board (add-timeline-game design.md D12). Every small line
+   sets a unitless line height of its own: the root's 145% inherits as a fixed length,
+   about 26px, which would make each line taller than its text. */
+.tl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 8px 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  line-height: 1.3;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    translate 0.15s ease;
+}
+
+.tl-card img {
+  -webkit-user-drag: none;
+}
+
+/* The handle: a button in play, a link once checked. */
+.tl-card__face {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The ring goes round the whole card, not the face inside it. */
+.tl-card__face:focus-visible {
+  outline: none;
+}
+
+.tl-card:has(.tl-card__face:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* In play a press anywhere on the card can start a drag, so it neither selects text
+   nor, on a wide window, scrolls the page under a finger. The narrow rows say
+   otherwise below. */
+.tl-card--play {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tl-card--play .tl-card__face {
+  cursor: grab;
+}
+
+/* The picture: a fixed poster box on the wide card. The row picture slot beside it is
+   for the narrow row. */
+.tl-card__frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.tl-card__poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tl-card__frame > .tl-card__row-picture {
+  display: none;
+}
+
+.tl-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Two lines at most, cut short with an ellipsis, and always two lines tall, so every
+   card is the same size. */
+.tl-card__title {
+  min-height: 2.6em;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.tl-card__type {
+  font-size: 12px;
+  line-height: 1.3;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.tl-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+}
+
+.tl-card__side {
+  display: none;
+}
+
+.tl-card__grip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text);
+  opacity: 0.6;
+  touch-action: none;
+}
+
+.tl-card__grip svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+/* Lying down under a wide card, standing up beside a narrow row. */
+.tl-card__foot .tl-card__grip svg {
+  rotate: 90deg;
+}
+
+.tl-card__add {
+  box-sizing: border-box;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tl-card__add:hover:not(:disabled) {
+  border-color: var(--accent-border);
+}
+
+.tl-card__add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tl-card__add:disabled {
+  opacity: 0.6;
+}
+
+.tl-card__in-list {
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--game-correct-text);
+}
+
+/* A date, a short month over the year: under a wide card's dot, and in a narrow
+   row's side column. */
+.tl-date__month {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tl-date__year {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}
+
+/* While a copy is dragged, its own place is a dashed hole the same size. An outline
+   rather than a thicker border, so the hole is not a pixel taller than the card. */
+.tl-card--hole {
+  border-color: transparent;
+  outline: 2px dashed var(--accent-border);
+  outline-offset: -2px;
+  background: var(--accent-bg);
+  box-shadow: none;
+  translate: none;
+}
+
+.tl-card--hole > * {
+  visibility: hidden;
+}
+
+/* The copy that follows the pointer: tilted, a touch larger, with a deeper shadow.
+   Above the navbar, so a drag towards the top of the window stays in sight, and below
+   the notices. */
+.tl-card--lifted {
+  position: fixed;
+  z-index: 92;
+  margin: 0;
+  pointer-events: none;
+  border-color: var(--accent);
+  box-shadow:
+    0 22px 44px -12px rgba(0, 0, 0, 0.45),
+    0 0 0 1px var(--accent);
+  rotate: -2deg;
+  scale: 1.04;
+  transition: none;
+}
+
+.tl-card--lifted .tl-card__face {
+  cursor: grabbing;
+}
+
+/* Glides into the hole on a drop, or back to its place on Escape. */
+.tl-card--settling {
+  rotate: 0deg;
+  scale: 1;
+  transition:
+    left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    rotate 0.18s ease,
+    scale 0.18s ease;
+}
+
+/* Picked up from the keyboard: lifted where it stands, as a dragged copy is but
+   without the tilt. */
+.tl-card--picked {
+  border-color: var(--accent);
+  box-shadow:
+    0 16px 32px -12px rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--accent);
+  translate: 0 -8px;
+}
+
+/* The marks: a border, a glow and a symbol, so they never rest on colour alone. They
+   keep the colours Higher or Lower and Guess the Anime use for right and wrong. */
+.tl-card--right {
+  border-color: var(--game-correct);
+  box-shadow:
+    0 0 0 1px var(--game-correct),
+    0 0 22px -4px color-mix(in srgb, var(--game-correct) 55%, transparent);
+}
+
+.tl-card--wrong {
+  border-color: var(--game-wrong);
+  box-shadow:
+    0 0 0 1px var(--game-wrong),
+    0 0 22px -4px color-mix(in srgb, var(--game-wrong) 50%, transparent);
+}
+
+.tl-card__mark {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg);
+  animation: tl-card-pop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.tl-card--right .tl-card__mark {
+  background: var(--game-correct);
+}
+
+.tl-card--wrong .tl-card__mark {
+  background: var(--game-wrong);
+}
+
+:root[data-theme='dark'] .tl-card__mark {
+  color: #09090b;
+}
+
+.tl-card__mark--still {
+  animation: none;
+}
+
+@keyframes tl-card-pop {
+  from {
+    scale: 0.2;
+    opacity: 0;
+  }
+}
+
+/* A checked card is a link. */
+a.tl-card__face:hover .tl-card__title {
+  color: var(--accent);
+}
+
+/* Narrow: a row along the upright timeline, the picture at the left in a row picture
+   slot, the title and type beside it, and the grip, or once checked the date and Add
+   to list, at the right. A finger drags a row only by its grip, so a swipe anywhere
+   else on it scrolls the page. */
+@media (max-width: 640px) {
+  .tl-card {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 76px;
+    padding: 7px 8px 7px 7px;
+  }
+
+  .tl-card--play {
+    touch-action: pan-y;
+  }
+
+  .tl-card__face {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .tl-card__frame {
+    flex: none;
+    width: fit-content;
+    aspect-ratio: auto;
+    border-radius: 6px;
+  }
+
+  .tl-card__frame > .tl-card__poster {
+    display: none;
+  }
+
+  .tl-card__frame > .tl-card__row-picture {
+    --row-picture-w: 42px;
+    --row-picture-h: 63px;
+    display: block;
+  }
+
+  .tl-card__title {
+    min-height: 0;
+  }
+
+  .tl-card__foot {
+    display: none;
+  }
+
+  .tl-card__side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 5px;
+    flex: none;
+  }
+
+  .tl-card__grip {
+    width: 44px;
+    height: 44px;
+    margin: -6px -6px -6px 0;
+  }
+
+  .tl-card__add {
+    width: auto;
+  }
+
+  .tl-card__mark {
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+  }
+
+  .tl-row-date {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.1;
+  }
+}
+
+/* A card in play rises a little under the pointer, except while a card is being
+   dragged, when none does. */
+@media (hover: hover) {
+  .tl-board:not(.tl-board--dragging) .tl-card--play:not(.tl-card--hole, .tl-card--picked):hover {
+    border-color: var(--accent-border);
+    box-shadow: var(--shadow);
+    translate: 0 -2px;
+  }
+
+  .tl-board:not(.tl-board--dragging) .tl-card--play:hover .tl-card__grip {
+    opacity: 1;
+    color: var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-card,
+  .tl-card--settling {
+    transition: none;
+  }
+
+  .tl-card__mark {
+    animation: none;
+  }
+}
+
+/* A forced-colours mode keeps the marks apart by border and symbol: solid for a card
+   in the right place, dashed for one that isn't. */
+@media (forced-colors: active) {
+  .tl-card--right {
+    border: 3px solid CanvasText;
+  }
+
+  .tl-card--wrong {
+    border: 3px dashed CanvasText;
+  }
+
+  /* The thicker border comes out of the padding, so a marked card keeps its size. */
+  .tl-card--right,
+  .tl-card--wrong {
+    padding: 6px 6px 4px;
+  }
+
+  .tl-card__mark {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Canvas !important;
+    color: CanvasText;
+  }
+
+  .tl-card--hole {
+    outline-color: Highlight;
+  }
+}
+
+@media (forced-colors: active) and (max-width: 640px) {
+  .tl-card--right,
+  .tl-card--wrong {
+    padding: 5px 6px 5px 5px;
+  }
+}

@@ -1096,6 +1096,57 @@ namespace AnimeTracker.Api.Migrations
                     b.ToTable("ThisOrThatRuns");
                 });
 
+            modelBuilder.Entity("AnimeTracker.Api.Models.TimelineAppearance", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AnimeId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnimeId");
+
+                    b.ToTable("TimelineAppearances");
+                });
+
+            modelBuilder.Entity("AnimeTracker.Api.Models.TimelineRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.PrimitiveCollection<List<int>>("AnimeIds")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
+
+                    b.Property<bool>("HideHentai")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ListScope")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<List<string>>("MediaTypes")
+                        .HasColumnType("text[]");
+
+                    b.Property<int?>("YearFrom")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("YearTo")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TimelineRuns");
+                });
+
             modelBuilder.Entity("AnimeTracker.Api.Models.TmdbMovieImage", b =>
                 {
                     b.Property<int>("MovieId")
@@ -1523,6 +1574,15 @@ namespace AnimeTracker.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Anime");
+                });
+
+            modelBuilder.Entity("AnimeTracker.Api.Models.TimelineAppearance", b =>
+                {
+                    b.HasOne("AnimeTracker.Api.Models.AnimeMetadata", null)
+                        .WithMany()
+                        .HasForeignKey("AnimeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AnimeTracker.Api.Models.TmdbMovieImage", b =>

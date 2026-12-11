@@ -148,6 +148,8 @@ public class CrossSiteRequestGuardTests
         "api/games/guess-the-theme/video", // read-only: relays a revealed song's video, nothing written here, no MyAnimeList change, no list entry touched (GuessTheThemeService.GetVideoSourceAsync, AnimeThemesMediaHold)
         "api/games/higher-or-lower",         // read-only: the game in progress and two posters from stored data, nothing written (HigherOrLowerService.GetStateAsync)
         "api/games/higher-or-lower/pool",    // read-only: a count of stored anime, nothing written (HigherOrLowerService.GetPoolAsync)
+        "api/games/timeline",                // read-only: the game in progress with no start date, and two posters from stored data, nothing written, a broken game left for the next Start (TimelineService.GetStateAsync)
+        "api/games/timeline/pool",           // read-only: a count of stored anime and their different start months, nothing written (TimelineService.GetPoolAsync)
         "api/health",
         "api/mal-auth/start",
         "api/mal-auth/status",
