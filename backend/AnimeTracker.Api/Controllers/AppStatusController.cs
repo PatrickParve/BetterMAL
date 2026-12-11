@@ -1,5 +1,6 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
+using AnimeTracker.Api.Services.AppVersion;
 using AnimeTracker.Api.Services.Import;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Mal.Auth;
@@ -11,14 +12,18 @@ namespace AnimeTracker.Api.Controllers;
 
 public record AppStatusSeenJob(string Name, DateTimeOffset FinishedAt);
 
-public record AppStatusSeenRequest(IReadOnlyList<AppStatusSeenJob>? Jobs, DateTimeOffset? WeeklyCheckLastRunAt);
+/// <summary>What the Settings page reports as seen: ended jobs, the weekly check's
+/// outcome, and the update notice's version (add-update-notice design D7).</summary>
+public record AppStatusSeenRequest(
+    IReadOnlyList<AppStatusSeenJob>? Jobs, DateTimeOffset? WeeklyCheckLastRunAt, string? UpdateVersion = null);
 
 /// <summary>One cheap read of every job's state, the MyAnimeList connection
-/// state, the weekly check's last outcome, and what's waiting for a decision
-/// (design.md D1, D15): the in-memory tracker snapshots, plus a handful of
-/// indexed, single-table reads of its own database. Never calls MyAnimeList
-/// or AniList, so it's cheap enough for the Settings page and the navbar to
-/// repeat every second while a job runs.</summary>
+/// state, the weekly check's last outcome, what's waiting for a decision
+/// (design.md D1, D15), and the version state (add-update-notice design D7): the
+/// in-memory tracker snapshots, plus a handful of indexed, single-table reads of
+/// its own database. Never calls MyAnimeList, AniList or GitHub, so it's cheap
+/// enough for the Settings page and the navbar to repeat every second while a job
+/// runs.</summary>
 [ApiController]
 public class AppStatusController(
     AnimeTrackerDbContext db,
@@ -30,7 +35,8 @@ public class AppStatusController(
     HeldDecisionProgress heldDecisionProgress,
     AiringFullRefreshProgress airingRefreshProgress,
     SeriesBulkBuildProgress seriesBuildProgress,
-    ITransferImportProgressTracker transferImportProgress) : ControllerBase
+    ITransferImportProgressTracker transferImportProgress,
+    UpdateCheckService updateCheck) : ControllerBase
 {
     [HttpGet("api/app-status")]
     public async Task<IActionResult> Get(CancellationToken ct)
@@ -55,11 +61,16 @@ public class AppStatusController(
         var diffPending = await db.PendingReconciliationDiffs.AnyAsync(ct);
         var sync = new { pendingCount, heldCount, lastSyncedAt, diffPending };
 
+        // From the stored record and the version read at startup; the daily
+        // check is the only thing that asks GitHub.
+        var appVersion = await updateCheck.ReadAsync(ct);
+
         return Ok(new
         {
             malConnection,
             weeklyCheck,
             sync,
+            appVersion,
             jobs = new
             {
                 // The list import is reported as it's shown, so a quiet run
@@ -77,10 +88,11 @@ public class AppStatusController(
         });
     }
 
-    /// <summary>Reports one or more job outcomes, and/or the weekly check's,
-    /// as seen (design.md D5). Each is guarded by the exact end time the
-    /// reporter saw: a time that no longer matches records nothing. An
-    /// unknown job name refuses the whole report before anything is
+    /// <summary>Reports one or more job outcomes, the weekly check's, and/or
+    /// the update notice's version as seen (design.md D5; add-update-notice
+    /// design D7). Each is guarded by what the reporter saw: an end time that no
+    /// longer matches, or a version that is no longer the latest found, records
+    /// nothing. An unknown job name refuses the whole report before anything is
     /// recorded, rather than applying the rest and failing partway.</summary>
     [HttpPost("api/app-status/seen")]
     public async Task<IActionResult> MarkSeen([FromBody] AppStatusSeenRequest? request, CancellationToken ct)
@@ -119,6 +131,9 @@ public class AppStatusController(
                 await db.SaveChangesAsync(ct);
             }
         }
+
+        if (request?.UpdateVersion is { } updateVersion)
+            await updateCheck.MarkSeenAsync(updateVersion, ct);
 
         return NoContent();
     }

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import type { AnimeUpdateDto } from '../../api/types.ts'
 import { useDisplayPicture } from '../../hooks/useDisplayPicture.ts'
 import { pickDisplayTitle, formatTimestamp } from '../../utils/anime.ts'
+import { NewMark } from '../NewMark.tsx'
 import { TruncatedTitle } from '../TruncatedTitle.tsx'
 import { buildNewsLines, buildFactLines } from './updateText.ts'
 import './UpdateCard.css'
@@ -31,13 +32,8 @@ export function UpdateCard({ item, variant, onNavigate, isNew = false }: UpdateC
 
   // Three things together, so the marking doesn't rest on colour alone
   // (store-seen-updates-on-server design.md D9): the accent edge on the
-  // link, this dot, and the word "New" in the accessible name.
-  const badge = isNew ? (
-    <span className="update-card__new">
-      <span className="update-card__new-dot" aria-hidden="true" />
-      New
-    </span>
-  ) : null
+  // link, and NewMark's dot and the word "New" in the accessible name.
+  const badge = isNew ? <NewMark /> : null
 
   return (
     <Link to={`/anime/${item.animeId}`} className={'update-card' + (isNew ? ' update-card--new' : '')} onClick={onNavigate}>

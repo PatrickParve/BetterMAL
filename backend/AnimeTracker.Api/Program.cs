@@ -4,6 +4,7 @@ using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Artwork;
 using AnimeTracker.Api.Services.Airing.AniList;
 using AnimeTracker.Api.Services.AnimeThemes;
+using AnimeTracker.Api.Services.AppVersion;
 using AnimeTracker.Api.Services.Compare;
 using AnimeTracker.Api.Services.Dashboard;
 using AnimeTracker.Api.Services.Detail;
@@ -240,6 +241,19 @@ builder.Services.AddScoped<IAnimeThemesReads, AnimeThemesReads>();
 // is given no client, so nothing here can call AnimeThemes or MyAnimeList.
 builder.Services.AddSingleton<IThemeSearchIndex, ThemeSearchIndex>();
 builder.Services.AddScoped<IThemeSearchService, ThemeSearchService>();
+
+// --- Update check (spec `app-version`) ---
+// The version this build carries, read once from its own assembly (not the entry
+// assembly, which under test is the test host). An hourly tick of its own asks GitHub
+// for the latest release when no check has succeeded in a day, unauthenticated and
+// on GitHub's public API. Like the AnimeThemes tick it calls neither MAL nor AniList,
+// so it doesn't wait for first-run setup. The app-status read and its seen report use
+// the same service and read only the stored record: nothing a page reads reaches
+// GitHub.
+builder.Services.AddSingleton(RunningVersion.Of(typeof(Program).Assembly));
+builder.Services.AddHttpClient<IGitHubReleaseClient, GitHubReleaseClient>(GitHubReleaseClient.Configure);
+builder.Services.AddScoped<UpdateCheckService>();
+builder.Services.AddHostedService<UpdateCheckBackgroundService>();
 
 // --- Airing schedule ---
 builder.Services.AddScoped<IAiringScheduleService, AiringScheduleService>();

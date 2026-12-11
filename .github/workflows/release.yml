@@ -1,0 +1,39 @@
+# Publishes the version in backend/AnimeTracker.Api/AnimeTracker.Api.csproj as a
+# GitHub release when it has none yet, which is how running apps learn of it. A
+# push that leaves the version as it was publishes nothing. guides/DEVELOPMENT.md
+# ("Making a release") says how to use it.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  # Adds a Run workflow button to the Actions tab.
+  workflow_dispatch:
+
+# The run's own token can write releases and their tags, and nothing else.
+permissions:
+  contents: write
+
+# One run at a time: a second push waits, then finds the release already made.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish the version
+    # The Run workflow button can pick another branch; releases come from main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history and every tag, for the release notes.
+          fetch-depth: 0
+          # The script reaches GitHub through gh, so git keeps no token.
+          persist-credentials: false
+      - name: Publish it if it has no release yet
+        run: bash .github/scripts/publish-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

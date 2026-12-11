@@ -49,6 +49,7 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
     public DbSet<TmdbMovieImage> TmdbMovieImages => Set<TmdbMovieImage>();
     public DbSet<StudioLink> StudioLinks => Set<StudioLink>();
     public DbSet<ThisOrThatRun> ThisOrThatRuns => Set<ThisOrThatRun>();
+    public DbSet<UpdateCheckState> UpdateCheckStates => Set<UpdateCheckState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -462,6 +463,14 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
             entity.HasKey(e => e.Score);
             entity.Property(e => e.Score).ValueGeneratedNever();
             entity.Property(e => e.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<UpdateCheckState>(entity =>
+        {
+            // The one row is always Id 1, created by the update check on its first
+            // success (add-update-notice design D6) — never database-generated, so a
+            // second row can't appear.
+            entity.Property(e => e.Id).ValueGeneratedNever();
         });
     }
 }

@@ -1,12 +1,16 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AnimeTracker.Api.Controllers;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.AppVersion;
 using AnimeTracker.Api.Services.Import;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Auth;
 using AnimeTracker.Api.Services.Transfer;
+using AnimeTracker.Api.Tests.Services.AppVersion;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,13 +25,18 @@ public class AppStatusControllerTests
     private static AnimeTrackerDbContext CreateDb() =>
         new(new DbContextOptionsBuilder<AnimeTrackerDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
+    // The update check is the real service over the same database, running 1.2.0
+    // unless a test says otherwise, with a GitHub client that fails the test if it
+    // is called: nothing this controller does may reach GitHub.
     private static AppStatusController CreateController(
         AnimeTrackerDbContext db, IMalTokenStore tokenStore, ListImportProgress? listImportProgress = null,
-        IUserAnimeEntryRepository? entryRepository = null, SyncNowProgress? syncNowProgress = null) =>
+        IUserAnimeEntryRepository? entryRepository = null, SyncNowProgress? syncNowProgress = null,
+        UpdateCheckService? updateCheck = null) =>
         new(db, tokenStore, entryRepository ?? new FakeUserAnimeEntryRepository(0, 0, null),
             listImportProgress ?? new ListImportProgress(), syncNowProgress ?? new SyncNowProgress(), new ReconcileProgress(),
             new HeldDecisionProgress(), new AiringFullRefreshProgress(), new SeriesBulkBuildProgress(),
-            new FakeTransferImportProgressTracker());
+            new FakeTransferImportProgressTracker(),
+            updateCheck ?? UpdateCheckTestKit.CreateService(db));
 
     [Fact]
     public async Task TheResponseCarriesEveryJobKeyMalConnectionAndWeeklyCheck()
@@ -215,6 +224,165 @@ public class AppStatusControllerTests
 
         await controller.MarkSeen(new AppStatusSeenRequest(null, lastRunAt), CancellationToken.None); // matches
         Assert.True((await db.ReconciliationRunLogs.AsNoTracking().FirstAsync()).LastRunOutcomeSeen);
+    }
+
+    // --- The version state (add-update-notice design D7) ---
+
+    // What the browser receives: the body as ASP.NET Core writes it, with its web
+    // defaults and Program.cs's enum converter.
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private static async Task<JsonElement> ReadJsonAsync(AppStatusController controller)
+    {
+        var result = Assert.IsType<OkObjectResult>(await controller.Get(CancellationToken.None));
+        return JsonDocument.Parse(JsonSerializer.Serialize(result.Value, WireJson)).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task TheReadCarriesTheRunningVersionAndTheNewerOneByTheirJsonNames()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null)); // running 1.2.0
+
+        var appVersion = (await ReadJsonAsync(controller)).GetProperty("appVersion");
+
+        Assert.Equal(["current", "newer"], appVersion.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("1.2.0", appVersion.GetProperty("current").GetString());
+        var newer = appVersion.GetProperty("newer");
+        Assert.Equal(["version", "releaseUrl", "seen"], newer.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("1.3.0", newer.GetProperty("version").GetString());
+        Assert.Equal("https://github.com/PatrickParve/BetterMAL/releases/tag/v1.3.0", newer.GetProperty("releaseUrl").GetString());
+        Assert.False(newer.GetProperty("seen").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ASeenVersionReadsAsSeen()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow, seenVersion: "1.3.0");
+        var controller = CreateController(db, new FakeMalTokenStore(null));
+
+        var newer = (await ReadJsonAsync(controller)).GetProperty("appVersion").GetProperty("newer");
+
+        Assert.True(newer.GetProperty("seen").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(null)]     // no record yet
+    [InlineData("1.2.0")]  // the version running
+    [InlineData("1.1.0")]  // older than it
+    public async Task WithNoNewerVersionNewerIsNull(string? stored)
+    {
+        using var db = CreateDb();
+        if (stored is not null)
+            await UpdateCheckTestKit.SeedAsync(db, stored, $"v{stored}", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null));
+
+        var appVersion = (await ReadJsonAsync(controller)).GetProperty("appVersion");
+
+        Assert.Equal("1.2.0", appVersion.GetProperty("current").GetString());
+        Assert.Equal(JsonValueKind.Null, appVersion.GetProperty("newer").ValueKind);
+    }
+
+    [Fact]
+    public async Task WithNoRunningVersionCurrentAndNewerAreNull()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "9.9.0", "v9.9.0", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null), updateCheck: UpdateCheckTestKit.CreateService(db, current: null));
+
+        var appVersion = (await ReadJsonAsync(controller)).GetProperty("appVersion");
+
+        Assert.Equal(JsonValueKind.Null, appVersion.GetProperty("current").ValueKind);
+        Assert.Equal(JsonValueKind.Null, appVersion.GetProperty("newer").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheReadMakesNoOutsideCall_EvenWithACheckLongOverdue()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow.AddDays(-3));
+        var gitHub = new FakeReleaseClient { FailIfCalled = true };
+        var controller = CreateController(db, new FakeMalTokenStore(null), updateCheck: UpdateCheckTestKit.CreateService(db, gitHub));
+
+        var appVersion = (await ReadJsonAsync(controller)).GetProperty("appVersion");
+
+        Assert.Equal("1.3.0", appVersion.GetProperty("newer").GetProperty("version").GetString());
+        Assert.Equal(0, gitHub.Calls);
+    }
+
+    [Fact]
+    public async Task AReportOfTheStoredVersionRecordsIt()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null));
+
+        var result = await controller.MarkSeen(new AppStatusSeenRequest(null, null, "1.3.0"), CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal("1.3.0", (await UpdateCheckTestKit.StoredAsync(db))!.SeenVersion);
+        Assert.True((await ReadJsonAsync(controller)).GetProperty("appVersion").GetProperty("newer").GetProperty("seen").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("1.2.0")]
+    [InlineData("1.4.0")]
+    [InlineData("v1.3.0")]
+    public async Task AReportOfAnotherVersionRecordsNothingAndStillAnswers204(string reported)
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null));
+
+        var result = await controller.MarkSeen(new AppStatusSeenRequest(null, null, reported), CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null((await UpdateCheckTestKit.StoredAsync(db))!.SeenVersion);
+    }
+
+    [Fact]
+    public async Task AReportNamingAnUnknownJobIsRefusedAndRecordsNoSeenVersion()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow);
+        var controller = CreateController(db, new FakeMalTokenStore(null));
+
+        var result = await controller.MarkSeen(
+            new AppStatusSeenRequest([new AppStatusSeenJob("notARealJob", DateTimeOffset.UtcNow)], null, "1.3.0"), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null((await UpdateCheckTestKit.StoredAsync(db))!.SeenVersion);
+    }
+
+    [Fact]
+    public async Task AReportOfAJobAndTheVersionRecordsBoth()
+    {
+        using var db = CreateDb();
+        await UpdateCheckTestKit.SeedAsync(db, "1.3.0", "v1.3.0", DateTimeOffset.UtcNow);
+        var syncNowProgress = new SyncNowProgress();
+        syncNowProgress.TryBegin();
+        syncNowProgress.Complete();
+        var controller = CreateController(db, new FakeMalTokenStore(null), syncNowProgress: syncNowProgress);
+
+        var result = await controller.MarkSeen(
+            new AppStatusSeenRequest([new AppStatusSeenJob("syncNow", syncNowProgress.Snapshot.FinishedAt!.Value)], null, "1.3.0"),
+            CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.True(syncNowProgress.Snapshot.OutcomeSeen);
+        Assert.Equal("1.3.0", (await UpdateCheckTestKit.StoredAsync(db))!.SeenVersion);
+    }
+
+    [Fact]
+    public void TheReportsVersionTravelsAsUpdateVersion()
+    {
+        var withVersion = JsonSerializer.Deserialize<AppStatusSeenRequest>("""{"updateVersion":"1.3.0"}""", WireJson);
+        var without = JsonSerializer.Deserialize<AppStatusSeenRequest>("""{"weeklyCheckLastRunAt":null}""", WireJson);
+
+        Assert.Equal("1.3.0", withVersion!.UpdateVersion);
+        Assert.Null(without!.UpdateVersion);
     }
 
     private sealed class FakeMalTokenStore(OAuthToken? token) : IMalTokenStore

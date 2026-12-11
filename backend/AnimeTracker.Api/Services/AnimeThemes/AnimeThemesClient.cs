@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using AnimeTracker.Api.Services.Infrastructure;
 
 namespace AnimeTracker.Api.Services.AnimeThemes;
 
@@ -18,8 +19,8 @@ public class AnimeThemesClient(HttpClient http, ILogger<AnimeThemesClient> logge
     public const string Endpoint = "https://graphql.animethemes.moe/";
 
     /// <summary>Names the app and where to find it, so AnimeThemes can see who is
-    /// reading and reach whoever runs it.</summary>
-    public const string UserAgent = "BetterMAL (https://github.com/PatrickParve/BetterMAL)";
+    /// reading and reach whoever runs it: the app's own, from its one home.</summary>
+    public const string UserAgent = AppIdentity.UserAgent;
 
     /// <summary>A page of 100 anime with everything below took 5 to 20 seconds to
     /// answer, and 14.7 seconds at the slowest of a whole read.</summary>

@@ -16,6 +16,7 @@ type AppStatusContextValue = {
   applyJob: <K extends keyof AppStatusJobsDto>(key: K, dto: AppStatusJobsDto[K]) => void
   applyJobOutcomeSeen: (key: keyof AppStatusJobsDto, finishedAt: string) => void
   applyWeeklyOutcomeSeen: (lastRunAt: string) => void
+  applyUpdateSeen: (version: string) => void
 }
 
 const AppStatusContext = createContext<AppStatusContextValue | null>(null)
@@ -139,9 +140,22 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  // The same for the update notice (add-update-notice design D7), by the
+  // version it names: only while that version is still the newer one held, so
+  // a later version a poll has already brought in stays unseen.
+  const applyUpdateSeen = useCallback((version: string) => {
+    setStatus((prev) => {
+      const newer = prev?.appVersion.newer
+      if (!prev || !newer || newer.version !== version || newer.seen) return prev
+      const next = { ...prev, appVersion: { ...prev.appVersion, newer: { ...newer, seen: true } } }
+      statusRef.current = next
+      return next
+    })
+  }, [])
+
   const value = useMemo(
-    () => ({ status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen }),
-    [status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen],
+    () => ({ status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen, applyUpdateSeen }),
+    [status, failed, refresh, retry, applyJob, applyJobOutcomeSeen, applyWeeklyOutcomeSeen, applyUpdateSeen],
   )
 
   return <AppStatusContext.Provider value={value}>{children}</AppStatusContext.Provider>
@@ -170,15 +184,17 @@ const JOB_KEY_ORDER: (keyof AppStatusJobsDto)[] = [
 export type UnseenOutcomes = {
   jobs: { name: keyof AppStatusJobsDto; finishedAt: string }[]
   weeklyCheckLastRunAt: string | null
+  updateVersion: string | null
 }
 
 // Every outcome the navbar's indicator counts and the Settings page reports
 // as seen (design.md D8, D9): a job that ended — Complete or Failed, with a
 // finishedAt — whose outcome hasn't been reported yet, plus the weekly
-// check's own failure when it hasn't been reported either. A null status
-// (nothing read yet) claims nothing.
+// check's own failure when it hasn't been reported either, plus a newer
+// BetterMAL whose notice hasn't been (add-update-notice design D7). A null
+// status (nothing read yet) claims nothing.
 export function unseenOutcomes(status: AppStatusDto | null): UnseenOutcomes {
-  if (!status) return { jobs: [], weeklyCheckLastRunAt: null }
+  if (!status) return { jobs: [], weeklyCheckLastRunAt: null, updateVersion: null }
 
   const jobs = JOB_KEY_ORDER.filter((key) => {
     const job = status.jobs[key]
@@ -188,13 +204,17 @@ export function unseenOutcomes(status: AppStatusDto | null): UnseenOutcomes {
   const weekly = status.weeklyCheck
   const weeklyCheckLastRunAt = weekly && weekly.failed === true && !weekly.outcomeSeen ? weekly.lastRunAt : null
 
-  return { jobs, weeklyCheckLastRunAt }
+  const newer = status.appVersion.newer
+  const updateVersion = newer && !newer.seen ? newer.version : null
+
+  return { jobs, weeklyCheckLastRunAt, updateVersion }
 }
 
 // Whether the navbar's Settings control shows its indicator (design.md D8;
 // navbar-settings-status "The Settings control signals that something needs
-// me"): held changes, a waiting diff, a lost connection, or any unseen
-// outcome. A null status claims nothing before the first read lands.
+// me"): held changes, a waiting diff, a lost connection, any unseen outcome,
+// or a newer BetterMAL whose notice is unseen. A null status claims nothing
+// before the first read lands.
 export function settingsNeedsAttention(status: AppStatusDto | null): boolean {
   if (!status) return false
   const outcomes = unseenOutcomes(status)
@@ -203,7 +223,8 @@ export function settingsNeedsAttention(status: AppStatusDto | null): boolean {
     status.sync.diffPending ||
     status.malConnection.state === 'Lost' ||
     outcomes.jobs.length > 0 ||
-    outcomes.weeklyCheckLastRunAt !== null
+    outcomes.weeklyCheckLastRunAt !== null ||
+    outcomes.updateVersion !== null
   )
 }
 

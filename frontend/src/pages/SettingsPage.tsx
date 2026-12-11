@@ -30,6 +30,7 @@ import type {
   HeldChangeValuesDto,
   HeldDecisionAction,
   JobPhase,
+  NewerVersionDto,
   PendingReconciliationDiffDto,
   ReconciliationDiffChangeType,
   TransferImportStatusDto,
@@ -41,6 +42,7 @@ import { JobProgressTrack } from '../components/JobProgressTrack.tsx'
 import { LibraryDataEntry } from '../components/Setup/LibraryDataEntry.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
+import { NewMark } from '../components/NewMark.tsx'
 import { RowPicture } from '../components/RowPicture.tsx'
 import { CONNECT_ERROR_MESSAGES } from '../components/Setup/setupFormat.ts'
 import { TmdbAttribution } from '../components/TmdbAttribution.tsx'
@@ -257,6 +259,55 @@ function JobProgress({
   )
 }
 
+// The update notice (add-update-notice design D10; settings-page "The update
+// notice opens the page"): a newer BetterMAL is out. One entry in an action's
+// shape, the title and explanation on the left and the link where an action's
+// button sits, wrapping beneath them in a narrow window. It sits in a box of its
+// own above the groups and is not one of them. It shows for as long as the
+// server reports a newer version, which is until I update.
+function UpdateNotice({ current, newer }: { current: string; newer: NewerVersionDto }) {
+  // New is decided once per version per page life (settings-page "The update
+  // notice is marked New on the visit that sees it"), as JobProgress freezes
+  // its run: captured on the render where this version first appears, so the
+  // report below marking it seen leaves the marking in place for the rest of
+  // the visit. A version a poll brings in later is judged on its own render.
+  const [frozenVersion, setFrozenVersion] = useState(newer.version)
+  const [isNew, setIsNew] = useState(!newer.seen)
+  if (newer.version !== frozenVersion) {
+    setFrozenVersion(newer.version)
+    setIsNew(!newer.seen)
+  }
+
+  return (
+    <div className={isNew ? 'settings-update-notice settings-update-notice--new' : 'settings-update-notice'}>
+      <div className="settings-action__head">
+        <div className="settings-action__info">
+          <h2 className="settings-action__title settings-update-notice__title">
+            {isNew && <NewMark />}
+            <span>BetterMAL {newer.version} is out</span>
+          </h2>
+          <p className="settings-action__hint">
+            You have {current}. To update, run <code>git pull</code> and then <code>docker compose up -d --build</code>.
+          </p>
+        </div>
+        {/* The address is the server's, built from the release's tag; nothing
+            from GitHub's answer reaches this page (design D8). */}
+        <div className="settings-action__control">
+          <a
+            className="settings-box__link"
+            href={newer.releaseUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`What's new in BetterMAL ${newer.version}`}
+          >
+            What's new
+          </a>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // The Sync group's "Weekly check" readout row (settings-page spec "The
 // weekly check is reported in one line").
 function formatWeeklyCheck(weekly: WeeklyCheckDto | null | undefined): string {
@@ -373,6 +424,7 @@ export function SettingsPage() {
     applyJob,
     applyJobOutcomeSeen,
     applyWeeklyOutcomeSeen,
+    applyUpdateSeen,
   } = useAppStatus()
 
   // Read once into state and taken out of the address, so a reload no longer shows it
@@ -496,7 +548,20 @@ export function SettingsPage() {
       }
       applyWeeklyOutcomeSeen(weeklyLastRunAt)
     }
-  }, [loading, appStatus, applyJobOutcomeSeen, applyWeeklyOutcomeSeen])
+
+    // The update notice, by the version it names (add-update-notice design
+    // D7): the same once-per-page report, forgotten when it fails, and the
+    // same merge before paint.
+    const updateVersion = outcomes.updateVersion
+    if (updateVersion !== null) {
+      const key = `update:${updateVersion}`
+      if (!reported.has(key)) {
+        reported.add(key)
+        reportOutcomesSeen({ updateVersion }).catch(() => reported.delete(key))
+      }
+      applyUpdateSeen(updateVersion)
+    }
+  }, [loading, appStatus, applyJobOutcomeSeen, applyWeeklyOutcomeSeen, applyUpdateSeen])
 
   async function handleSyncNow() {
     if (startingSyncNow || appStatus?.jobs.syncNow.phase === 'Running') return
@@ -789,6 +854,12 @@ export function SettingsPage() {
         <h1>Settings</h1>
         <p className="settings-page__subtitle">Sync status, corrective tools, and account connections.</p>
       </div>
+
+      {/* Between the header and the first group, and only while a newer
+          version is out, so it takes no space otherwise. */}
+      {appStatus.appVersion.current !== null && appStatus.appVersion.newer !== null && (
+        <UpdateNotice current={appStatus.appVersion.current} newer={appStatus.appVersion.newer} />
+      )}
 
       <SettingsGroup title="Preferences">
         <SettingsToggleRow
@@ -1217,6 +1288,13 @@ export function SettingsPage() {
           . This application is not affiliated with AnimeThemes.
         </p>
       </SettingsGroup>
+
+      {/* The running version (settings-page "The page names the running
+          version"), beneath the last group and outside it, so Credits still
+          closes the groups. Left out when the server can't read its version. */}
+      {appStatus.appVersion.current !== null && (
+        <p className="settings-box__hint settings-page__version">BetterMAL {appStatus.appVersion.current}</p>
+      )}
 
       {importDetailsOpen && importCard?.report && (
         <ImportReportOverlay

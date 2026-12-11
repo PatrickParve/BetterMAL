@@ -31,6 +31,52 @@
   font-size: 14px;
 }
 
+/* The update notice (add-update-notice design D10; settings-page "The update
+   notice opens the page"): one entry in an action's shape (.settings-action__head
+   and its parts, so its link wraps beneath the text as an action's button does),
+   in a box with the groups' border and radius. Not a group: it has no heading
+   band, and it is there only while a newer version is out. */
+.settings-update-notice {
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+/* On the visit that sees it, the Updates cards' New marking: the shared accent
+   edge here, and NewMark's dot and word in the title. */
+.settings-update-notice--new {
+  box-shadow: var(--new-edge);
+}
+
+/* An action's title, as an h2 since the notice sits outside the groups: the
+   global h2's own line height and letter spacing are put back to an action
+   title's. NewMark sits beside the words as it does on an Updates card. */
+.settings-update-notice__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
+/* The two commands, on the app's --code-bg (index.css's code) but at the
+   explanation's scale. Inline, so they keep the explanation's line spacing, and
+   each kept whole on one line. */
+.settings-update-notice code {
+  display: inline;
+  padding: 1px 5px;
+  font-size: 12px;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+/* The running version (settings-page "The page names the running version"):
+   one quiet line in the hint style beneath the last group. */
+.settings-page__version {
+  font-variant-numeric: tabular-nums;
+}
+
 /* A named group (settings-page spec "Settings are organised into named
    groups"): every control on the page belongs to exactly one of these. */
 .settings-group {

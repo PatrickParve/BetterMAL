@@ -1,0 +1,21 @@
+/* The New marking's dot and word (add-update-notice design D11), as the
+   Updates cards first drew them (store-seen-updates-on-server design.md D9).
+   flex: none keeps it whole beside a title that shrinks or wraps. */
+.new-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-h);
+  line-height: 1;
+}
+
+.new-mark__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}

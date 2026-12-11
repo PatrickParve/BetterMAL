@@ -836,24 +836,47 @@ export type AppStatusSyncDto = {
   diffPending: boolean
 }
 
+// A newer BetterMAL (add-update-notice design D7, D8): its version, the link to
+// its release page, which the server builds from the release's tag rather than
+// taking it from GitHub's answer, and whether its notice has been reported as
+// seen.
+export type NewerVersionDto = {
+  version: string
+  releaseUrl: string
+  seen: boolean
+}
+
+// The version state the app-status read carries (add-update-notice design D7):
+// the running version, and the newer one while one is out. current is null
+// when the server can't read its own version, and newer is then null too.
+// Both come from what the server stored; no read reaches GitHub.
+export type AppVersionDto = {
+  current: string | null
+  newer: NewerVersionDto | null
+}
+
 // GET api/app-status: one cheap read of every job's state, the MyAnimeList
-// connection state, the weekly check's last outcome, and the sync group's
+// connection state, the weekly check's last outcome, the sync group's
 // figures (design.md D1/D15, extended by navbar-settings-status-indicator
-// design.md D1).
+// design.md D1), and the version state (add-update-notice design D7).
 export type AppStatusDto = {
   malConnection: MalAuthStatus
   weeklyCheck: WeeklyCheckDto | null
   sync: AppStatusSyncDto
+  appVersion: AppVersionDto
   jobs: AppStatusJobsDto
 }
 
 // POST api/app-status/seen's body (navbar-settings-status-indicator design.md
 // D5) — every part optional. finishedAt/weeklyCheckLastRunAt are the exact
 // timestamp strings the app-status read gave the reporter, echoed back
-// unchanged so no formatting question arises.
+// unchanged so no formatting question arises. updateVersion is the newer
+// version whose notice the page showed (add-update-notice design D7), recorded
+// only while it is still the newest the server knows of.
 export type AppStatusSeenRequest = {
   jobs?: { name: keyof AppStatusJobsDto; finishedAt: string }[]
   weeklyCheckLastRunAt?: string
+  updateVersion?: string
 }
 
 export type ReconciliationDiffChangeType = 'Added' | 'Updated' | 'RemovedOnMal'

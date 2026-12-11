@@ -16,6 +16,12 @@
      Declared once here, not repeated in the dark block below: it resolves
      against whichever --accent :root holds, so it tracks the theme on its own. */
   --accent-hover: color-mix(in srgb, var(--accent) 85%, black);
+  /* The New marking's accent edge (add-update-notice design D11): a 3px band
+     inside the left edge, drawn as a box-shadow so it changes no size. Used by
+     an unseen Updates card and the Settings page's update notice, beside
+     NewMark's dot and word. Declared once, like --accent-hover: it resolves
+     against whichever --accent :root holds. */
+  --new-edge: inset 3px 0 0 var(--accent);
   /* Four steps of the accent, strongest first: the accent mixed toward the page's own
      background. Shared by the profile's split bars and the recap's watching-days
      calendar so the two never drift. Declared once, like --accent-hover: they resolve

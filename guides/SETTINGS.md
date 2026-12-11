@@ -6,8 +6,8 @@ going, and where you step in when something needs you.
 
 The gear in the navbar shows a dot when something here needs a look: changes
 held for review, differences waiting from a reconciliation, a lost connection to
-MyAnimeList, or a finished task whose result you haven't seen yet. While a task
-runs, a thin bar under the gear shows its progress.
+MyAnimeList, a finished task whose result you haven't seen yet, or a new version
+of BetterMAL. While a task runs, a thin bar under the gear shows its progress.
 
 ## What happens by itself
 
@@ -23,9 +23,16 @@ runs, a thin bar under the gear shows its progress.
   list with no airing dates yet is picked up within the hour.
 - Once a week the list of openings and endings is refreshed from AnimeThemes. See
   [ANIMETHEMES.md](ANIMETHEMES.md).
+- Once a day it checks GitHub for a new version of BetterMAL.
 
 The actions below are for when you don't want to wait, or when one of these has
 gone wrong.
+
+## When a new version is out
+
+A notice at the top of the page names the new version and the one you have, and
+says how to update. **What's new** opens its release page on GitHub. The notice
+stays until you update.
 
 ## Preferences
 
@@ -204,3 +211,5 @@ why. Once you're connected again, the list import checks for anime to add.
 TMDB's logo and the notice its terms require, which is always shown whether or
 not you have a TMDB key, and a credit for AnimeThemes, where the openings and
 endings come from.
+
+Beneath Credits, the page ends with the version of BetterMAL you're running.

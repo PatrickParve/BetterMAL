@@ -1272,6 +1272,28 @@ namespace AnimeTracker.Api.Migrations
                     b.ToTable("TopAnimeSelections");
                 });
 
+            modelBuilder.Entity("AnimeTracker.Api.Models.UpdateCheckState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LatestTag")
+                        .HasColumnType("text");
+
+                    b.Property<string>("LatestVersion")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SeenVersion")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("UpdateCheckStates");
+                });
+
             modelBuilder.Entity("AnimeTracker.Api.Models.UserAnimeEntry", b =>
                 {
                     b.Property<int>("AnimeId")

@@ -89,7 +89,8 @@ then reads your list and fetches the details of every anime on it, about one
 anime a second, so a long list takes a while. You can close the tab in the
 meantime: the app opens by itself when it's ready.
 
-To update after pulling new changes, run the same command again.
+Settings tells you when a new version is out. To update, pull the new changes
+and run the same command again.
 `docker compose down` stops the app, and your data stays in a Docker volume.
 
 ## Openings and endings

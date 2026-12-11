@@ -37,9 +37,10 @@
 /* Drawn inside the border box, so width, padding and wrapping are identical
    to an unmarked card, and hover's tinted background and accent border
    still read as hover on top of it (store-seen-updates-on-server design.md
-   D9). */
+   D9). The edge is the shared --new-edge (index.css), and the dot and word
+   are NewMark's (add-update-notice design D11). */
 .update-card--new {
-  box-shadow: inset 3px 0 0 var(--accent);
+  box-shadow: var(--new-edge);
 }
 
 .update-card__title-row {
@@ -55,25 +56,6 @@
    history variant's own (column-flex) layout is unaffected. */
 .update-card__title-row .update-card__title {
   flex: 1 1 auto;
-}
-
-.update-card__new {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-h);
-  line-height: 1;
-}
-
-.update-card__new-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
 }
 
 /* Bounded on both axes by flat pixel values — never a percentage, never a
