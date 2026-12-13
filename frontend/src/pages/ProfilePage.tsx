@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import {
   getProfile,
@@ -42,7 +42,7 @@ import {
 import { ScoreBoardOverlay } from '../components/ScoreBoardOverlay.tsx'
 import { ScoreDistribution } from '../components/ScoreDistribution.tsx'
 import { FavouriteCombos } from '../components/Taste/FavouriteCombos.tsx'
-import { TasteBasisTabs } from '../components/Taste/TasteBasisTabs.tsx'
+import { OrderTabs, TasteBasisTabs } from '../components/Taste/TasteBasisTabs.tsx'
 import { TasteSplit } from '../components/Taste/TasteSplit.tsx'
 import { TruncatedTitle } from '../components/TruncatedTitle.tsx'
 import { UnresolvedEpisodesOverlay } from '../components/UnresolvedEpisodesOverlay.tsx'
@@ -52,13 +52,20 @@ import { useScoreVisibility } from '../context/ScoreVisibilityContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
-import { useDragScroll } from '../hooks/useDragScroll.ts'
-import { useRestorableScroll } from '../hooks/useRestorableScroll.ts'
+import { useStripScroll } from '../hooks/useStripScroll.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import { formatRewatchTime, formatTimestamp, pickDisplayTitle, sourceLabel } from '../utils/anime.ts'
 import { formatStatValue, STAT_LABELS } from '../utils/animeStats.ts'
+import { watchedLink } from '../utils/myListLinks.ts'
 import { scoreGroupsOf } from '../utils/scoreBoard.ts'
-import { describeGenreRanking, describeStudioRanking, type TasteBasis } from '../utils/tasteRankings.ts'
+import {
+  describeGenreRanking,
+  offeredStudioOrders,
+  STUDIO_ORDER_TABS,
+  studioOrderRows,
+  type StudioOrder,
+  type TasteBasis,
+} from '../utils/tasteRankings.ts'
 import './ProfilePage.css'
 
 type TopSeriesBasis = 'mine' | 'mal'
@@ -215,111 +222,6 @@ function isScopeOffered(scope: RewatchedScope, offered: TopAnimeMediaType[] | un
 function orderedByTasteBasis<T extends TasteGenreDto>(rows: T[], basis: TasteBasis): T[] {
   if (basis === 'count') return [...rows].sort((a, b) => a.countRank - b.countRank)
   return rows.filter((row) => row.scoreRank !== null).sort((a, b) => a.scoreRank! - b.scoreRank!)
-}
-
-// A genre's, studio's, demographic's, source's or era's link into my list: its values
-// ticked in the matching filter and every status but Plan to watch selected, so my
-// list holds exactly the anime its count covers. A demographic ticks the genre
-// filter, which holds demographics as well as genres.
-function watchedLink(filter: 'genre' | 'studio' | 'source' | 'era', values: string[]): string {
-  const params = new URLSearchParams({ focus: 'watched' })
-  for (const value of values) params.append(filter, value)
-  return `/my-list?${params.toString()}`
-}
-
-// Scrolling for a horizontal poster strip: drag-to-scroll is `useDragScroll`'s
-// (which also swallows the click ending a drag, so a drag never opens a
-// tile), and scroll offset recording and restoration is
-// `useRestorableScroll`'s; this composes that hook's ref callback with its
-// own. `restoreKey` identifies this strip's section (and, for sections with
-// a view control, the control's current value) so its offset is recorded and
-// restored independently of the page's other strips (design.md decision 3).
-//
-// `fits` says whether every tile fits across the strip's visible width, and
-// drives the strip's `--fits` class. Every tile is the same fixed size
-// whatever its picture, so ten entries always fit; it's still measured
-// rather than counted because the measurement is exact. The last tile's
-// right edge is compared with the strip's inner right edge, both taken from
-// the first tile's left edge so the strip's own scroll offset cancels out.
-// offsetLeft/offsetWidth are border-box and ignore transforms, so a
-// hover-scaled tile can't tip the result, and the 1px tolerance absorbs
-// their sub-pixel snapping, so ten tiles that exactly fill the strip never
-// read as overflowing. A ResizeObserver on the strip and each tile
-// re-measures when the window resizes, and the node-list diff in
-// `observeTiles` re-measures after a filter switch swaps the tiles.
-function useStripScroll(restoreKey: string) {
-  const elRef = useRef<HTMLDivElement | null>(null)
-  const scrollRef = useRestorableScroll(restoreKey, 'horizontal')
-  const [fits, setFits] = useState(true)
-  const dragHandlers = useDragScroll({ enabled: !fits })
-  const resizeObserverRef = useRef<ResizeObserver | null>(null)
-  const observedTilesRef = useRef<Element[]>([])
-
-  const measureFit = useCallback(() => {
-    const el = elRef.current
-    const first = el?.firstElementChild
-    const last = el?.lastElementChild
-    if (!el || !(first instanceof HTMLElement) || !(last instanceof HTMLElement)) return
-    const style = getComputedStyle(el)
-    const innerWidth = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-    const tilesWidth = last.offsetLeft + last.offsetWidth - first.offsetLeft
-    setFits(tilesWidth <= innerWidth + 1)
-  }, [])
-
-  // Observes the strip's current tiles, and measures, only when they're not
-  // the ones already observed — a filter switch swaps the tiles without
-  // remounting the strip, which the ref callback below would never see.
-  // Comparing node lists reads no layout, so running this after every render
-  // costs next to nothing when nothing changed.
-  const observeTiles = useCallback(() => {
-    const el = elRef.current
-    const observer = resizeObserverRef.current
-    if (!el || !observer) return
-    const tiles = Array.from(el.children)
-    const observed = observedTilesRef.current
-    if (tiles.length === observed.length && tiles.every((tile, i) => tile === observed[i])) return
-    for (const tile of observed) observer.unobserve(tile)
-    for (const tile of tiles) observer.observe(tile)
-    observedTilesRef.current = tiles
-    measureFit()
-  }, [measureFit])
-
-  // A layout effect, and the ref callback below, both run in React's commit
-  // phase, so the `fits` they set is applied before the browser paints: a
-  // strip that fits never shows a frame as scrollable, on mount or on a
-  // filter switch.
-  useLayoutEffect(() => {
-    observeTiles()
-  })
-
-  // Wiring lives in a ref callback, not an effect: the strip's div mounts
-  // and unmounts as its section switches between loading and loaded (the
-  // conditional rendering above), so "the DOM node exists" isn't something
-  // an effect dependency list can express — the callback fires exactly when
-  // React attaches or detaches the node, whatever render that happens on.
-  // Both this strip's own ref and useRestorableScroll's run on the same
-  // attach/detach.
-  const setRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      elRef.current = el
-      scrollRef(el)
-      resizeObserverRef.current?.disconnect()
-      resizeObserverRef.current = null
-      observedTilesRef.current = []
-      if (!el) return
-      const observer = new ResizeObserver(measureFit)
-      observer.observe(el)
-      resizeObserverRef.current = observer
-      observeTiles()
-    },
-    [scrollRef, measureFit, observeTiles],
-  )
-
-  return {
-    fits,
-    ref: setRef,
-    handlers: dragHandlers,
-  }
 }
 
 // The rows a divergence list draws. Membership of a divergence list is itself
@@ -509,15 +411,16 @@ export function ProfilePage() {
 
   // The genre and studio sections' read (add-genre-and-studio-stats design.md D9):
   // its own resource, so the page's first paint does not wait on it, and each
-  // section is drawn only once it has arrived. The two tabs are restorable, so a
-  // round trip through a row leaves each section on the order it was left on.
+  // section is drawn only once it has arrived. Both sections' tabs are restorable, so
+  // a round trip through a row leaves each section on the order it was left on; Top
+  // studios has a third order, Time spent (add-studio-pages design.md D12).
   const {
     data: taste,
     failed: tasteFailed,
     retry: retryTaste,
   } = usePageData<TasteSectionDto>('taste', getTasteSection)
   const [storedGenresBasis, setGenresBasis] = useRestorableState<TasteBasis>('topGenresBasis', 'count')
-  const [storedStudiosBasis, setStudiosBasis] = useRestorableState<TasteBasis>('topStudiosBasis', 'count')
+  const [storedStudiosOrder, setStudiosOrder] = useRestorableState<StudioOrder>('topStudiosBasis', 'count')
 
   // The watching days overlay, opened from Latest updates (add-profile-watching-calendar
   // design.md D6/D10): every year's days in one read, its own resource like the taste
@@ -596,13 +499,13 @@ export function ProfilePage() {
   const iLikedRows = divergenceRows(profile.iLikedItTheyDidnt, scoresHidden)
 
   // Highest rated is offered only while some genre or studio has a scored anime,
-  // and a restored selection of it that is no longer offered reads as Most
-  // watched without the stored value being rewritten (profile-stats "Top genres
-  // and Top studios").
+  // and Top studios' Time spent while some studio has time on it; a restored
+  // selection that is no longer offered reads as Most watched without the stored
+  // value being rewritten (profile-stats "Top genres and Top studios").
   const genresRated = taste?.genres.some((genre) => genre.scoreRank !== null) ?? false
-  const studiosRated = taste?.studios.some((studio) => studio.scoreRank !== null) ?? false
   const genresBasis: TasteBasis = genresRated ? storedGenresBasis : 'count'
-  const studiosBasis: TasteBasis = studiosRated ? storedStudiosBasis : 'count'
+  const studioOrders = taste ? offeredStudioOrders(taste.studios) : []
+  const studiosOrder: StudioOrder = studioOrders.includes(storedStudiosOrder) ? storedStudiosOrder : 'count'
   const splitCount = taste
     ? [taste.demographics, taste.sources, taste.eras].filter((categories) => categories.length > 0).length
     : 0
@@ -1096,14 +999,17 @@ export function ProfilePage() {
               <RankingSection
                 title="Top studios"
                 noun="studios"
-                rows={orderedByTasteBasis(taste.studios, studiosBasis).map((studio) =>
-                  describeStudioRanking(studio, studiosBasis, watchedLink('studio', [studio.name])),
-                )}
+                rows={studioOrderRows(taste.studios, studiosOrder)}
                 onSeeAll={setRankingOverlay}
                 family="studio"
                 controls={
-                  studiosRated ? (
-                    <TasteBasisTabs label="Order studios by" selected={studiosBasis} onSelect={setStudiosBasis} />
+                  studioOrders.length > 1 ? (
+                    <OrderTabs
+                      label="Order studios by"
+                      tabs={STUDIO_ORDER_TABS.filter((tab) => studioOrders.includes(tab.value))}
+                      selected={studiosOrder}
+                      onSelect={setStudiosOrder}
+                    />
                   ) : undefined
                 }
               />

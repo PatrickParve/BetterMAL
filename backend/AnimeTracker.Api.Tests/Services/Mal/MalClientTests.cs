@@ -469,6 +469,46 @@ public class MalClientTests
         Assert.Equal(status, thrown.StatusCode);
     }
 
+    // --- GetAnimeStudiosAsync (a studio's MyAnimeList link, add-studio-pages design.md D11) ---
+
+    [Fact]
+    public async Task AnimeStudiosAsksForTheStudiosAloneWithTheClientId()
+    {
+        var stub = new RecordingHandler(HttpStatusCode.OK,
+            """{"id":40748,"title":"Jujutsu Kaisen","studios":[{"id":569,"name":"MAPPA"},{"id":200,"name":"Tezuka Productions"}]}""");
+
+        var node = await CreateClient(stub).GetAnimeStudiosAsync(40748);
+
+        var request = stub.Request!;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/v2/anime/40748", request.RequestUri!.AbsolutePath);
+        Assert.Equal("studios", Query(request.RequestUri, "fields"));
+        Assert.True(request.Options.TryGetValue(MalRequestOptions.AuthModeKey, out var mode));
+        Assert.Equal(MalAuthMode.ClientId, mode);
+
+        Assert.NotNull(node);
+        Assert.Equal([(569, "MAPPA"), (200, "Tezuka Productions")], node.Studios!.Select(studio => (studio.Id, studio.Name)));
+    }
+
+    [Fact]
+    public async Task AnimeStudiosIsNullWhenMyAnimeListHasNoSuchAnime()
+    {
+        var stub = new RecordingHandler(HttpStatusCode.NotFound, """{"message":"not found","error":"not_found"}""");
+
+        Assert.Null(await CreateClient(stub).GetAnimeStudiosAsync(99999999));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task AnimeStudiosThrowsOnAnyOtherFailure(HttpStatusCode status)
+    {
+        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateClient(new RecordingHandler(status, "{}")).GetAnimeStudiosAsync(40748));
+
+        Assert.Equal(status, thrown.StatusCode);
+    }
+
     // --- UpdateMyListStatusAsync ---
 
     [Fact]

@@ -329,6 +329,30 @@ public class TopAnimeServiceTests
         Assert.Equal(AnimeUpdateKinds.EpisodeCountReleased, update.Kinds);
     }
 
+    // --- add-studio-pages task 1.2 (design.md D2): a ranking list stores the studios it carries ---
+
+    [Fact]
+    public async Task RefreshAsync_AListingStoresTheStudiosOfANewAnimeAndReplacesAStoredAnimesOwn()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 2, Title = "Anime 2", Studios = ["Old Studio"] });
+        await db.SaveChangesAsync();
+        var newAnime = Edge(1, 1);
+        newAnime.Node.Studios = [new MalStudio { Id = 569, Name = "MAPPA" }, new MalStudio { Id = 200, Name = "Tezuka Productions" }];
+        var storedAnime = Edge(2, 2);
+        storedAnime.Node.Studios = [new MalStudio { Id = 4, Name = "Bones" }];
+        var malClient = new FakeMalClient(new Dictionary<string, List<MalAnimeListEdge>>
+        {
+            ["all"] = [newAnime, storedAnime],
+        });
+
+        await CreateService(db, malClient).RefreshAsync(TopAnimeRankingType.All);
+
+        var rows = await db.AnimeMetadata.AsNoTracking().ToDictionaryAsync(a => a.Id);
+        Assert.Equal(["MAPPA", "Tezuka Productions"], rows[1].Studios);
+        Assert.Equal(["Bones"], rows[2].Studios);
+    }
+
     // --- cache-type-ahead-search-index tasks.md 5.2: a refresh invalidates the search index ---
 
     [Fact]

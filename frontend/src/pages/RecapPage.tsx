@@ -43,6 +43,7 @@ import {
   seasonLabel,
   seasonPointIndex,
   shiftSeason,
+  studioPageHref,
 } from '../utils/anime.ts'
 import { compareByRankThenTitle, scoreGroupsOf, type ScoreBoardGroup } from '../utils/scoreBoard.ts'
 // The recap shares the Season and Year pages' floor, addressability rules and
@@ -218,11 +219,12 @@ function resolveRecapUrl(searchParams: URLSearchParams, current: SeasonTarget): 
 // distribution row describes, on top of the plain scope: `completed`,
 // `dropped`, `watching`, `movies`, or `score-1`…`score-10`. Omitted, the
 // scope alone is the unfocused "in this period" set — the existing "See all
-// N in my list" link never passes one, so it stays byte-identical. `genre` and
-// `studio` (add-genre-and-studio-stats design.md D14) tick one genre or one studio
-// in my list's own Genre or Studio filter on top of the scope, where it can be
-// changed or cleared: the recap's genre and studio lists link through them.
-type MyListNarrowing = { focus?: string; genre?: string; studio?: string }
+// N in my list" link never passes one, so it stays byte-identical. `genre`
+// (add-genre-and-studio-stats design.md D14) ticks one genre in my list's own
+// Genre filter on top of the scope, where it can be changed or cleared: the
+// recap's genre list links through it. Its studio list opens studio pages instead
+// (add-studio-pages design.md D6).
+type MyListNarrowing = { focus?: string; genre?: string }
 
 function myListScopeSearch(
   mode: RecapMode,
@@ -231,7 +233,7 @@ function myListScopeSearch(
   season: RecapSeasonName,
   filter: RecapTimeFilter,
   typeFilter: string,
-  { focus, genre, studio }: MyListNarrowing = {},
+  { focus, genre }: MyListNarrowing = {},
 ): string {
   const params = new URLSearchParams()
   params.set('recapMode', mode)
@@ -246,7 +248,6 @@ function myListScopeSearch(
   if (typeFilter !== 'all') params.set('recapType', typeFilter)
   if (focus) params.set('focus', focus)
   if (genre) params.set('genre', genre)
-  if (studio) params.set('studio', studio)
   return params.toString()
 }
 
@@ -890,13 +891,10 @@ function RecapPageView({
               setOverlay({
                 title: `Studios — ${periodLabel}`,
                 family: 'studio',
-                rows: studios.map((studio) =>
-                  describeStudioRanking(
-                    studio,
-                    'score',
-                    `/my-list?${myListScopeSearch(mode, startYear, endYear, season, filter, typeFilter, { studio: studio.name })}`,
-                  ),
-                ),
+                // A studio row opens the studio's page, which covers my whole list
+                // rather than the recap's period (list-recaps "The recap's genre and
+                // studio lists", add-studio-pages design.md D6).
+                rows: studios.map((studio) => describeStudioRanking(studio, 'score', studioPageHref(studio.name))),
               })
             }
           />

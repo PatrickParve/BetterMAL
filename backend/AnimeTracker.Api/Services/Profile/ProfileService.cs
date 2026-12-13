@@ -4,6 +4,7 @@ using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Series;
+using AnimeTracker.Api.Services.Studios;
 using AnimeTracker.Api.Services.Taste;
 using AnimeTracker.Api.Services.Watching;
 
@@ -211,6 +212,9 @@ public class ProfileService(
     // The counted set is every entry but Plan to watch, whatever its other status
     // (taste-stats "Taste figures count a defined set of entries"). Weighted scores use
     // the whole list's mean, not the counted set's, like the favourite seasons and years.
+    // Studios are StudioRanking's rows, the very list a studio page's Top studios overlay
+    // reads: the same builder over the same counted set, plus my time on each studio
+    // (every entry crediting it, as its page's Time spent counts) for the Time spent tab.
     // Built from the lean list read alone and my stored ranking, so nothing here can
     // reach MyAnimeList or AniList.
     public async Task<TasteSectionDto> GetTasteSectionAsync(CancellationToken ct = default)
@@ -224,7 +228,7 @@ public class ProfileService(
 
         return new TasteSectionDto(
             TasteStatsBuilder.Genres(counted, wholeListMean, rankingSnapshot),
-            TasteStatsBuilder.Studios(counted, wholeListMean, rankingSnapshot),
+            StudioRanking.Rows(entries, rankingSnapshot),
             TasteStatsBuilder.Pairs(counted, wholeListMean, TasteCombinationLimit),
             TasteStatsBuilder.Trios(counted, wholeListMean, TasteCombinationLimit),
             TasteStatsBuilder.Demographics(counted),
@@ -410,8 +414,7 @@ public class ProfileService(
         var episodeEligible = entries.Where(e => !WatchMath.IsMovie(e.Anime) && !WatchMath.IsMusic(e.Anime));
         var rewatchedEpisodesOf = (UserAnimeEntry e) =>
             WatchMath.RewatchEpisodesIncludingCurrentRun(e.RewatchCount, e.Anime.TotalEpisodes, e.EpisodesWatched, e.Status);
-        var totalSeconds = entries.Sum(e =>
-            (long)(WatchMath.FirstViewingEpisodes(e) + rewatchedEpisodesOf(e)) * WatchMath.EpisodeSeconds(e.Anime));
+        var totalSeconds = entries.Sum(e => WatchMath.EntrySeconds(e));
 
         return new AnimeStatsDto(
             Days: Math.Round(totalSeconds / 86400.0, 1),

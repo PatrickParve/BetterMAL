@@ -154,6 +154,15 @@
   line-height: 16px;
 }
 
+/* A studio suggestion's picture slot (add-studio-pages design.md D9, D15): the studio's
+   small seal (StudioSeal), as wide as a poster thumb, so the row reads as a studio rather
+   than an anime with no picture. Its 28px stays inside the row's 44px content budget, so
+   the row keeps the one height. */
+.search-bar__studio-mark {
+  width: 28px;
+  height: 28px;
+}
+
 /* The search page's OP/ED rows (SearchPageBar): the song's title on the first line, and
    beneath it one line of label, anime and artists. 22px + the 2px gap + 18px is 42px,
    inside the row's 44px content budget, so these rows stand exactly as tall as the anime

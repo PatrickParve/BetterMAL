@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
@@ -171,6 +172,46 @@ public class ProfileServiceTasteTests
         Assert.Equal(6.36, section.Genres.Single().WeightedScore);
         // The studio (m = 5): (1/6) * 10 + (5/6) * 6 = 6.67.
         Assert.Equal(6.67, section.Studios.Single().WeightedScore);
+    }
+
+    // Top studios' Time spent tab (add-studio-pages design.md D12) reads each studio's time and
+    // its place by time from this read: the rows a studio page's Top studios overlay reads too.
+    [Fact]
+    public async Task StudiosCarryMyTimeOnEachAndTheirPlaceByTime()
+    {
+        List<UserAnimeEntry> entries =
+        [
+            Entry(1, null, ["Studio A"], score: 8),
+            Entry(2, null, ["Studio B", "Studio A"]),
+            Entry(3, null, ["Studio C"]),
+            Entry(4, null, ["Studio D"], status: WatchStatus.PlanToWatch),
+        ];
+        entries[0].EpisodesWatched = 10; // 24-minute episodes, as no runtime is stored
+        entries[1].EpisodesWatched = 20;
+
+        var section = await ReadAsync(entries);
+
+        // Most watched order (A carries two anime; B and C one each, then by name); the planned
+        // studio has no row; C, with no time, has no place by time.
+        Assert.Equal(
+            [("Studio A", 30 * 1440L, (int?)1), ("Studio B", 20 * 1440L, 2), ("Studio C", 0L, null)],
+            section.Studios.Select(s => (s.Name, s.WatchedSeconds, s.TimeRank)));
+    }
+
+    [Fact]
+    public async Task EachStudioRowCarriesItsFiguresByTheNamesTheProfileReads()
+    {
+        var entry = Entry(1, ["Action"], ["Studio A"], score: 9);
+        entry.EpisodesWatched = 3;
+        var section = await ReadAsync([entry]);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(section, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var studio = json.RootElement.GetProperty("studios")[0];
+
+        Assert.Equal(
+            ["name", "animeCount", "scoredCount", "weightedScore", "countRank", "scoreRank", "watchedSeconds", "timeRank", "posters"],
+            studio.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(1, studio.GetProperty("timeRank").GetInt32());
     }
 
     [Fact]

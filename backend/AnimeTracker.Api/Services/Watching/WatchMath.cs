@@ -113,6 +113,17 @@ internal static class WatchMath
             ? Math.Max(episodesWatched, airedEpisodes ?? episodesWatched)
             : episodesWatched;
 
+    /// <summary>The time one entry stands for in the profile's Days figure: its first
+    /// viewing plus every rewatch, the run in progress included, at the anime's runtime
+    /// per episode (or the standing 24 minutes). Whatever its status or media type: a film
+    /// or a dropped show still took the time. Shared by the profile's Days and a studio
+    /// page's Time spent (add-studio-pages design.md D3), so the two can't value an entry
+    /// differently.</summary>
+    public static long EntrySeconds(UserAnimeEntry entry) =>
+        (long)(FirstViewingEpisodes(entry)
+            + RewatchEpisodesIncludingCurrentRun(entry.RewatchCount, entry.Anime.TotalEpisodes, entry.EpisodesWatched, entry.Status))
+        * EpisodeSeconds(entry.Anime);
+
     public static bool IsMovie(AnimeMetadata anime) =>
         string.Equals(anime.MediaType, MovieMediaType, StringComparison.OrdinalIgnoreCase);
 

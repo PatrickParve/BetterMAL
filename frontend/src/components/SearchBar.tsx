@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAnimeSearch } from '../hooks/useAnimeSearch.ts'
+import { studioPageHref } from '../utils/anime.ts'
 import { AnimeSuggestionRows } from './AnimeSuggestionRows.tsx'
 import { SearchField } from './SearchField.tsx'
 
@@ -20,7 +21,7 @@ import { SearchField } from './SearchField.tsx'
 export function SearchBar() {
   const [query, setQuery] = useState('')
   const navigate = useNavigate()
-  const { results, open, dismiss, reopen } = useAnimeSearch(query)
+  const { results, open, dismiss, reopen } = useAnimeSearch(query, { studios: true })
 
   function goToAnime(id: number) {
     dismiss()
@@ -32,6 +33,12 @@ export function SearchBar() {
     dismiss()
     setQuery('')
     navigate(`/series/${seriesId}`)
+  }
+
+  function goToStudio(name: string) {
+    dismiss()
+    setQuery('')
+    navigate(studioPageHref(name))
   }
 
   // The field has already dismissed its dropdown and given up focus.
@@ -51,7 +58,12 @@ export function SearchBar() {
       onDismiss={dismiss}
       dropdownOpen={open && results.length > 0}
     >
-      <AnimeSuggestionRows results={results} onPickAnime={goToAnime} onPickSeries={goToSeries} />
+      <AnimeSuggestionRows
+        results={results}
+        onPickAnime={goToAnime}
+        onPickSeries={goToSeries}
+        onPickStudio={goToStudio}
+      />
     </SearchField>
   )
 }

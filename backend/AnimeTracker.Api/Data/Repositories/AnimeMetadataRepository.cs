@@ -18,7 +18,7 @@ public class AnimeMetadataRepository(AnimeTrackerDbContext db) : IAnimeMetadataR
 
     public Task<List<AnimeTitleProjection>> GetSearchIndexAsync(CancellationToken ct = default) =>
         db.AnimeMetadata.AsNoTracking()
-            .Select(a => new AnimeTitleProjection(a.Id, a.Title, a.EnglishTitle, a.PictureUrl, a.PopularityRank))
+            .Select(a => new AnimeTitleProjection(a.Id, a.Title, a.EnglishTitle, a.PictureUrl, a.PopularityRank, a.Studios))
             .ToListAsync(ct);
 
     public Task<List<AnimeSearchFallbackProjection>> GetSearchFallbackIndexAsync(CancellationToken ct = default) =>

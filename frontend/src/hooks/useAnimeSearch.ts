@@ -7,10 +7,12 @@ const LOCAL_DEBOUNCE_MS = 120
 const LIVE_DEBOUNCE_MS = 300
 
 // Two-stage debounced type-ahead search backing the navbar SearchBar, the
-// settings-page anime-refresh picker and Guess the Anime's field. The options
-// are the last one's (add-guess-the-anime design.md D7): `series: false` leaves
-// series rows out and `limit` asks for more than five, and both are off by
-// default so the other two callers' requests are exactly what they were.
+// search page's bar, the settings-page anime-refresh picker and Guess the Anime's
+// field. `series: false` leaves series rows out and `limit` asks for more than
+// five (Guess the Anime's, add-guess-the-anime design.md D7); `studios: true` asks
+// for a matching studio in the first row (the two bars', add-studio-pages design.md
+// D9). All are off by default, so each caller's requests are exactly what it asks
+// for and no more.
 //
 // A response fills the rows; an interaction opens the dropdown. `open` is a
 // plain boolean that only reopen() (typing, focusing) sets true and only
@@ -32,7 +34,7 @@ const LIVE_DEBOUNCE_MS = 300
 // response is always accepted, and a live response is accepted only if the
 // query it was issued for still matches the one the local stage last
 // committed.
-export function useAnimeSearch(query: string, options?: { series?: boolean; limit?: number }) {
+export function useAnimeSearch(query: string, options?: { series?: boolean; limit?: number; studios?: boolean }) {
   const [results, setResults] = useState<AnimeSearchResult[]>([])
   const [open, setOpen] = useState(false)
   // The query the rows on screen were fetched for, mirrored from the ref below so
@@ -40,6 +42,7 @@ export function useAnimeSearch(query: string, options?: { series?: boolean; limi
   const [displayedQuery, setDisplayedQuery] = useState<string | null>(null)
   const series = options?.series
   const limit = options?.limit
+  const studios = options?.studios
   const trimmedQuery = query.trim()
   const localQuery = useDebouncedValue(trimmedQuery, LOCAL_DEBOUNCE_MS)
   const liveQuery = useDebouncedValue(trimmedQuery, LIVE_DEBOUNCE_MS)
@@ -61,7 +64,7 @@ export function useAnimeSearch(query: string, options?: { series?: boolean; limi
     }
 
     const controller = new AbortController()
-    searchAnime(localQuery, 'local', controller.signal, { series, limit })
+    searchAnime(localQuery, 'local', controller.signal, { series, limit, studios })
       .then((matches) => {
         setResults(matches)
         displayedQueryRef.current = localQuery
@@ -75,7 +78,7 @@ export function useAnimeSearch(query: string, options?: { series?: boolean; limi
       })
 
     return () => controller.abort()
-  }, [open, localQuery, series, limit])
+  }, [open, localQuery, series, limit, studios])
 
   // The merged live stage. Only ever replaces what is on screen — it never
   // clears it — so a live failure or a superseded response just leaves the
@@ -84,7 +87,7 @@ export function useAnimeSearch(query: string, options?: { series?: boolean; limi
     if (!open || liveQuery.length === 0) return
 
     const controller = new AbortController()
-    searchAnime(liveQuery, 'full', controller.signal, { series, limit })
+    searchAnime(liveQuery, 'full', controller.signal, { series, limit, studios })
       .then((matches) => {
         if (displayedQueryRef.current !== liveQuery) return // local has moved on; discard
         setResults(matches)
@@ -94,7 +97,7 @@ export function useAnimeSearch(query: string, options?: { series?: boolean; limi
       })
 
     return () => controller.abort()
-  }, [open, liveQuery, series, limit])
+  }, [open, liveQuery, series, limit, studios])
 
   function dismiss() {
     setOpen(false)

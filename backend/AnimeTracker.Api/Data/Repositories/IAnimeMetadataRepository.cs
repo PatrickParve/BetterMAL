@@ -10,7 +10,9 @@ public interface IAnimeMetadataRepository
     Task<List<AnimeMetadata>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>Lightweight title/picture projection for the type-ahead search's
-    /// local-cache stage — avoids loading full metadata rows just to match titles.</summary>
+    /// local-cache stage — avoids loading full metadata rows just to match titles.
+    /// It carries each anime's studios too, from which the type-ahead's studio
+    /// suggestion is drawn (add-studio-pages design.md D9).</summary>
     Task<List<AnimeTitleProjection>> GetSearchIndexAsync(CancellationToken ct = default);
 
     /// <summary>Same rows as <see cref="GetSearchIndexAsync"/>, widened with the
@@ -19,7 +21,11 @@ public interface IAnimeMetadataRepository
     Task<List<AnimeSearchFallbackProjection>> GetSearchFallbackIndexAsync(CancellationToken ct = default);
 }
 
-public record AnimeTitleProjection(int Id, string Title, string? EnglishTitle, string? PictureUrl, int? PopularityRank);
+/// <summary><see cref="Studios"/> is the stored list as it is (null when never given). It is a
+/// list, so two projections of one row compare equal only as the same instance; compare its
+/// contents, not the records.</summary>
+public record AnimeTitleProjection(
+    int Id, string Title, string? EnglishTitle, string? PictureUrl, int? PopularityRank, List<string>? Studios = null);
 
 public record AnimeSearchFallbackProjection(
     int Id, string Title, string? EnglishTitle, string? PictureUrl, int? PopularityRank,

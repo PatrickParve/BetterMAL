@@ -222,6 +222,9 @@ namespace AnimeTracker.Api.Migrations
                     b.Property<double?>("MalScore")
                         .HasColumnType("double precision");
 
+                    b.PrimitiveCollection<List<int>>("MalStudioIds")
+                        .HasColumnType("integer[]");
+
                     b.Property<int?>("MalTotalEpisodes")
                         .HasColumnType("integer");
 

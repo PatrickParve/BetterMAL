@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace AnimeTracker.Api.Services.Mal;
 
-public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompareClient
+public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompareClient, IMalStudioClient
 {
     // MAL uses snake_case field names throughout; this maps our PascalCase DTOs
     // without needing a [JsonPropertyName] on every property.
@@ -128,6 +128,11 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
 
     public Task<MalAnimeNode?> GetCompareAnimeAsync(int animeId, CancellationToken ct = default) =>
         GetAsyncOrNotFound<MalAnimeNode>($"anime/{animeId}?fields={CompareAnimeFields}", MalAuthMode.ClientId, ct);
+
+    // A studio's MyAnimeList link, for a studio whose id the app hasn't kept (add-studio-pages
+    // design.md D11): one anime's studios, each with its id, and nothing else.
+    public Task<MalAnimeNode?> GetAnimeStudiosAsync(int animeId, CancellationToken ct = default) =>
+        GetAsyncOrNotFound<MalAnimeNode>($"anime/{animeId}?fields=studios", MalAuthMode.ClientId, ct);
 
     public Task<MalPagedResponse<MalUserAnimeListEdge>> GetUserAnimeListAsync(string? status = null, int limit = 100, int offset = 0, CancellationToken ct = default) =>
         GetUserAnimeListPageAsync(UserAnimeListFields, status, limit, offset, ct);

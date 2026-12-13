@@ -1,0 +1,45 @@
+/* A studio's seal (StudioSeal.tsx, add-studio-pages design.md D15): flat shapes in the
+   studio family's colour, the initial in the band ink, drawn to whatever size the class
+   beside this one gives it. */
+.studio-seal {
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.studio-seal__ring {
+  fill: none;
+  stroke: var(--fam-from);
+}
+
+/* Every space kept, the last one too, so the words meet across the seam as they do
+   halfway round. */
+.studio-seal__lettering {
+  fill: var(--fam-from);
+  font-weight: 700;
+  white-space: pre;
+}
+
+.studio-seal__disc {
+  fill: var(--fam-from);
+}
+
+.studio-seal__initial {
+  fill: var(--fam-ink);
+  font-weight: 800;
+}
+
+@media (forced-colors: active) {
+  .studio-seal__ring {
+    stroke: CanvasText;
+  }
+
+  .studio-seal__lettering,
+  .studio-seal__disc {
+    fill: CanvasText;
+  }
+
+  .studio-seal__initial {
+    fill: Canvas;
+  }
+}

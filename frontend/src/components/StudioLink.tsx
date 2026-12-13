@@ -1,18 +1,19 @@
 import { Fragment } from 'react'
-import { studioLinkHref } from '../utils/anime.ts'
+import { Link } from 'react-router-dom'
+import { studioPageHref } from '../utils/anime.ts'
 
-// A studio's name as a link to its page on AniList (studio-links, design.md D11).
-// The link's address is the app's own, which sends the new tab on to the studio's
-// page or to AniList's search for the name (studioLinkHref); it opens in a new tab
-// as the app's other links to MyAnimeList and AniList do, so the page it was
-// followed from stays where it was. The text is the name exactly as MyAnimeList
-// credits it. Colours are the surrounding text's own: the info box and the series
-// stats already colour a `dd a` as text at rest and the accent on hover.
+// A studio's name as a link to its page in the app (studio-links "Studio names open
+// the studio's page", add-studio-pages design.md D6). It opens in the same tab, so
+// Back returns to the page it was followed from, restored as it was left; the
+// studio's links to AniList and MyAnimeList are on its page. The text is the name
+// exactly as MyAnimeList credits it. Colours are the surrounding text's own: the
+// info box and the series stats already colour a `dd a` as text at rest and the
+// accent on hover.
 export function StudioLink({ name, className }: { name: string; className?: string }) {
   return (
-    <a href={studioLinkHref(name)} target="_blank" rel="noreferrer" className={className}>
+    <Link to={studioPageHref(name)} className={className}>
       {name}
-    </a>
+    </Link>
   )
 }
 

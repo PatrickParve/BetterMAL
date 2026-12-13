@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Services.Recap;
+using AnimeTracker.Api.Services.Studios;
 
 namespace AnimeTracker.Api.Services.Taste;
 
@@ -58,12 +59,14 @@ public record TasteSplitDto(string Label, int Count, List<string> Values);
 /// <summary>The profile's taste read (<c>GET /api/profile/taste</c>): everything
 /// the Hidden gems, Top genres, Top studios, Favourite combos and the three split
 /// boxes draw. <c>Genres</c> and <c>Studios</c> hold every one of the counted
-/// set in most-watched order, each carrying both ranks; pairs and trios are
-/// capped at five, hidden gems at ten, and each split at four categories plus
-/// Other.</summary>
+/// set in most-watched order, each carrying both ranks; each studio also carries
+/// my time on its anime and its place in the Time spent order, the very rows a
+/// studio page's Top studios overlay reads (add-studio-pages design.md D12).
+/// Pairs and trios are capped at five, hidden gems at ten, and each split at four
+/// categories plus Other.</summary>
 public record TasteSectionDto(
     List<TasteGenreDto> Genres,
-    List<TasteStudioDto> Studios,
+    List<StudioRankingRowDto> Studios,
     List<TasteComboDto> Pairs,
     List<TasteComboDto> Trios,
     List<TasteSplitDto> Demographics,

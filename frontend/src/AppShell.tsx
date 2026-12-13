@@ -33,6 +33,7 @@ import { GuessTheThemePage } from './pages/GuessTheThemePage.tsx'
 import { TimelinePage } from './pages/TimelinePage.tsx'
 import { ThisOrThatPage } from './pages/ThisOrThatPage.tsx'
 import { ComparePage } from './pages/ComparePage.tsx'
+import { StudioPage } from './pages/StudioPage.tsx'
 
 // Mounted once the "Connect to MAL" gate in App.tsx confirms a token is on
 // file. Providers here (score visibility, entry editor, content filter) are
@@ -82,6 +83,9 @@ export function AppShell() {
                         <Route path="/ranking/:score?" element={<ThisOrThatPage />} />
                         {/* No navbar link either: My list and Settings lead here. */}
                         <Route path="/compare" element={<ComparePage />} />
+                        {/* No navbar link: studio names, studio rows and search's studio
+                            suggestions lead here (add-studio-pages design.md D1). */}
+                        <Route path="/studio" element={<StudioPage />} />
                         <Route path="*" element={<HomePage />} />
                       </Routes>
                     </main>

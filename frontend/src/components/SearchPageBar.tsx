@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { ThemeSearchResultDto } from '../api/types.ts'
 import { useAnimeSearch } from '../hooks/useAnimeSearch.ts'
 import { useThemeSearch } from '../hooks/useThemeSearch.ts'
-import { pickDisplayTitle } from '../utils/anime.ts'
+import { pickDisplayTitle, studioPageHref } from '../utils/anime.ts'
 import { parseSearchMode, searchResultsUrl, withSearchMode, type SearchMode } from '../utils/searchMode.ts'
 import { themeKey, themeSuggestionLine } from './AnimeThemes/themeFlags.ts'
 import { AnimeSuggestionRows } from './AnimeSuggestionRows.tsx'
@@ -52,7 +52,7 @@ export function SearchPageBar() {
   const mode = parseSearchMode(searchParams.get('mode'))
 
   const [query, setQuery] = useState(urlQuery)
-  const animeSearch = useAnimeSearch(mode === 'anime' ? query : '')
+  const animeSearch = useAnimeSearch(mode === 'anime' ? query : '', { studios: true })
   const themeSearch = useThemeSearch(mode === 'op-ed' ? query : '')
   const optionRefs = useRef<Partial<Record<SearchMode, HTMLButtonElement | null>>>({})
 
@@ -105,6 +105,11 @@ export function SearchPageBar() {
     navigate(`/series/${seriesId}`)
   }
 
+  function goToStudio(name: string) {
+    dismissAll()
+    navigate(studioPageHref(name))
+  }
+
   // Router state, not the address: a reload or a shared link to the anime page stays clean,
   // and the page opens at the song only on this visit (anime-themes "The anime page can
   // open at one song").
@@ -148,7 +153,12 @@ export function SearchPageBar() {
         dropdownOpen={active.open && active.results.length > 0}
       >
         {mode === 'anime' ? (
-          <AnimeSuggestionRows results={animeSearch.results} onPickAnime={goToAnime} onPickSeries={goToSeries} />
+          <AnimeSuggestionRows
+            results={animeSearch.results}
+            onPickAnime={goToAnime}
+            onPickSeries={goToSeries}
+            onPickStudio={goToStudio}
+          />
         ) : (
           <ThemeSuggestionRows results={themeSearch.results} onPick={goToSong} />
         )}

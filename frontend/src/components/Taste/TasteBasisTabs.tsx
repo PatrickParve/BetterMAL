@@ -20,9 +20,27 @@ export function TasteBasisTabs({
   selected: TasteBasis
   onSelect: (basis: TasteBasis) => void
 }) {
+  return <OrderTabs label={label} tabs={TASTE_BASIS_TABS} selected={selected} onSelect={onSelect} />
+}
+
+// A row of order tabs in the profile's scope-control look, the selected one carrying the
+// section's family: the two above, and Top studios' three (Most watched, Highest rated,
+// Time spent) on the profile and in a studio page's overlay (add-studio-pages design.md
+// D12). The caller passes only the tabs it offers.
+export function OrderTabs<T extends string>({
+  label,
+  tabs,
+  selected,
+  onSelect,
+}: {
+  label: string
+  tabs: readonly { value: T; label: string }[]
+  selected: T
+  onSelect: (value: T) => void
+}) {
   return (
     <div className="profile-media-tabs profile-media-tabs--family" role="tablist" aria-label={label}>
-      {TASTE_BASIS_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <button
           key={tab.value}
           type="button"

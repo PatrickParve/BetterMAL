@@ -198,10 +198,11 @@ public class CompareAnimeServiceFetchTests
                 continue;
             }
 
-            if (property.Name is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.Studios)
-                or nameof(AnimeMetadata.AverageEpisodeDurationSeconds))
+            if (property.Name is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.AverageEpisodeDurationSeconds))
             {
-                // The details the stats read: a season listing stores none of them.
+                // The details the stats read that a season listing doesn't carry. Its studios it
+                // does carry, and stores (add-studio-pages design.md D2), so they fall to the
+                // equality below.
                 Assert.Null(seasonValue);
                 Assert.NotNull(compareValue);
                 continue;
@@ -214,6 +215,7 @@ public class CompareAnimeServiceFetchTests
 
         Assert.Equal(["Adventure"], byCompare.Genres);
         Assert.Equal(["Madhouse"], byCompare.Studios);
+        Assert.Equal(["Madhouse"], bySeason.Studios);
         Assert.Equal(1440, byCompare.AverageEpisodeDurationSeconds);
     }
 
@@ -259,7 +261,8 @@ public class CompareAnimeServiceFetchTests
         // included, holds what the listing stored.
         var after = await ColumnsAsync(name, Frieren);
         AssertUnchangedBut(before, after,
-            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.AverageEpisodeDurationSeconds));
+            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.MalStudioIds),
+            nameof(AnimeMetadata.AverageEpisodeDurationSeconds));
 
         using var check = CreateDb(name);
         var row = await check.AnimeMetadata.AsNoTracking().SingleAsync();
@@ -275,8 +278,9 @@ public class CompareAnimeServiceFetchTests
         Assert.Equal(0, await check.AnimeScoreRecords.CountAsync());
         Assert.Equal(0, await check.Series.CountAsync());
 
-        // No title or picture changed, so the type-ahead's cache stays as it is.
-        Assert.Equal(0, searchIndex.InvalidateCallCount);
+        // No title or picture changed, but the studios it gained are in the type-ahead's
+        // index (add-studio-pages design.md D9), so the index is marked stale.
+        Assert.Equal(1, searchIndex.InvalidateCallCount);
 
         // The card reads what was stored; the stats read the details.
         Assert.NotNull(answer);
@@ -288,6 +292,35 @@ public class CompareAnimeServiceFetchTests
         Assert.Equal(["Madhouse"], answer.Studios);
         Assert.Equal(1440, answer.AverageEpisodeDurationSeconds);
         Assert.True(answer.HasDetails);
+    }
+
+    // add-studio-pages task 1.3 (design.md D2): a season listing now stores the anime's studios,
+    // but the page's stats still need its genres, so the anime still has no details and the
+    // fetch still asks for them.
+    [Fact]
+    public async Task AListingOnlyAnimeHoldingItsStudiosHasNoDetailsAndIsStillFetched()
+    {
+        var name = Guid.NewGuid().ToString();
+        using (var seed = CreateDb(name))
+        {
+            var node = ListingNode(Frieren);
+            node.Studios = [new MalStudio { Id = 11, Name = "Madhouse" }];
+            seed.AnimeMetadata.Add(ListingRow(node));
+            await seed.SaveChangesAsync();
+        }
+
+        using (var read = CreateDb(name))
+        {
+            var looked = Assert.Single((await Service(read).LookupAsync([Frieren])).Items);
+            Assert.Equal(["Madhouse"], looked.Studios);
+            Assert.False(looked.HasDetails);
+        }
+
+        var mal = new FakeMal();
+        using (var db = CreateDb(name))
+            Assert.True((await Service(db, mal).FetchAsync(Frieren))!.HasDetails);
+
+        Assert.Equal([Frieren], mal.Calls);
     }
 
     [Fact]
@@ -307,8 +340,8 @@ public class CompareAnimeServiceFetchTests
 
         var after = await ColumnsAsync(name, Frieren);
         AssertUnchangedBut(before, after,
-            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.AverageEpisodeDurationSeconds),
-            nameof(AnimeMetadata.AiredFrom));
+            nameof(AnimeMetadata.Genres), nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.MalStudioIds),
+            nameof(AnimeMetadata.AverageEpisodeDurationSeconds), nameof(AnimeMetadata.AiredFrom));
         using var check = CreateDb(name);
         Assert.Equal(new DateOnly(2023, 9, 29), (await check.AnimeMetadata.AsNoTracking().SingleAsync()).AiredFrom);
     }

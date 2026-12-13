@@ -101,6 +101,13 @@ builder.Services.AddHttpClient<IMalCompareClient, MalClient>(client =>
     client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
 }).AddHttpMessageHandler<MalAuthPacingHandler>();
 
+// And for a studio MyAnimeList link's one read of an anime's studios (IMalStudioClient),
+// the same way.
+builder.Services.AddHttpClient<IMalStudioClient, MalClient>(client =>
+{
+    client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
+}).AddHttpMessageHandler<MalAuthPacingHandler>();
+
 // Plain client-factory client for OAuth token endpoint calls (different base
 // address/host than the v2 API client above).
 builder.Services.AddHttpClient();
@@ -275,6 +282,8 @@ builder.Services.AddScoped<AniListRelationStore>();
 // its link is first followed. No timer and no background pass.
 builder.Services.AddScoped<StudioLinkStore>();
 builder.Services.AddScoped<StudioLinkResolver>();
+builder.Services.AddScoped<StudioPageService>();
+builder.Services.AddScoped<MalStudioLinkResolver>();
 builder.Services.AddScoped<IEpisodeScheduleRefreshService, EpisodeScheduleRefreshService>();
 builder.Services.AddHostedService<EpisodeScheduleRefreshBackgroundService>();
 builder.Services.AddSingleton<INewEntryRefreshTrigger, NewEntryRefreshTrigger>();

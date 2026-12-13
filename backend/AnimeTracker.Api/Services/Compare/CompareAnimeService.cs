@@ -70,10 +70,12 @@ public class CompareAnimeService(
         if (stored is not null)
         {
             // Stored from a listing without its details: they are all it gains. Its titles,
-            // picture, scores, total and rating stay as stored. The search index holds none
-            // of what changes, so it is left alone.
+            // picture, scores, total and rating stay as stored. The studios it gains are in
+            // the type-ahead's index (add-studio-pages design.md D9), so the index is marked
+            // stale.
             node.ApplyCompareDetailsTo(stored);
             await db.SaveChangesAsync(ct);
+            searchIndex.Invalidate();
             return;
         }
 

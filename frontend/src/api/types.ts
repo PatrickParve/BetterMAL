@@ -121,9 +121,19 @@ export type SeriesSearchResult = {
   entryCount: number
 }
 
-// Type-ahead dropdown row: discriminated on `kind` so series rows (pinned
-// first, capped at 2) and anime rows share one flat list — mirrors backend
-// AnimeSearchResultDto.
+// The dropdown's "studio" row (add-studio-pages design.md D9), sent only to a
+// search that asks for studios: a stored studio whose name matches, with how many
+// stored anime credit it. `name` is the studio's name exactly as MyAnimeList
+// credits it, the studio page's key. At most one, and it comes first.
+export type StudioSearchResult = {
+  kind: 'studio'
+  name: string
+  animeCount: number
+}
+
+// Type-ahead dropdown row: discriminated on `kind` so the studio row (first,
+// at most one), series rows (pinned next, capped at 2) and anime rows share one
+// flat list — mirrors backend AnimeSearchResultDto.
 export type AnimeSearchResult =
   | {
       kind: 'anime'
@@ -133,6 +143,7 @@ export type AnimeSearchResult =
       pictureUrl: string | null
     }
   | SeriesSearchResult
+  | StudioSearchResult
 
 // Everything the reusable entry editor overlay needs to render for one anime.
 // `entry` is null when the anime isn't in my list yet (add-to-list mode).
@@ -1590,16 +1601,93 @@ export type ProfileWatchingDaysDto = {
 // GET /api/profile/taste (add-genre-and-studio-stats design.md D9): everything
 // the profile's Hidden gems, Top genres, Top studios, Favourite combos and the
 // three split boxes draw. A separate read, like Top series, so the profile's
-// first paint does not wait on it.
+// first paint does not wait on it. Its studios are the rows a studio page's Top
+// studios overlay reads, my time on each included (add-studio-pages design.md D12).
 export type TasteSectionDto = {
   genres: TasteGenreDto[]
-  studios: TasteStudioDto[]
+  studios: StudioRankingRowDto[]
   pairs: TasteComboDto[]
   trios: TasteComboDto[]
   demographics: TasteSplitDto[]
   sources: TasteSplitDto[]
   eras: TasteSplitDto[]
   hiddenGems: TasteGemDto[]
+}
+
+// GET /api/studios/page?name= (add-studio-pages design.md D3), mirroring backend
+// Services/Studios/StudioPageDto.cs: every stored anime crediting the studio, in no
+// particular order (the page sorts and derives its sections itself, after its Hide
+// NSFW filter), and my figures for the studio, read over the profile's counted set
+// so they are its row in the profile's Top studios.
+export type StudioPageDto = {
+  name: string
+  anime: StudioAnimeDto[]
+  mine: StudioMineDto
+}
+
+// One stored anime the studio is credited on. `studios` is every studio it credits
+// (for Works often with); `isHentai` is true only for a stored Rx rating; `airedFrom`
+// is an ISO day; `entry` is null for an anime outside my list.
+export type StudioAnimeDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  mediaType: string | null
+  airingStatus: string | null
+  airedFrom: string | null
+  totalEpisodes: number | null
+  malScore: number | null
+  popularityRank: number | null
+  isHentai: boolean
+  studios: string[]
+  entry: StudioEntryDto | null
+}
+
+// My entry for the anime. `myRank` is its place in my ranking, for the My score
+// sort's ties; null when the ranking doesn't hold it.
+export type StudioEntryDto = {
+  status: WatchStatus
+  myScore: number | null
+  episodesWatched: number
+  rewatchCount: number
+  myRank: number | null
+}
+
+// My figures for the studio: how many of its anime I watched (not Plan to watch) and
+// scored, my mean and MyAnimeList's mean over the same scored anime (`malMeanSettled`:
+// every one of those is Completed, Dropped or Rewatching), its places in Top studios'
+// two orders out of how many studios each holds (null when none of its anime is
+// counted), the seconds I spent on its anime, as the profile's Days counts them, and
+// its place in the Time spent order out of `timedStudioCount` (null with no time).
+export type StudioMineDto = {
+  watchedCount: number
+  scoredCount: number
+  meanScore: number | null
+  malMean: number | null
+  malMeanSettled: boolean
+  countRank: number | null
+  scoreRank: number | null
+  weightedScore: number | null
+  studioCount: number
+  ratedStudioCount: number
+  watchedSeconds: number
+  timeRank: number | null
+  timedStudioCount: number
+}
+
+// GET /api/studios/ranking (add-studio-pages design.md D12), mirroring backend
+// StudioRankingDto: every studio of the profile's Top studios in its Most watched order,
+// each with the profile's row figures and posters, the seconds I spent on its anime and
+// its place in the Time spent order (null with no time). Read when a studio page's Top
+// studios overlay is about to open; the profile's taste read ships the same rows.
+export type StudioRankingDto = {
+  studios: StudioRankingRowDto[]
+}
+
+export type StudioRankingRowDto = TasteStudioDto & {
+  watchedSeconds: number
+  timeRank: number | null
 }
 
 // One run of consecutive episodes of an anime watched on one day: from..to.

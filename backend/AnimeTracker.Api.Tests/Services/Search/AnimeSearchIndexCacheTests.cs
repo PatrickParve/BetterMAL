@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
@@ -25,7 +26,7 @@ public class AnimeSearchIndexCacheTests
         db.AnimeMetadata.Add(new AnimeMetadata
         {
             Id = 1, Title = "Attack on Titan", EnglishTitle = "Attack on Titan",
-            PictureUrl = "https://mal/1.jpg", PopularityRank = 1,
+            PictureUrl = "https://mal/1.jpg", PopularityRank = 1, Studios = ["Wit Studio", "MAPPA"],
         });
         db.AnimeMetadata.Add(new AnimeMetadata { Id = 2, Title = "No Nullable Fields At All" });
         await db.SaveChangesAsync();
@@ -35,7 +36,66 @@ public class AnimeSearchIndexCacheTests
 
         var actual = await cache.GetAsync();
 
-        Assert.Equal(expected, actual);
+        // Field by field: Studios is a list, which a record compares by reference
+        // (add-studio-pages task 3.1).
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+        Assert.Equal(["Wit Studio", "MAPPA"], actual.Single(a => a.Id == 1).Studios);
+        Assert.Null(actual.Single(a => a.Id == 2).Studios);
+    }
+
+    // --- The studio table (add-studio-pages design.md D9) ---
+
+    [Fact]
+    public async Task GetStudiosAsync_IsTalliedOncePerGenerationFromTheSameQuery()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.AddRange(
+            new AnimeMetadata { Id = 1, Title = "Anime 1", Studios = ["MAPPA", "Tezuka Productions"] },
+            new AnimeMetadata { Id = 2, Title = "Anime 2", Studios = ["MAPPA", "MAPPA", " "] },
+            new AnimeMetadata { Id = 3, Title = "Anime 3", Studios = [] },
+            new AnimeMetadata { Id = 4, Title = "Anime 4" });
+        await db.SaveChangesAsync();
+        var repository = new CountingAnimeMetadataRepository(db);
+        var cache = new AnimeSearchIndexCache(new FakeScopeFactory(repository));
+
+        await cache.GetAsync();
+        var first = await cache.GetStudiosAsync();
+        var second = await cache.GetStudiosAsync();
+
+        Assert.Same(first, second);
+        Assert.Equal(1, repository.CallCount);
+        Assert.Equal([("MAPPA", 2), ("Tezuka Productions", 1)], first.OrderBy(s => s.Name).Select(s => (s.Name, s.AnimeCount)));
+        Assert.Equal("tezukaproductions", first.Single(s => s.Name == "Tezuka Productions").NormalizedName);
+    }
+
+    [Fact]
+    public async Task GetStudiosAsync_AfterInvalidateHoldsAStudioStoredMeanwhile()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1", Studios = ["Sunrise"] });
+        await db.SaveChangesAsync();
+        var repository = new CountingAnimeMetadataRepository(db);
+        var cache = new AnimeSearchIndexCache(new FakeScopeFactory(repository));
+        var before = await cache.GetStudiosAsync();
+
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 2, Title = "Anime 2", Studios = ["MAPPA"] });
+        await db.SaveChangesAsync();
+        Assert.Same(before, await cache.GetStudiosAsync()); // nothing announced yet
+        cache.Invalidate();
+
+        var after = await cache.GetStudiosAsync();
+
+        Assert.NotSame(before, after);
+        Assert.Equal(["MAPPA", "Sunrise"], after.Select(s => s.Name).Order());
+        Assert.Equal(2, repository.CallCount);
+    }
+
+    [Fact]
+    public async Task TheDefaultStudioTableOverAnImplementationThatOnlySuppliesRowsHoldsItsStudios()
+    {
+        IAnimeSearchIndex fake = new FakeAnimeSearchIndex([new AnimeTitleProjection(1, "Anime 1", null, null, 1, ["MAPPA"])]);
+
+        Assert.Equal(("MAPPA", 1), (await fake.GetStudiosAsync()).Select(s => (s.Name, s.AnimeCount)).Single());
     }
 
     [Fact]

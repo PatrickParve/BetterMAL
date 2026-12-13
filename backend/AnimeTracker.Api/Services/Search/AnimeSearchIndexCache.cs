@@ -17,9 +17,13 @@ public class AnimeSearchIndexCache(IServiceScopeFactory scopeFactory) : IAnimeSe
     // published together as a single reference, so a reader can never pair
     // one rebuild's rows with another's generation tag (design.md D5), nor
     // the list with a by-id view of a different generation
-    // (improve-search-page design.md D1).
+    // (improve-search-page design.md D1). The studio table rides in the same
+    // entry, built from those same rows the first time a query asks for it
+    // (add-studio-pages design.md D9), so it is rebuilt with every generation
+    // and never describes a different one.
     private sealed record Entry(
-        List<AnimeTitleProjection> Rows, Dictionary<int, AnimeTitleProjection> ById, long Generation);
+        List<AnimeTitleProjection> Rows, Dictionary<int, AnimeTitleProjection> ById, Lazy<List<StudioSearchRow>> Studios,
+        long Generation);
 
     private Entry? _entry;
     private long _generation;
@@ -32,6 +36,11 @@ public class AnimeSearchIndexCache(IServiceScopeFactory scopeFactory) : IAnimeSe
     /// <see cref="GetAsync"/> and not a dictionary built again on every call.</summary>
     public async Task<IReadOnlyDictionary<int, AnimeTitleProjection>> GetByIdAsync(CancellationToken ct = default) =>
         (await GetEntryAsync(ct)).ById;
+
+    /// <summary>The studio table of the same generation as <see cref="GetAsync"/>'s rows,
+    /// tallied once per generation rather than on every query.</summary>
+    public async Task<IReadOnlyList<StudioSearchRow>> GetStudiosAsync(CancellationToken ct = default) =>
+        (await GetEntryAsync(ct)).Studios.Value;
 
     private async Task<Entry> GetEntryAsync(CancellationToken ct)
     {
@@ -54,7 +63,11 @@ public class AnimeSearchIndexCache(IServiceScopeFactory scopeFactory) : IAnimeSe
             var repository = scope.ServiceProvider.GetRequiredService<IAnimeMetadataRepository>();
             var rows = await repository.GetSearchIndexAsync(ct);
 
-            var entry = new Entry(rows, IAnimeSearchIndex.IndexById(rows), generation);
+            var entry = new Entry(
+                rows,
+                IAnimeSearchIndex.IndexById(rows),
+                new Lazy<List<StudioSearchRow>>(() => StudioSearchIndex.Tally(rows), LazyThreadSafetyMode.ExecutionAndPublication),
+                generation);
             Volatile.Write(ref _entry, entry);
             return entry;
         }

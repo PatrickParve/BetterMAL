@@ -1,6 +1,8 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Games;
+using AnimeTracker.Api.Services.Mal;
+using AnimeTracker.Api.Services.Mal.Dto;
 using Microsoft.EntityFrameworkCore;
 using static AnimeTracker.Api.Tests.Services.Games.GuessTheAnimeTestKit;
 using static AnimeTracker.Api.Tests.Services.Games.HigherOrLowerTestKit;
@@ -50,6 +52,26 @@ public class AnimeStatsTests
 
         Assert.False(check);
         Assert.False(query);
+    }
+
+    // add-studio-pages task 1.3 (design.md D2): a listing now stores an anime's studios. That
+    // alone doesn't make it whole for a game, since a listing carries no genres.
+    [Fact]
+    public async Task AListingOnlyRowHoldingItsStudiosIsStillMissing()
+    {
+        var node = new MalAnimeNode
+        {
+            Id = 1, Title = "Listed", MediaType = "tv", Mean = 8.1, NumEpisodes = 12, StartDate = "2013-04-07",
+            Studios = [new MalStudio { Id = 569, Name = "MAPPA" }],
+        };
+        var row = node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow);
+        row.AiredFrom = MalMappingExtensions.ParseMalDate(node.StartDate); // as the season ingest writes it
+        Assert.Equal(["MAPPA"], row.Studios);
+
+        var (check, query) = await MissingAsync(row);
+
+        Assert.True(check);
+        Assert.True(query);
     }
 
     // ---- each stat on its own ----

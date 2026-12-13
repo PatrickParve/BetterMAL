@@ -26,14 +26,20 @@ public class AnimeSearchController(IAnimeSearchService searchService) : Controll
     /// (add-guess-the-anime design.md D7), and change nothing when left out:
     /// <c>series=false</c> lists no series rows, though the series build a
     /// merged search schedules still happens, and <c>limit</c> raises the row
-    /// count from 5, up to <see cref="MaxLimit"/>, for a list that scrolls.</summary>
+    /// count from 5, up to <see cref="MaxLimit"/>, for a list that scrolls.
+    ///
+    /// <c>studios=true</c> (add-studio-pages design.md D9), asked for only by the
+    /// navbar's and the search page's bars, puts the best-matching stored studio
+    /// (kind "studio", with <c>name</c> and <c>animeCount</c>) in the first row,
+    /// within the same row budget. Left out, the rows are what they were.</summary>
     [HttpGet("api/anime/search")]
     public async Task<IActionResult> Search(
         [FromQuery] string? q, [FromQuery] string? stage, [FromQuery] bool series = true,
-        [FromQuery] int limit = DefaultLimit, CancellationToken ct = default)
+        [FromQuery] int limit = DefaultLimit, [FromQuery] bool studios = false, CancellationToken ct = default)
     {
         var results = await searchService.SearchAsync(
-            q ?? "", Math.Clamp(limit, 1, MaxLimit), includeLive: stage != "local", includeSeries: series, ct);
+            q ?? "", Math.Clamp(limit, 1, MaxLimit), includeLive: stage != "local", includeSeries: series,
+            includeStudios: studios, ct: ct);
         return Ok(results);
     }
 

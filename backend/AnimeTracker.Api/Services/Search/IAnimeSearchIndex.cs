@@ -38,10 +38,19 @@ public interface IAnimeSearchIndex
         return byId;
     }
 
+    /// <summary>The stored studio names, each once with how many stored anime credit it, for
+    /// the type-ahead's studio suggestion (add-studio-pages design.md D9). The real cache builds
+    /// this table once per generation, the first time a query asks for it, so a studio name is
+    /// searchable from the next query after any saved write, as titles are. This default builds
+    /// it from <see cref="GetAsync"/> on every call, which keeps an implementation that only
+    /// supplies rows (the test fakes) compiling.</summary>
+    async Task<IReadOnlyList<StudioSearchRow>> GetStudiosAsync(CancellationToken ct = default) =>
+        StudioSearchIndex.Tally(await GetAsync(ct));
+
     /// <summary>Marks the cache stale so the next <see cref="GetAsync"/>
     /// rebuilds it. Every write that sets <c>Title</c>, <c>EnglishTitle</c>,
-    /// <c>PopularityRank</c>, or <c>PictureUrl</c> (via <c>ResolvePictureUrl()</c>)
-    /// on an <c>AnimeMetadata</c> row MUST call this after its
+    /// <c>PopularityRank</c>, <c>PictureUrl</c> (via <c>ResolvePictureUrl()</c>)
+    /// or <c>Studios</c> on an <c>AnimeMetadata</c> row MUST call this after its
     /// <c>SaveChangesAsync</c> succeeds, never before. The current callers are
     /// the seven writers listed in the <c>cache-type-ahead-search-index</c>
     /// change's proposal: <c>TopAnimeService</c>, <c>SeasonBrowseService</c>,
@@ -49,7 +58,8 @@ public interface IAnimeSearchIndex
     /// <c>MetadataRefreshService</c> (two methods),
     /// <c>ArtworkSelectionService</c> (three methods), first-run setup's
     /// list and details steps (<c>SetupListStep</c>, <c>SetupDetailsStep</c>),
-    /// and the compare page's fetch of an anime it has never stored
-    /// (<c>CompareAnimeService.FetchAsync</c>).</summary>
+    /// the compare page's fetch (<c>CompareAnimeService.FetchAsync</c>, both
+    /// branches, since both store studios), and a studio MyAnimeList link's read
+    /// of one anime's studios (<c>MalStudioLinkResolver</c>).</summary>
     void Invalidate();
 }

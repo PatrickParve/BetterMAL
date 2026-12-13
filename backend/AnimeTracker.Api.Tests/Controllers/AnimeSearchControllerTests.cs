@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using AnimeTracker.Api.Controllers;
 using AnimeTracker.Api.Services.Search;
 using Microsoft.AspNetCore.Builder;
@@ -24,7 +25,7 @@ public class AnimeSearchControllerTests
         var response = await host.Client.GetAsync("api/anime/search?q=gundam");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(("gundam", 5, true, true), fake.Call);
+        Assert.Equal(("gundam", 5, true, true, false), fake.Call);
     }
 
     [Fact]
@@ -35,7 +36,7 @@ public class AnimeSearchControllerTests
 
         await host.Client.GetAsync("api/anime/search?q=gundam&stage=local");
 
-        Assert.Equal(("gundam", 5, false, true), fake.Call);
+        Assert.Equal(("gundam", 5, false, true, false), fake.Call);
     }
 
     [Fact]
@@ -46,7 +47,7 @@ public class AnimeSearchControllerTests
 
         await host.Client.GetAsync("api/anime/search?q=demon&series=false");
 
-        Assert.Equal(("demon", 5, true, false), fake.Call);
+        Assert.Equal(("demon", 5, true, false, false), fake.Call);
     }
 
     [Fact]
@@ -57,7 +58,7 @@ public class AnimeSearchControllerTests
 
         await host.Client.GetAsync("api/anime/search?q=demon&series=true");
 
-        Assert.Equal(("demon", 5, true, true), fake.Call);
+        Assert.Equal(("demon", 5, true, true, false), fake.Call);
     }
 
     [Theory]
@@ -77,15 +78,76 @@ public class AnimeSearchControllerTests
         Assert.Equal(used, fake.Call?.Limit);
     }
 
+    // --- add-studio-pages task 3.3 (design.md D9): studios=true, asked for by the two bars only ---
+
+    [Fact]
+    public async Task WithoutStudiosNoStudioRowIsAskedForOrSent()
+    {
+        var fake = new FakeSearch();
+        await using var host = await TestHost.StartAsync(fake);
+
+        var rows = await RowsAsync(host, "api/anime/search?q=mappa");
+
+        Assert.False(fake.Call?.IncludeStudios);
+        Assert.DoesNotContain(rows, row => row.GetProperty("kind").GetString() == "studio");
+        // An anime row reads exactly as before: no studio fields on it.
+        var anime = Assert.Single(rows);
+        Assert.False(anime.TryGetProperty("name", out _));
+        Assert.False(anime.TryGetProperty("animeCount", out _));
+    }
+
+    [Theory]
+    [InlineData("api/anime/search?q=mappa&studios=true", true)]
+    [InlineData("api/anime/search?q=mappa&studios=true&stage=local", false)]
+    public async Task StudiosTrueSendsTheStudioRowFirstWithItsNameAndCount(string url, bool includeLive)
+    {
+        var fake = new FakeSearch();
+        await using var host = await TestHost.StartAsync(fake);
+
+        var rows = await RowsAsync(host, url);
+
+        Assert.Equal(("mappa", 5, includeLive, true, true), fake.Call);
+        var studio = rows[0];
+        Assert.Equal("studio", studio.GetProperty("kind").GetString());
+        Assert.Equal("MAPPA", studio.GetProperty("name").GetString());
+        Assert.Equal(45, studio.GetProperty("animeCount").GetInt32());
+        Assert.Equal("anime", rows[1].GetProperty("kind").GetString());
+        Assert.False(rows[1].TryGetProperty("name", out _));
+    }
+
+    [Fact]
+    public async Task StudiosFalseIsTheDefault()
+    {
+        var fake = new FakeSearch();
+        await using var host = await TestHost.StartAsync(fake);
+
+        await host.Client.GetAsync("api/anime/search?q=mappa&studios=false");
+
+        Assert.Equal(("mappa", 5, true, true, false), fake.Call);
+    }
+
+    private static async Task<List<JsonElement>> RowsAsync(TestHost host, string url)
+    {
+        var response = await host.Client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.EnumerateArray().Select(row => row.Clone()).ToList();
+    }
+
     private sealed class FakeSearch : IAnimeSearchService
     {
-        public (string Query, int Limit, bool IncludeLive, bool IncludeSeries)? Call { get; private set; }
+        public (string Query, int Limit, bool IncludeLive, bool IncludeSeries, bool IncludeStudios)? Call { get; private set; }
 
+        // A studio row when one is asked for, and one anime row either way, so the wire
+        // shape of both kinds is read through the real pipeline.
         public Task<List<AnimeSearchResultDto>> SearchAsync(
-            string query, int limit, bool includeLive, bool includeSeries = true, CancellationToken ct = default)
+            string query, int limit, bool includeLive, bool includeSeries = true, bool includeStudios = false,
+            CancellationToken ct = default)
         {
-            Call = (query, limit, includeLive, includeSeries);
-            return Task.FromResult(new List<AnimeSearchResultDto>());
+            Call = (query, limit, includeLive, includeSeries, includeStudios);
+            List<AnimeSearchResultDto> rows = includeStudios ? [AnimeSearchResultDto.ForStudio("MAPPA", 45)] : [];
+            rows.Add(AnimeSearchResultDto.ForAnime(40748, "Jujutsu Kaisen", null, null));
+            return Task.FromResult(rows);
         }
 
         public Task<SearchPageDto> SearchPageAsync(

@@ -17,6 +17,11 @@ its own.
   MyAnimeList's rankings, and add anime to your list from there.
 - **Series**: each franchise in watch order on a timeline, with how far behind
   you are and your scores next to MyAnimeList's.
+- **Studio pages**: open any studio from an anime, a series, your profile or
+  search for a page of its anime with yours marked: your favourites from it,
+  your mean score, ranks and time spent on it (each rank opening your top
+  studios with this one lit), what's airing now and coming next, the best of
+  it you haven't seen, its anime per year and the studios it works with most.
 - **My list**: grouped by status, with sorting and filters by score, type,
   genre, studio, source, era and more.
 - **Compare lists**: set someone else's list beside yours, from a BetterMAL list
@@ -139,7 +144,8 @@ it to a network.
 
 - Anime data and your list: the
   [MyAnimeList API](https://myanimelist.net/apiconfig/references/api/v2).
-- Episode air dates and studio pages: the [AniList](https://anilist.co/) API.
+- Episode air dates and links to studios on AniList: the
+  [AniList](https://anilist.co/) API.
 - The MyAnimeList-to-TMDB/IMDb id mapping:
   [Fribb/anime-lists](https://github.com/Fribb/anime-lists).
 - Openings and endings: [AnimeThemes](https://animethemes.moe/).

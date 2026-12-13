@@ -12,3 +12,15 @@ export function SeriesBadge({ entryCount }: { entryCount: number }) {
     </span>
   )
 }
+
+// The studio suggestion's line beneath its name: the series badge with a studio
+// modifier, "STUDIO · N anime", where N counts the stored anime that credit the
+// studio (navigation-and-search "A studio suggestion is marked as a studio").
+export function StudioBadge({ animeCount }: { animeCount: number }) {
+  return (
+    <span className="series-badge series-badge--studio">
+      <span className="series-badge__pill">Studio</span>
+      {animeCount} anime
+    </span>
+  )
+}

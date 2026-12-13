@@ -813,14 +813,40 @@ export const TMDB_LANGUAGE_LABELS: Record<TmdbLanguage, string> = {
   en: 'English',
 }
 
-// Every studio name in the app is a link to this one address, whether or not the
-// studio's AniList page is known yet (studio-links "A studio link opens the
-// studio's AniList page"): the backend answers with a redirect to the page, or to
-// AniList's search when it cannot say which studio it is. The address is the same
-// for a known and an unknown studio, so a page is drawn the same way either way
-// and never waits on AniList.
+// A studio's page in the app (studio-pages "Every studio has a page", add-studio-pages
+// design.md D1): the name rides in the query string, so a name holding a slash or a
+// plus reaches the page whole. Every studio name the app shows as information about
+// an anime links here, as do the studio rows of Top studios and the recap's studio
+// list (studio-links "Studio names open the studio's page").
+export function studioPageHref(name: string): string {
+  return `/studio?name=${encodeURIComponent(name)}`
+}
+
+// The letter on a studio's seal (StudioSeal: a studio page's header, its Works often with
+// chips and the search suggestions): the name's first letter or digit, upper-cased, so a name
+// opening with a quote or a bracket still shows a letter. A name with none shows its
+// first character.
+export function studioInitial(name: string): string {
+  const letter = name.match(/[\p{L}\p{N}]/u)?.[0] ?? Array.from(name.trim())[0] ?? ''
+  return letter.toLocaleUpperCase()
+}
+
+// A studio page's AniList link (studio-links "A studio's AniList link opens the
+// studio on AniList"): the backend answers with a redirect to the studio's AniList
+// page, or to AniList's search when it cannot say which studio it is. The address
+// is the same for a known and an unknown studio, so the page is drawn the same way
+// either way and never waits on AniList.
 export function studioLinkHref(name: string): string {
   return `/api/studios/open?name=${encodeURIComponent(name)}`
+}
+
+// A studio page's MyAnimeList link (studio-links "A studio's MyAnimeList link opens
+// the studio on MyAnimeList", design.md D11): the backend redirects to the studio's
+// MyAnimeList page by its kept id, asking MyAnimeList about one of its anime only
+// when no id is kept, and to MyAnimeList's list of studios when it finds none. One
+// address whatever is stored, as the AniList link's.
+export function malStudioLinkHref(name: string): string {
+  return `/api/studios/open-mal?name=${encodeURIComponent(name)}`
 }
 
 // MAL sends raw source values like "light_novel" — prettify to "Light novel".

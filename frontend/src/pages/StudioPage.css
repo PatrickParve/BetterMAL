@@ -1,0 +1,1411 @@
+/* A studio's page (studio-pages, add-studio-pages design.md D5). */
+.studio-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ---- the header ------------------------------------------------------------------ */
+
+/* The studio's own header in the studio family: a soft wash of its pink, the seal and
+   the name on the left, a fan of its best-known posters on the right, and my figures
+   along the foot. On a narrow window the fan is left out. */
+.studio-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'identity fan'
+    'stats stats';
+  align-items: center;
+  gap: 18px 28px;
+  padding: 22px 26px 20px;
+  border: 1px solid var(--fam-border);
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 160% at 100% 0%, color-mix(in srgb, var(--fam-from) 16%, transparent) 0%, transparent 55%),
+    linear-gradient(160deg, color-mix(in srgb, var(--fam-from) 9%, var(--bg)) 0%, var(--bg) 70%);
+}
+
+.studio-hero__identity {
+  grid-area: identity;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* The studio's seal (StudioSeal), at its full size with its lettering. */
+.studio-hero__mark {
+  width: 76px;
+  height: 76px;
+}
+
+.studio-hero__titles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-hero__eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fam-from);
+}
+
+/* The name large, in the family's gradient; a long one wraps whole, never cut. */
+.studio-hero__name {
+  margin: 0;
+  max-width: 100%;
+  font-size: clamp(30px, 22px + 2.4vw, 54px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  background-image: linear-gradient(120deg, var(--fam-from), var(--fam-to));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* The links out, beneath the name: each site's own colours, an arrow that leans out
+   when pointed at. */
+.studio-hero__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.studio-hero__link {
+  --link-fill: #2e51a2;
+  --link-ink: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  background: var(--link-fill);
+  color: var(--link-ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--link-fill) 60%, black);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.studio-hero__link--anilist {
+  --link-fill: #02a9ff;
+  --link-ink: #0b1622;
+}
+
+.studio-hero__link:hover,
+.studio-hero__link:focus-visible {
+  color: var(--link-ink);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--link-fill) 60%, black), 0 8px 18px -6px var(--link-fill);
+  filter: brightness(1.06);
+}
+
+.studio-hero__link:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--link-fill) 60%, black);
+}
+
+.studio-hero__link:focus-visible {
+  outline: 2px solid var(--fam-from);
+  outline-offset: 3px;
+}
+
+.studio-hero__link-arrow {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+.studio-hero__link:hover .studio-hero__link-arrow,
+.studio-hero__link:focus-visible .studio-hero__link-arrow {
+  transform: translate(2px, -2px);
+}
+
+/* The fan: the most popular poster in the middle and in front, the next ones fanned out
+   to its left and right, each turned a little further and set a little lower. */
+.studio-hero__fan {
+  grid-area: fan;
+  position: relative;
+  width: calc(88px + 4 * 46px);
+  height: 156px;
+  margin-right: 8px;
+  pointer-events: none;
+}
+
+.studio-hero__fan-card {
+  position: absolute;
+  left: calc(50% - 44px);
+  top: 2px;
+  z-index: calc(10 - var(--depth));
+  display: block;
+  width: 88px;
+  height: 132px;
+  box-sizing: border-box;
+  border: 3px solid var(--bg);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--code-bg);
+  box-shadow: 0 10px 22px -8px rgba(0, 0, 0, 0.45);
+  transform: translateX(calc(var(--slot) * 46px)) translateY(calc(var(--depth) * 8px)) rotate(calc(var(--slot) * 7deg));
+}
+
+.studio-hero__fan-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- the figures, along the header's foot ------------------------------------------ */
+
+/* Five across; where they don't fit, the three about how much I watched on one line and
+   My mean with Highest rated on the next; narrower, two to a line with Time spent across
+   its own, so My mean and Highest rated still sit side by side; on a phone, each of the
+   last three across its own line, My mean right above Highest rated. */
+.studio-hero__stats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Each reads its label after its number on screen, and first to a screen reader. */
+.studio-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.studio-stat__label {
+  order: 2;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.studio-stat__line {
+  order: 1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.studio-stat__value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.studio-stat__of {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.studio-stat__extra {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fam-from);
+  white-space: nowrap;
+}
+
+.studio-stat__mal {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* A figure that leads somewhere: a chevron at its right, lit in the family when
+   pointed at or reached by the keyboard. */
+.studio-stat--action {
+  padding-right: 32px;
+  cursor: pointer;
+}
+
+.studio-stat__chevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  fill: none;
+  stroke: var(--fam-from);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.studio-stat--action:hover,
+.studio-stat--action:focus-visible {
+  background: color-mix(in srgb, var(--fam-from) 10%, var(--bg));
+  border-color: var(--fam-border);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
+}
+
+.studio-stat--action:hover .studio-stat__chevron,
+.studio-stat--action:focus-visible .studio-stat__chevron {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.studio-stat--action:focus-visible {
+  outline: 2px solid var(--fam-from);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .studio-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'identity'
+      'stats';
+  }
+
+  .studio-hero__fan {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .studio-hero__stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .studio-hero__stats > * {
+    grid-column: span 2;
+  }
+
+  .studio-hero__stats > :nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-hero__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-hero__stats > *,
+  .studio-hero__stats > :nth-child(n + 4) {
+    grid-column: auto;
+  }
+
+  .studio-hero__stats > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .studio-hero__stats > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .studio-hero {
+    padding: 18px 16px 16px;
+    gap: 16px;
+    border-radius: 14px;
+  }
+
+  /* The mark beside the eyebrow and the name, and the links out across the header
+     beneath both, where they have room to sit on one line. */
+  .studio-hero__identity {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'mark eyebrow'
+      'mark name'
+      'links links';
+    column-gap: 14px;
+    row-gap: 2px;
+  }
+
+  .studio-hero__titles {
+    display: contents;
+  }
+
+  .studio-hero__mark {
+    grid-area: mark;
+    align-self: center;
+    width: 60px;
+    height: 60px;
+  }
+
+  .studio-hero__eyebrow {
+    grid-area: eyebrow;
+    align-self: end;
+  }
+
+  .studio-hero__name {
+    grid-area: name;
+    align-self: start;
+  }
+
+  .studio-hero__links {
+    grid-area: links;
+    margin-top: 12px;
+  }
+
+  .studio-stat {
+    padding: 8px 10px;
+  }
+
+  .studio-stat--action {
+    padding-right: 26px;
+  }
+
+  .studio-stat__chevron {
+    right: 6px;
+  }
+
+  .studio-stat__value {
+    font-size: 19px;
+    line-height: 24px;
+  }
+}
+
+@media (forced-colors: active) {
+  .studio-hero__name {
+    background-image: none;
+    color: CanvasText;
+  }
+
+  .studio-hero__link {
+    background-image: none;
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-hero__link:hover,
+  .studio-hero__link:focus-visible,
+  .studio-hero__link:active,
+  .studio-stat--action:hover,
+  .studio-stat--action:focus-visible {
+    transform: none;
+  }
+}
+
+.studio-page__loading,
+.studio-page__nothing {
+  margin: 0;
+  color: var(--text);
+}
+
+.studio-page__loading {
+  padding: 32px 0;
+  text-align: center;
+}
+
+/* ---- boxes ------------------------------------------------------------------- */
+
+.studio-page__box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.studio-page__box h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.studio-page__box-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+/* Two boxes on one line where they fit, each as wide as its content asks or sharing
+   out the room (the strips, the chart and Works often with); one beneath the other
+   on a narrow window. */
+.studio-page__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 20px;
+}
+
+@media (max-width: 720px) {
+  .studio-page__row > .studio-page__box {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
+/* ---- the marks: my status, in its colour, laid over a poster's foot ------------- */
+
+/* A solid fill in the status's colour with the band ink on it, so it reads over any
+   poster: in the light theme the status colour taken toward black, where the ink is
+   white, and in the dark theme the status colour itself, where the ink is dark. */
+.studio-mark {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fam-ink);
+  background: var(--mark-fill);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.studio-mark--watching {
+  --mark-fill: color-mix(in srgb, var(--status-watching) 80%, black);
+}
+
+.studio-mark--completed {
+  --mark-fill: color-mix(in srgb, var(--status-completed) 80%, black);
+}
+
+.studio-mark--plantowatch {
+  --mark-fill: color-mix(in srgb, var(--status-plantowatch) 80%, black);
+}
+
+.studio-mark--onhold {
+  --mark-fill: color-mix(in srgb, var(--status-onhold) 80%, black);
+}
+
+.studio-mark--dropped {
+  --mark-fill: color-mix(in srgb, var(--status-dropped) 80%, black);
+}
+
+.studio-mark--rewatching {
+  --mark-fill: color-mix(in srgb, var(--status-rewatching) 80%, black);
+}
+
+@media (prefers-color-scheme: dark) {
+  .studio-mark--watching {
+    --mark-fill: var(--status-watching);
+  }
+
+  .studio-mark--completed {
+    --mark-fill: var(--status-completed);
+  }
+
+  .studio-mark--plantowatch {
+    --mark-fill: var(--status-plantowatch);
+  }
+
+  .studio-mark--onhold {
+    --mark-fill: var(--status-onhold);
+  }
+
+  .studio-mark--dropped {
+    --mark-fill: var(--status-dropped);
+  }
+
+  .studio-mark--rewatching {
+    --mark-fill: var(--status-rewatching);
+  }
+}
+
+@media (forced-colors: active) {
+  .studio-mark {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---- My favourites ----------------------------------------------------------------- */
+
+/* My top five of the studio as medal cards, in the recap podium's colours: one line of
+   them on a wide window, my favourite first and wider; three and two below 1360px (five
+   across leave a long title too few letters to tell two seasons apart), then two to a
+   line with my favourite across; one to a line on a phone, the cards tighter. Three or
+   more fill the row; one or two keep a card's width each (--few). */
+.studio-favourites {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-favourites--5 {
+  grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 1fr));
+}
+
+.studio-favourites--4 {
+  grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
+}
+
+.studio-favourites--3 {
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+}
+
+/* One or two keep a card's width each, giving way only when the window can't hold that. */
+.studio-favourites--2 {
+  grid-template-columns: minmax(0, 340px) minmax(0, 300px);
+}
+
+.studio-favourites--1 {
+  grid-template-columns: minmax(0, 340px);
+}
+
+.studio-page__favourites--few {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.studio-favourite {
+  --medal: var(--medal-gold);
+  --medal-bg: var(--medal-gold-bg);
+  --medal-border: var(--medal-gold-border);
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--medal-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--medal-bg), transparent 85%), var(--bg);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.studio-favourite--silver {
+  --medal: var(--medal-silver);
+  --medal-bg: var(--medal-silver-bg);
+  --medal-border: var(--medal-silver-border);
+}
+
+.studio-favourite--bronze {
+  --medal: var(--medal-bronze);
+  --medal-bg: var(--medal-bronze-bg);
+  --medal-border: var(--medal-bronze-border);
+}
+
+.studio-favourite--plain {
+  --medal: var(--text);
+  --medal-bg: transparent;
+  --medal-border: var(--border);
+}
+
+.studio-favourite__link {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px 10px 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.studio-favourite__link:focus-visible {
+  outline: none;
+}
+
+.studio-favourite:hover,
+.studio-favourite:has(.studio-favourite__link:focus-visible) {
+  transform: translateY(-2px);
+  box-shadow: 0 0 16px 2px var(--medal-border);
+}
+
+/* The place, in a medal over the poster's corner. */
+.studio-favourite__badge {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--medal);
+  background: var(--bg);
+  color: var(--medal);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.studio-favourite__poster {
+  position: relative;
+  flex: 0 0 auto;
+  display: block;
+  width: 72px;
+  height: 108px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.studio-favourite--gold .studio-favourite__poster {
+  width: 84px;
+  height: 126px;
+}
+
+.studio-favourite--gold .studio-favourite__badge {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.studio-favourite__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.studio-favourite__text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-favourite__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-h);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.studio-favourite--gold .studio-favourite__title {
+  font-size: 16px;
+}
+
+/* My score, then the type and year, a line each on every card, so the cards line up
+   whatever their text. */
+.studio-favourite__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+}
+
+/* My score as the recap podium's cards carry it: a solid figure, not the compact chip's
+   small tile-card text. */
+.studio-favourite__meta .score-chip {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.studio-favourite__meta .score-chip__value {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.studio-favourite__type {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* My favourite's slow sheen, as the recap podium's gold card has: a drift of light across
+   the card behind its content, never stopping. */
+@keyframes studio-favourite-sheen {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(480px, 0, 0);
+  }
+}
+
+.studio-favourite--gold::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: -20% -520px;
+  background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--medal) 20%, transparent), transparent);
+  background-size: 160px 100%;
+  background-repeat: repeat-x;
+  animation: studio-favourite-sheen 20s linear infinite;
+  pointer-events: none;
+}
+
+@media (max-width: 1360px) {
+  .studio-favourites--5 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .studio-favourites--5 > :nth-child(-n + 3) {
+    grid-column: span 2;
+  }
+
+  .studio-favourites--5 > :nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
+  .studio-favourites--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-favourites--5,
+  .studio-favourites--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-favourites--5 > :nth-child(n),
+  .studio-favourites--3 > :nth-child(n) {
+    grid-column: auto;
+  }
+
+  .studio-favourites--5 > :first-child,
+  .studio-favourites--3 > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .studio-favourites--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-page__favourites--few {
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 480px) {
+  .studio-favourites--5,
+  .studio-favourites--4,
+  .studio-favourites--3,
+  .studio-favourites--2,
+  .studio-favourites--1 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .studio-favourite__link {
+    padding: 8px 10px 8px 8px;
+  }
+
+  .studio-favourite__poster {
+    width: 56px;
+    height: 84px;
+  }
+
+  .studio-favourite--gold .studio-favourite__poster {
+    width: 64px;
+    height: 96px;
+  }
+
+  .studio-favourite__text {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-favourite {
+    transition: none;
+  }
+
+  .studio-favourite:hover,
+  .studio-favourite:has(.studio-favourite__link:focus-visible) {
+    transform: none;
+  }
+
+  .studio-favourite--gold::after {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .studio-favourite,
+  .studio-favourite__badge {
+    border-color: CanvasText;
+  }
+}
+
+/* ---- the poster strips (Currently airing, Coming next, Best you haven't seen) ------ */
+
+/* A strip's box is as wide as the tiles its strip shows whole. The page works out how
+   many that is, and the width all tiles share so the boxes fill the row (--strip-tile, set
+   on this row), from the sizes set here and whether the row wraps (useWholeTileStrips):
+   the boxes share a line, one beneath the other under 720px. */
+.studio-page__row--strips {
+  --strip-tile-base: 116px;
+  flex-wrap: nowrap;
+}
+
+.studio-page__strip-box {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+/* Its heading at its own width, so the page can measure how wide it keeps the box. */
+.studio-page__strip-box h2 {
+  width: max-content;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .studio-page__row--strips {
+    flex-wrap: wrap;
+  }
+}
+
+/* The profile strips' mechanics (drag-scroll, no scrollbar, no flick chaining to the
+   page) with fixed-size tiles that carry their title. The padding is the room a
+   tile's highlight plate needs, given back by the negative margin so the tiles line
+   up with the heading. */
+.studio-strip {
+  display: flex;
+  gap: 12px;
+  margin: -6px;
+  padding: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: none;
+}
+
+.studio-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.studio-strip:active {
+  cursor: grabbing;
+}
+
+.studio-strip--fits {
+  overflow-x: hidden;
+  cursor: default;
+}
+
+.studio-strip--fits:active {
+  cursor: default;
+}
+
+.studio-strip__tile {
+  position: relative;
+  z-index: 0;
+  flex: 0 0 var(--strip-tile, var(--strip-tile-base, 116px));
+  /* Stated as a width too: WebKit sizes a strip by its tiles' content (a poster's own
+     width) rather than their flex basis, which made a one-tile box three tiles wide. */
+  width: var(--strip-tile, var(--strip-tile-base, 116px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The grid cards' highlight plate, lit while hovered or keyboard-focused. */
+.studio-strip__tile::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  pointer-events: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.studio-strip__tile:hover::before,
+.studio-strip__tile:focus-visible::before {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.studio-strip__tile:focus-visible {
+  outline: none;
+}
+
+.studio-strip__poster {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  /* The poster's own 2:3, whatever width the tiles take. */
+  height: calc(var(--strip-tile, var(--strip-tile-base, 116px)) * 1.5);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.studio-strip__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--code-bg);
+  pointer-events: none;
+}
+
+.studio-strip__picture--placeholder {
+  border: none;
+}
+
+.studio-strip__title {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  min-height: 2.6em;
+  color: var(--text-h);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* One line, always held, so a tile whose score is hidden is as tall as the rest. */
+.studio-strip__meta {
+  min-height: 18px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-strip__score {
+  font-weight: 500;
+}
+
+/* ---- Anime per year -------------------------------------------------------------- */
+
+/* Beside Works often with it takes whatever room the chips leave; alone, the row. */
+.studio-page__years {
+  flex: 1 1 460px;
+}
+
+/* What the colours stand for, beside the heading. */
+.studio-chart__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text);
+}
+
+.studio-chart__key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-chart__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--chart-rest);
+}
+
+.studio-chart__swatch--watched {
+  background: var(--mine);
+}
+
+/* Scrolls sideways within itself when the years don't fit; the page never does. */
+.studio-chart {
+  --chart-rest: color-mix(in srgb, var(--text) 26%, transparent);
+  --chart-h: 112px;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+.studio-page__box-header .studio-chart__swatch {
+  --chart-rest: color-mix(in srgb, var(--text) 26%, transparent);
+}
+
+/* The ends are padded by half a label, so the first and last years' labels, which are
+   wider than a narrow bar, aren't cut off by the chart's own edge. */
+.studio-chart__years {
+  display: flex;
+  gap: 5px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+}
+
+/* Few years share out the width, up to a wide bar each; many keep a narrow one and
+   scroll. */
+.studio-chart__year {
+  position: relative;
+  flex: 1 0 16px;
+  max-width: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* The bar stands on the axis with its count just above it. */
+.studio-chart__column {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  height: calc(var(--chart-h) + 16px);
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-chart__count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.studio-chart__total {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  height: calc(var(--share) * var(--chart-h));
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: var(--chart-rest);
+  transition: filter 0.12s ease;
+}
+
+.studio-chart__watched {
+  width: 100%;
+  height: calc(var(--share) * 100%);
+  background: var(--mine);
+}
+
+.studio-chart__year:hover .studio-chart__total {
+  filter: brightness(0.85) saturate(1.2);
+}
+
+.studio-chart__year:hover .studio-chart__count {
+  color: var(--text-h);
+}
+
+/* Centred under its bar and free to run past it on both sides, taking no width of its
+   own: a label wider than its bar would otherwise widen every bar and push the chart
+   into scrolling. labelledYears keeps the labels apart. */
+.studio-chart__label {
+  position: relative;
+  height: 16px;
+}
+
+.studio-chart__label-text {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .studio-chart__years {
+    gap: 3px;
+    padding: 0 12px;
+  }
+
+  .studio-chart__year {
+    flex-basis: 12px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .studio-chart,
+  .studio-page__box-header .studio-chart__swatch {
+    --chart-rest: color-mix(in srgb, var(--text) 34%, transparent);
+  }
+
+  .studio-chart__year:hover .studio-chart__total {
+    filter: brightness(1.25);
+  }
+}
+
+/* ---- Works often with ------------------------------------------------------------- */
+
+/* A narrow column of chips beside the chart; alone, the chips run along the row. The
+   box carries the studio family, so the chips light in its pink, each with the studio's
+   small seal. */
+.studio-page__partners-box {
+  flex: 0 1 340px;
+}
+
+.studio-page__partners-box--alone {
+  flex: 1 1 100%;
+}
+
+.studio-page__partners {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-page__partners > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.studio-page__partner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: 14px;
+  line-height: 20px;
+  text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.studio-page__partner:hover,
+.studio-page__partner:focus-visible {
+  background: var(--fam-bg);
+  border-color: var(--fam-border);
+  transform: translateY(-1px);
+}
+
+.studio-page__partner:focus-visible {
+  outline: 2px solid var(--fam-from);
+  outline-offset: 2px;
+}
+
+.studio-page__partner-mark {
+  width: 24px;
+  height: 24px;
+}
+
+.studio-page__partner-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-page__partner-count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--fam-bg);
+  color: var(--fam-from);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-page__partner:hover,
+  .studio-page__partner:focus-visible {
+    transform: none;
+  }
+}
+
+/* ---- Everything they made ------------------------------------------------------------ */
+
+.studio-page__everything-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.studio-page__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Show: the profile's tab pills at the toolbar's control height. */
+.studio-page__show {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-page__show-option {
+  font: inherit;
+  font-size: 13px;
+  height: var(--control-h);
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.studio-page__show-option:hover {
+  color: var(--text-h);
+  border-color: var(--accent-border);
+}
+
+.studio-page__show-option--active {
+  color: var(--text-h);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.studio-page__show-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.studio-page__sort {
+  font: inherit;
+  font-size: 14px;
+  height: var(--control-h);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.studio-page__count {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.studio-page__empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text);
+}
+
+/* The season page's grid: six across on a wide window, as many 140px cards as fit
+   below that, never fewer than two. */
+.studio-page__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 1024px) {
+  .studio-page__grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .studio-page__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+/* A box over the card's poster, the poster's own 2:3 from the card's width, holding the
+   mark at its foot. Out of the card's flow, so a marked card is the size of any other. */
+.studio-page__card-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  padding-top: 150%;
+  pointer-events: none;
+}
+
+.studio-page__sentinel {
+  height: 1px;
+}
+
+@media (max-width: 480px) {
+  .studio-page__box {
+    padding: 12px;
+  }
+}

@@ -52,6 +52,8 @@ import type {
   SeriesLookupResult,
   SeriesTmdbPicturesDto,
   SetupStatusDto,
+  StudioPageDto,
+  StudioRankingDto,
   TasteSectionDto,
   ThemeSearchResponseDto,
   ThisOrThatScoresDto,
@@ -236,18 +238,21 @@ export function getHealth(): Promise<HealthStatus> {
 // (add-guess-the-anime design.md D7) and are off by default for the same reason:
 // `series: false` leaves series rows out and `limit` asks for more than the
 // navbar's five (the server clamps it to 15). With neither set the URL is the
-// navbar's and Settings' exactly.
+// navbar's and Settings' exactly. `studios: true` (add-studio-pages design.md D9)
+// asks for a matching studio in the first row; only the navbar's bar and the search
+// page's bar ask, so Guess the Anime's and Settings' URLs stay as they were.
 export function searchAnime(
   query: string,
   stage: 'local' | 'full',
   signal?: AbortSignal,
-  options?: { series?: boolean; limit?: number },
+  options?: { series?: boolean; limit?: number; studios?: boolean },
 ): Promise<AnimeSearchResult[]> {
   const stageParam = stage === 'local' ? '&stage=local' : ''
   const seriesParam = options?.series === false ? '&series=false' : ''
   const limitParam = options?.limit === undefined ? '' : `&limit=${options.limit}`
+  const studiosParam = options?.studios === true ? '&studios=true' : ''
   return fetchJson<AnimeSearchResult[]>(
-    `/api/anime/search?q=${encodeURIComponent(query)}${stageParam}${seriesParam}${limitParam}`,
+    `/api/anime/search?q=${encodeURIComponent(query)}${stageParam}${seriesParam}${limitParam}${studiosParam}`,
     { signal },
   )
 }
@@ -467,6 +472,20 @@ export function getTasteSection(): Promise<TasteSectionDto> {
 // (add-profile-watching-calendar design.md D5). Its own read, like the taste read.
 export function getProfileWatchingDays(): Promise<ProfileWatchingDaysDto> {
   return fetchJson<ProfileWatchingDaysDto>('/api/profile/watching-days')
+}
+
+// A studio page's one read (add-studio-pages design.md D3): everything the app has
+// stored that the studio made, with my figures for it. From stored data alone, so the
+// page never waits on MyAnimeList or AniList. The name rides in the query, encoded,
+// as the studio redirects' does.
+export function getStudioPage(name: string): Promise<StudioPageDto> {
+  return fetchJson<StudioPageDto>(`/api/studios/page?name=${encodeURIComponent(name)}`)
+}
+
+// The studio page's Top studios overlay (add-studio-pages design.md D12): every studio of
+// Top studios with its three places and my time on it, read when the overlay opens.
+export function getStudioRanking(): Promise<StudioRankingDto> {
+  return fetchJson<StudioRankingDto>('/api/studios/ranking')
 }
 
 // The ranking editor's score selector plus one tier (design.md D7).

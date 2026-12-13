@@ -46,6 +46,7 @@ internal static class AnimeMetadataFixture
         AiredFrom = new DateOnly(2018, 1, 1).AddDays(id),
         AiredTo = new DateOnly(2018, 4, 1).AddDays(id),
         Studios = [$"STUDIO-{id}-A", $"STUDIO-{id}-B"],
+        MalStudioIds = [9000 + id, 9100 + id],
         BroadcastDayOfWeek = "mondays",
         BroadcastTime = new TimeOnly(23, 30),
         PopularityRank = 500 + id,

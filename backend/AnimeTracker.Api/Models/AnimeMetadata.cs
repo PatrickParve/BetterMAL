@@ -50,8 +50,17 @@ public class AnimeMetadata
     public DateOnly? AiredFrom { get; set; }
     public DateOnly? AiredTo { get; set; }
     // Every studio MAL credits, in MAL's order. Null means studios were
-    // never given (a lean row); empty means MAL credits none.
+    // never given: a row stored from a listing before listings kept them
+    // (add-studio-pages), or from an answer without them. Empty means MAL
+    // credits none.
     public List<string>? Studios { get; set; }
+    // MyAnimeList's id for each studio in Studios, in the same order, written
+    // with it in the same statement by every writer (MalMappingExtensions).
+    // Null on a row whose studios were stored before ids were kept, until its
+    // next write from MyAnimeList. Read a name's id only through
+    // Services/Studios/MalStudioIdReader, which trusts a row only when the two
+    // lists have the same length.
+    public List<int>? MalStudioIds { get; set; }
     public string? BroadcastDayOfWeek { get; set; } // JST, e.g. "mondays"
     public TimeOnly? BroadcastTime { get; set; } // JST
     public int? PopularityRank { get; set; }

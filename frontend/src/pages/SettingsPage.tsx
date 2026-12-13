@@ -872,7 +872,7 @@ export function SettingsPage() {
           checked={hideHentai}
           onChange={toggleHideHentai}
           label="Hide NSFW"
-          hint="Hides Rx titles in seasons, years, games and compared lists. A song video marked NSFW waits until you ask for it."
+          hint="Hides Rx titles in seasons, years, games, studio pages and compared lists. A song video marked NSFW waits until you ask for it."
         />
       </SettingsGroup>
 

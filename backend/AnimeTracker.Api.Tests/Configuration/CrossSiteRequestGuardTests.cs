@@ -175,6 +175,9 @@ public class CrossSiteRequestGuardTests
         "api/series/{seriesId:int}/score-history", // read-only: stored records, no outside call, nothing written (ScoreHistoryService)
         "api/setup/status",                  // read-only: counts and the coordinator's in-memory state, no outside call (SetupStatusService)
         "api/studios/open",                  // writes: a studio nothing has taught the app yet costs one AniList read and a derived StudioLinks row; no MyAnimeList change, no list entry touched, no unsent edit lost (StudioLinkResolver)
+        "api/studios/open-mal",              // writes: a studio whose MyAnimeList id isn't kept costs one MyAnimeList read of one stored anime's studios, which rewrites that anime's studio names and ids; no MyAnimeList change, no list entry touched, no unsent edit lost (MalStudioLinkResolver)
+        "api/studios/page",                  // read-only: a studio's stored anime and my figures for it, no outside call, nothing written (StudioPageService)
+        "api/studios/ranking",               // read-only: every studio of Top studios with its three places and my time on it, no outside call, nothing written (StudioPageService)
         "api/sync/held",                  // writes: clears held changes MAL already agrees with (HeldChangeService.GetHeldAsync, design D8a)
         "api/sync/reconcile/pending",
         "api/themes/search",                 // read-only: songs from the stored catalogue, no outside call, no background work, nothing written (ThemeSearchService)

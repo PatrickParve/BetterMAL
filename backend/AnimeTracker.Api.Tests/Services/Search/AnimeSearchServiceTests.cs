@@ -995,6 +995,197 @@ public class AnimeSearchServiceTests
         Assert.Equal([1, 2], results.Select(r => r.Id));
     }
 
+    // --- Studios in search (add-studio-pages task 3.2, design.md D9) ---
+
+    private static AnimeTitleProjection Credited(int id, string title, params string[] studios) =>
+        new(id, title, null, null, id, studios.ToList());
+
+    private static AnimeSearchResultDto StudioRow(List<AnimeSearchResultDto> rows)
+    {
+        var studio = rows[0];
+        Assert.Equal("studio", studio.Kind);
+        Assert.Single(rows, r => r.Kind == "studio");
+        return studio;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SearchAsync_MappaPutsTheStudioFirstInBothStages(bool includeLive)
+    {
+        using var db = CreateDb();
+        var index = new List<AnimeTitleProjection>
+        {
+            Credited(1, "Jujutsu Kaisen", "MAPPA"),
+            Credited(2, "Chainsaw Man", "MAPPA"),
+            Credited(3, "Mappa Monogatari", "Studio X"),
+        };
+        var service = CreateService(db, localIndex: index);
+
+        var rows = await service.SearchAsync("mappa", limit: 5, includeLive: includeLive, includeStudios: true);
+
+        var studio = StudioRow(rows);
+        Assert.Equal("MAPPA", studio.Name);
+        Assert.Equal(2, studio.AnimeCount);
+        Assert.Equal([3], rows.Skip(1).Select(r => r.Id)); // the anime whose title matches, after it
+    }
+
+    [Fact]
+    public async Task SearchAsync_DeenFindsStudioDeenByContains()
+    {
+        using var db = CreateDb();
+        var service = CreateService(db, localIndex: [Credited(1, "Rurouni Kenshin", "Studio Deen")]);
+
+        var rows = await service.SearchAsync("deen", limit: 5, includeLive: false, includeStudios: true);
+
+        Assert.Equal("Studio Deen", StudioRow(rows).Name);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AQuotedQueryMatchesOnlyAnExactStudioName()
+    {
+        using var db = CreateDb();
+        var index = new List<AnimeTitleProjection>
+        {
+            Credited(1, "Cowboy Bebop", "Bones"),
+            Credited(2, "Wolf's Rain", "Bones Film"),
+            Credited(3, "Space Dandy", "Bones Film"),
+        };
+        var service = CreateService(db, localIndex: index);
+
+        Assert.Equal("Bones", StudioRow(await service.SearchAsync("\"bones\"", limit: 5, includeLive: false, includeStudios: true)).Name);
+        Assert.Equal("Bones Film", StudioRow(await service.SearchAsync("\"Bones-Film\"", limit: 5, includeLive: false, includeStudios: true)).Name);
+        Assert.DoesNotContain(await service.SearchAsync("\"bone\"", limit: 5, includeLive: false, includeStudios: true), r => r.Kind == "studio");
+        // Unquoted, both start with it, and the one more stored anime credit wins.
+        Assert.Equal("Bones Film", StudioRow(await service.SearchAsync("bone", limit: 5, includeLive: false, includeStudios: true)).Name);
+    }
+
+    [Fact]
+    public async Task SearchAsync_OfTwoPrefixMatchesTheOneMoreStoredAnimeCreditWinsThenTheName()
+    {
+        using var db = CreateDb();
+        var index = new List<AnimeTitleProjection>
+        {
+            Credited(1, "One", "Studio A1"),
+            Credited(2, "Two", "Studio A1"),
+            Credited(3, "Three", "Studio A2"),
+            Credited(4, "Four", "Studio A2"),
+            Credited(5, "Five", "Studio A2"),
+            Credited(6, "Six", "Studio Bb"),
+            Credited(7, "Seven", "studio ba"),
+            // A starts-with match beats a contains match, however many anime the second has.
+            Credited(8, "Eight", "Anim Works"),
+            Credited(9, "Nine", "Big Anim"),
+            Credited(10, "Ten", "Big Anim"),
+            Credited(11, "Eleven", "Big Anim"),
+        };
+        var service = CreateService(db, localIndex: index);
+
+        Assert.Equal("Studio A2", StudioRow(await service.SearchAsync("studio a", limit: 5, includeLive: false, includeStudios: true)).Name);
+        Assert.Equal("studio ba", StudioRow(await service.SearchAsync("studio b", limit: 5, includeLive: false, includeStudios: true)).Name);
+        Assert.Equal("Anim Works", StudioRow(await service.SearchAsync("anim", limit: 5, includeLive: false, includeStudios: true)).Name);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ANameNothingStoredCreditsIsNeverSuggested()
+    {
+        using var db = CreateDb();
+        var index = new List<AnimeTitleProjection>
+        {
+            new(1, "Mappa Monogatari", null, null, 1), // studios never given
+            Credited(2, "Cowboy Bebop", "Sunrise"),
+            Credited(3, "Nothing Credited"), // MyAnimeList credits none
+        };
+        var service = CreateService(db, localIndex: index);
+
+        var rows = await service.SearchAsync("mappa", limit: 5, includeLive: false, includeStudios: true);
+
+        Assert.DoesNotContain(rows, r => r.Kind == "studio");
+        Assert.Equal([1], rows.Select(r => r.Id));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    public async Task SearchAsync_AStudioSeriesAndAnimeShareTheFiveRows(bool includeLive, int seriesCount)
+    {
+        using var db = CreateDb();
+        AddSeries(db, rootAnimeId: 201, rootTitle: "Mappa Saga One", rootPopularityRank: 1);
+        if (seriesCount == 2)
+            AddSeries(db, rootAnimeId: 202, rootTitle: "Mappa Saga Two", rootPopularityRank: 2);
+        await db.SaveChangesAsync();
+        var index = Enumerable.Range(1, 8).Select(i => Credited(i, $"Mappa Title {i}", "MAPPA")).ToList();
+        var service = CreateService(db, localIndex: index);
+
+        var rows = await service.SearchAsync("mappa", limit: 5, includeLive: includeLive, includeStudios: true);
+
+        Assert.Equal(5, rows.Count);
+        Assert.Equal("studio", rows[0].Kind);
+        Assert.Equal(8, rows[0].AnimeCount);
+        Assert.Equal(Enumerable.Repeat("series", seriesCount), rows.Skip(1).Take(seriesCount).Select(r => r.Kind));
+        Assert.All(rows.Skip(1 + seriesCount), r => Assert.Equal("anime", r.Kind));
+    }
+
+    [Theory]
+    [InlineData("mappa")]
+    [InlineData("deen")]
+    [InlineData("\"bones\"")]
+    [InlineData("title")]
+    public async Task SearchAsync_WithoutStudiosTheRowsAreWhatTheyWere(string query)
+    {
+        using var db = CreateDb();
+        AddSeries(db, rootAnimeId: 201, rootTitle: "Mappa Saga", rootPopularityRank: 1);
+        await db.SaveChangesAsync();
+        List<AnimeTitleProjection> withStudios =
+        [
+            Credited(1, "Mappa Title", "MAPPA"),
+            Credited(2, "Deen Title", "Studio Deen"),
+            Credited(3, "Bones", "Bones"),
+            Credited(4, "Another Title", "MAPPA", "Bones"),
+        ];
+        // The same anime as the index held before it carried studios.
+        var withoutStudios = withStudios.Select(r => r with { Studios = null }).ToList();
+
+        var before = await CreateService(db, localIndex: withoutStudios).SearchAsync(query, limit: 5, includeLive: true);
+        var notAsked = await CreateService(db, localIndex: withStudios).SearchAsync(query, limit: 5, includeLive: true);
+        var askedNot = await CreateService(db, localIndex: withStudios).SearchAsync(query, limit: 5, includeLive: true, includeStudios: false);
+        var localNotAsked = await CreateService(db, localIndex: withStudios).SearchAsync(query, limit: 5, includeLive: false);
+
+        Assert.NotEmpty(before);
+        Assert.Equal(before, notAsked);
+        Assert.Equal(before, askedNot);
+        Assert.Equal(before, localNotAsked);
+        Assert.DoesNotContain(notAsked, r => r.Kind == "studio" || r.Name is not null || r.AnimeCount is not null);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AStudioStoredAfterAnInvalidateIsSuggestedOnTheNextQuery()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Cowboy Bebop", Studios = ["Sunrise"] });
+        await db.SaveChangesAsync();
+        var searchIndex = new AnimeSearchIndexCache(new FakeScopeFactory(db));
+        var service = CreateService(db, searchIndex: searchIndex);
+
+        Assert.DoesNotContain(await service.SearchAsync("mappa", limit: 5, includeLive: false, includeStudios: true), r => r.Kind == "studio");
+
+        // A listing gives a stored anime its studios.
+        var stored = await db.AnimeMetadata.SingleAsync(a => a.Id == 1);
+        stored.Studios = ["Sunrise", "MAPPA"];
+        await db.SaveChangesAsync();
+
+        // Not before the write is announced: the index answers from its generation.
+        Assert.DoesNotContain(await service.SearchAsync("mappa", limit: 5, includeLive: false, includeStudios: true), r => r.Kind == "studio");
+
+        searchIndex.Invalidate();
+
+        var studio = StudioRow(await service.SearchAsync("mappa", limit: 5, includeLive: false, includeStudios: true));
+        Assert.Equal("MAPPA", studio.Name);
+        Assert.Equal(1, studio.AnimeCount);
+    }
+
     // --- cache-type-ahead-search-index tasks.md 6.3: a real writer, the real cache and the real search path together ---
 
     [Fact]

@@ -40,7 +40,8 @@ public class AnimeSearchService(
     private sealed record SearchCandidate(int Id, string Title, string? EnglishTitle, string? PictureUrl, int? PopularityRank);
 
     public async Task<List<AnimeSearchResultDto>> SearchAsync(
-        string query, int limit, bool includeLive, bool includeSeries = true, CancellationToken ct = default)
+        string query, int limit, bool includeLive, bool includeSeries = true, bool includeStudios = false,
+        CancellationToken ct = default)
     {
         var (term, exact) = SearchQuery.Parse(query);
         // A term that normalizes to nothing (e.g. "!!!") must match nothing,
@@ -114,15 +115,25 @@ public class AnimeSearchService(
         if (includeLive)
             ScheduleSeriesBuildForTopMatch(term, rankedAnime.FirstOrDefault()?.Id, seriesIndex);
 
+        // At most one studio, in the first row, matched from stored studio names
+        // alone, so both stages carry the same one (add-studio-pages design.md D9).
+        // Only a caller that asks gets it, so Guess the Anime's and Settings' rows
+        // are untouched.
+        List<AnimeSearchResultDto> studioRows = [];
+        if (includeStudios && limit > 0
+            && StudioSearchIndex.Best(await searchIndex.GetStudiosAsync(ct), term, exact) is { } studio)
+            studioRows.Add(AnimeSearchResultDto.ForStudio(studio.Name, studio.AnimeCount));
+
         // Leaving series out is the caller's choice and costs the build above
         // nothing: the build is part of how the search works, not of what it
         // lists (add-guess-the-anime design.md D7).
         var seriesRows = includeSeries
-            ? seriesIndex.Match(term, exact).Take(Math.Min(MaxSeriesRowsInDropdown, limit)).ToList()
+            ? seriesIndex.Match(term, exact).Take(Math.Min(MaxSeriesRowsInDropdown, limit - studioRows.Count)).ToList()
             : [];
-        var animeRows = rankedAnime.Take(Math.Max(limit - seriesRows.Count, 0));
+        var animeRows = rankedAnime.Take(Math.Max(limit - studioRows.Count - seriesRows.Count, 0));
 
-        return seriesRows.Select(AnimeSearchResultDto.ForSeries)
+        return studioRows
+            .Concat(seriesRows.Select(AnimeSearchResultDto.ForSeries))
             .Concat(animeRows.Select(c => AnimeSearchResultDto.ForAnime(c.Id, c.Title, c.EnglishTitle, c.PictureUrl)))
             .ToList();
     }

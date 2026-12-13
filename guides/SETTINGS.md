@@ -39,11 +39,12 @@ stays until you update.
 - **Always show MAL scores for completed and dropped shows**: when you hide
   scores with the navbar's toggle, the scores of shows you've finished or
   dropped stay visible.
-- **Hide NSFW**: leaves Rx-rated titles out of seasons, years and the games, and
-  out of the anime only the other list has when you compare lists. A song video
-  marked NSFW waits until you ask for it, and Guess the Opening/Ending leaves
-  those songs out (see [ANIMETHEMES.md](ANIMETHEMES.md)). My list, search and
-  the other pages still show every title.
+- **Hide NSFW**: leaves Rx-rated titles out of seasons, years and the games, out
+  of studio pages unless they're in your list, and out of the anime only the
+  other list has when you compare lists. A song video marked NSFW waits until
+  you ask for it, and Guess the Opening/Ending leaves those songs out (see
+  [ANIMETHEMES.md](ANIMETHEMES.md)). My list, search and the other pages still
+  show every title.
 
 Both are saved in your browser, so each browser keeps its own.
 

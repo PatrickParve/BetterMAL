@@ -107,6 +107,26 @@ public class AnimeDetailServiceTests
         Assert.Equal([1], refresh.Calls);
     }
 
+    // add-studio-pages task 1.3 (design.md D2): a listing now stores the anime's studios, and the
+    // anime still counts as never fully fetched, so its detail page's first visit fetches in full.
+    [Fact]
+    public async Task GetDetailAsync_AListingOnlyAnimeHoldingItsStudiosIsStillFetchedInFull()
+    {
+        using var db = CreateDb();
+        var node = CompareTestKit.ListingNode(1);
+        node.Studios = [new AnimeTracker.Api.Services.Mal.Dto.MalStudio { Id = 569, Name = "MAPPA" }];
+        var row = CompareTestKit.ListingRow(node);
+        Assert.Equal(["MAPPA"], row.Studios);
+        Assert.Equal(default, row.LastSyncedAt);
+        db.AnimeMetadata.Add(row);
+        await db.SaveChangesAsync();
+        var refresh = new FakeMetadataRefreshService(db);
+
+        await CreateService(db, refresh).GetDetailAsync(1);
+
+        Assert.Equal([1], refresh.Calls);
+    }
+
     [Fact]
     public async Task GetDetailAsync_AiringTier_JustInsideTtlServesCache()
     {

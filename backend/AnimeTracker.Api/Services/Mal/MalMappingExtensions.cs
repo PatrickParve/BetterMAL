@@ -95,10 +95,18 @@ public static class MalMappingExtensions
     /// <summary>Every studio MAL credits the node with, in MAL's order, skipping
     /// blank names. Null when the node carries no studios field at all; empty
     /// when MAL credits none.</summary>
-    private static List<string>? StudioNames(this MalAnimeNode node) => node.Studios?
-        .Select(s => s.Name)
-        .Where(name => !string.IsNullOrWhiteSpace(name))
+    private static List<MalStudio>? CreditedStudios(this MalAnimeNode node) => node.Studios?
+        .Where(studio => !string.IsNullOrWhiteSpace(studio.Name))
         .ToList();
+
+    /// <summary>Writes the studios' names and their MyAnimeList ids together, from one
+    /// filtered list, so the two lists always line up (add-studio-pages design.md D11):
+    /// a blank name drops its id with it. The one writer of both columns.</summary>
+    private static void WriteStudiosTo(this List<MalStudio>? studios, AnimeMetadata target)
+    {
+        target.Studios = studios?.Select(studio => studio.Name).ToList();
+        target.MalStudioIds = studios?.Select(studio => studio.Id).ToList();
+    }
 
     /// <summary>Builds a new cached metadata row from a MAL anime node.</summary>
     public static AnimeMetadata ToAnimeMetadata(this MalAnimeNode node, DateTimeOffset now)
@@ -135,7 +143,7 @@ public static class MalMappingExtensions
         target.ResolveTotalEpisodes();
         target.AiredFrom = ParseMalDate(node.StartDate);
         target.AiredTo = ParseMalDate(node.EndDate);
-        target.Studios = node.StudioNames();
+        node.CreditedStudios().WriteStudiosTo(target);
         target.BroadcastDayOfWeek = node.Broadcast?.DayOfTheWeek;
         target.BroadcastTime = ParseMalTime(node.Broadcast?.StartTime);
         target.PopularityRank = node.Popularity;
@@ -184,7 +192,8 @@ public static class MalMappingExtensions
     }
 
     /// <summary>Builds a new cached metadata row from a lean listing node
-    /// (Season/Top-Anime browsing).</summary>
+    /// (Season/Top-Anime browsing), with the studios the node carries; a node
+    /// without the field leaves them null (see <see cref="ApplyLeanTo"/>).</summary>
     public static AnimeMetadata ToLeanAnimeMetadata(this MalAnimeNode node, DateTimeOffset now)
     {
         var metadata = new AnimeMetadata { Id = node.Id, Title = node.Title };
@@ -203,7 +212,7 @@ public static class MalMappingExtensions
         metadata.AiringStatus = node.Status;
         metadata.AiredFrom = ParseMalDate(node.StartDate);
         metadata.AiredTo = ParseMalDate(node.EndDate);
-        metadata.Studios = node.StudioNames();
+        node.CreditedStudios().WriteStudiosTo(metadata);
         metadata.BroadcastDayOfWeek = node.Broadcast?.DayOfTheWeek;
         metadata.BroadcastTime = ParseMalTime(node.Broadcast?.StartTime);
         metadata.Genres = node.Genres?.Select(g => g.Name).ToList();
@@ -214,13 +223,20 @@ public static class MalMappingExtensions
     }
 
     /// <summary>Lean upsert: writes only listing-page fields (title, picture,
-    /// episode count, type, score, rank/popularity) and never touches rich
-    /// detail-page fields (airing status/dates, studios, broadcast, genres,
+    /// episode count, type, score, rank/popularity) and the studios, and never
+    /// touches rich detail-page fields (airing status/dates, broadcast, genres,
     /// synopsis, background, related anime) or <see cref="AnimeMetadata.LastSyncedAt"/> —
     /// so a Season/Top-Anime browse can never clobber richer data a full
     /// detail fetch already populated on the same row. `Rating` is written here
     /// too — it's in both the lean and full field sets, so this always has a
-    /// real value rather than clobbering one with null.</summary>
+    /// real value rather than clobbering one with null.
+    ///
+    /// <para>Studios, with their MyAnimeList ids, are written whenever the node
+    /// carries the field, which every listing asks for (add-studio-pages design.md
+    /// D2, D11): the list is the one a full fetch writes, from the same MyAnimeList
+    /// data, so it never replaces better data with worse. A node without the field
+    /// changes neither, so an answer that didn't ask for studios leaves the stored
+    /// ones alone.</para></summary>
     public static void ApplyLeanTo(this MalAnimeNode node, AnimeMetadata target, DateTimeOffset now)
     {
         target.Title = node.Title;
@@ -239,14 +255,26 @@ public static class MalMappingExtensions
         target.ResolveTotalEpisodes();
         target.PopularityRank = node.Popularity;
         target.Rank = node.Rank;
+        node.ApplyStudiosTo(target);
         target.LastScoreSyncedAt = now;
+    }
+
+    /// <summary>Writes the studios the node carries, with their MyAnimeList ids, as a listing
+    /// writes them: when the node has no studios field, nothing changes. Shared by
+    /// <see cref="ApplyLeanTo"/> and the read a studio's MyAnimeList link makes of one anime
+    /// (<see cref="AnimeTracker.Api.Services.Studios.MalStudioLinkResolver"/>), which must
+    /// touch nothing else on the row.</summary>
+    public static void ApplyStudiosTo(this MalAnimeNode node, AnimeMetadata target)
+    {
+        if (node.Studios is not null)
+            node.CreditedStudios().WriteStudiosTo(target);
     }
 
     /// <summary>What the compare page's fetch adds to an anime's record (add-compare-stats
     /// design.md D5), from a node read with <see cref="IMalCompareClient"/>'s fields:
     /// <list type="bullet">
-    /// <item>Genres and studios, written as a full fetch writes them, but as empty lists when
-    /// the node holds none. A stored list, even an empty one, is what marks the anime as
+    /// <item>Genres and studios (with the studios' MyAnimeList ids), written as a full fetch
+    /// writes them, but as empty lists when the node holds none. A stored list, even an empty one, is what marks the anime as
     /// fetched for its details, so it is never fetched for them again.</item>
     /// <item>The episode length and premiere date, only where the record has none.</item>
     /// </list>
@@ -255,7 +283,7 @@ public static class MalMappingExtensions
     public static void ApplyCompareDetailsTo(this MalAnimeNode node, AnimeMetadata target)
     {
         target.Genres = node.Genres?.Select(g => g.Name).ToList() ?? [];
-        target.Studios = node.StudioNames() ?? [];
+        (node.CreditedStudios() ?? []).WriteStudiosTo(target);
         target.AverageEpisodeDurationSeconds ??= node.AverageEpisodeDuration;
         target.AiredFrom ??= ParseMalDate(node.StartDate);
     }

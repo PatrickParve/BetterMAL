@@ -2,6 +2,7 @@ using System.Text.Json;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Dto;
+using AnimeTracker.Api.Services.Studios;
 using AnimeTracker.Api.Tests.Data.Repositories;
 
 namespace AnimeTracker.Api.Tests.Services.Mal;
@@ -284,16 +285,107 @@ public class MalMappingExtensionsTests
         Assert.Equal("finished_airing", anime.AiringStatus); // rich/detail-only field, untouched by a lean upsert
     }
 
+    // --- add-studio-pages tasks 1.1/1.2 (design.md D2): a listing writes the studios it carries ---
+
     [Fact]
-    public void ApplyLeanToLeavesTheStoredStudiosAlone()
+    public void ApplyLeanToReplacesTheStoredStudiosWithTheListingsOwn()
     {
+        // Was ApplyLeanToLeavesTheStoredStudiosAlone: a listing now writes the studios it
+        // carries, the same list a full fetch writes from the same MyAnimeList data.
         var anime = new AnimeMetadata { Id = 1, Title = "T", Studios = ["Bones", "Aniplex"] };
         var node = NodeWithMainPicture("https://mal/main.jpg");
         node.Studios = [new MalStudio { Id = 9, Name = "Someone Else" }];
 
         node.ApplyLeanTo(anime, DateTimeOffset.UtcNow);
 
+        Assert.Equal(["Someone Else"], anime.Studios);
+    }
+
+    [Fact]
+    public void ApplyLeanToWritesEveryCreditedStudioInMalOrderAndSkipsABlankName()
+    {
+        var anime = new AnimeMetadata { Id = 1, Title = "T" }; // stored from a listing before this change
+        var node = NodeWithMainPicture("https://mal/main.jpg");
+        node.Studios =
+        [
+            new MalStudio { Id = 569, Name = "MAPPA" },
+            new MalStudio { Id = 7, Name = "  " },
+            new MalStudio { Id = 200, Name = "Tezuka Productions" },
+        ];
+
+        node.ApplyLeanTo(anime, DateTimeOffset.UtcNow);
+
+        Assert.Equal(["MAPPA", "Tezuka Productions"], anime.Studios);
+    }
+
+    [Fact]
+    public void ApplyLeanToWritesAnEmptyListWhenMalCreditsNoStudio()
+    {
+        var anime = new AnimeMetadata { Id = 1, Title = "T", Studios = ["Old Studio"] };
+        var node = NodeWithMainPicture("https://mal/main.jpg");
+        node.Studios = [];
+
+        node.ApplyLeanTo(anime, DateTimeOffset.UtcNow);
+
+        Assert.NotNull(anime.Studios);
+        Assert.Empty(anime.Studios);
+    }
+
+    [Fact]
+    public void ApplyLeanToLeavesTheStoredStudiosAloneWhenTheNodeHasNoStudiosField()
+    {
+        List<string> stored = ["Bones", "Aniplex"];
+        var anime = new AnimeMetadata { Id = 1, Title = "T", Studios = stored };
+        var node = NodeWithMainPicture("https://mal/main.jpg"); // an answer that didn't ask for studios
+        Assert.Null(node.Studios);
+
+        node.ApplyLeanTo(anime, DateTimeOffset.UtcNow);
+
+        Assert.Same(stored, anime.Studios);
         Assert.Equal(["Bones", "Aniplex"], anime.Studios);
+    }
+
+    [Fact]
+    public void ALeanRowCarriesTheStudiosAndOneFromANodeWithoutThemHasNone()
+    {
+        var node = NodeWithMainPicture("https://mal/main.jpg");
+        node.Studios = [new MalStudio { Id = 4, Name = "Bones" }, new MalStudio { Id = 6, Name = "Aniplex" }];
+
+        Assert.Equal(["Bones", "Aniplex"], node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow).Studios);
+        Assert.Null(NodeWithMainPicture("https://mal/main.jpg").ToLeanAnimeMetadata(DateTimeOffset.UtcNow).Studios);
+    }
+
+    [Fact]
+    public void ApplyLeanToChangesNoColumnButTheLeanFieldsAndTheStudios()
+    {
+        // Every column distinctive, and a node differing from it in every field, the rich ones
+        // included: a lean write of anything but the listing's own fields and the studios shows.
+        var target = AnimeMetadataFixture.FullyPopulatedAnime(7);
+        var before = ColumnValues(target);
+        var now = new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
+
+        EveryFieldNode().ApplyLeanTo(target, now);
+
+        var after = ColumnValues(target);
+        string[] written =
+        [
+            nameof(AnimeMetadata.Title), nameof(AnimeMetadata.EnglishTitle), nameof(AnimeMetadata.MalPictureUrl),
+            nameof(AnimeMetadata.PictureUrl), nameof(AnimeMetadata.MalScore), nameof(AnimeMetadata.MediaType),
+            nameof(AnimeMetadata.Rating), nameof(AnimeMetadata.MalTotalEpisodes), nameof(AnimeMetadata.TotalEpisodes),
+            nameof(AnimeMetadata.PopularityRank), nameof(AnimeMetadata.Rank), nameof(AnimeMetadata.LastScoreSyncedAt),
+            nameof(AnimeMetadata.Studios), nameof(AnimeMetadata.MalStudioIds),
+        ];
+        foreach (var (column, value) in before)
+        {
+            if (written.Contains(column))
+                continue;
+            Assert.True(value == after[column], $"{column} was {value} and is now {after[column]}");
+        }
+        Assert.Equal(["Bones"], target.Studios);
+        Assert.Equal([4], target.MalStudioIds);
+        Assert.Equal("Other title", target.Title);
+        Assert.Equal(now, target.LastScoreSyncedAt);
+        Assert.Empty(target.RelatedAnime);
     }
 
     [Fact]
@@ -508,8 +600,8 @@ public class MalMappingExtensionsTests
     public void CompareDetailsChangeNoOtherColumn()
     {
         // Every column distinctive, and a node differing from it in every field: a write of
-        // any column but the genres and studios shows. The fixture holds an episode length
-        // and a premiere date, so both must be kept too.
+        // any column but the genres and studios (names and ids) shows. The fixture holds an
+        // episode length and a premiere date, so both must be kept too.
         var target = AnimeMetadataFixture.FullyPopulatedAnime(7);
         var before = ColumnValues(target);
 
@@ -518,13 +610,156 @@ public class MalMappingExtensionsTests
         var after = ColumnValues(target);
         foreach (var (column, value) in before)
         {
-            if (column is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.Studios))
+            if (column is nameof(AnimeMetadata.Genres) or nameof(AnimeMetadata.Studios) or nameof(AnimeMetadata.MalStudioIds))
                 continue;
             Assert.True(value == after[column], $"{column} was {value} and is now {after[column]}");
         }
         Assert.Equal(["Action"], target.Genres);
         Assert.Equal(["Bones"], target.Studios);
+        Assert.Equal([4], target.MalStudioIds);
         Assert.Empty(target.RelatedAnime);
+    }
+
+    // --- MyAnimeList studio ids (add-studio-pages task 1.5, design.md D11) ---
+
+    /// <summary>Runs one of the four writers of an anime's studios over
+    /// <paramref name="node"/>: a full fetch, setup's basic row, a listing and the compare
+    /// page's fetch. Each writes into a row that already holds studios with ids, except the
+    /// basic row, which is new.</summary>
+    private static AnimeMetadata WriteWith(string writer, MalAnimeNode node)
+    {
+        var now = DateTimeOffset.UtcNow;
+        AnimeMetadata Stored() => new() { Id = node.Id, Title = "T", Studios = ["Old Studio"], MalStudioIds = [1] };
+        switch (writer)
+        {
+            case "full fetch":
+                var full = Stored();
+                node.ApplyTo(full, now);
+                return full;
+            case "basic row":
+                return node.ToBasicAnimeMetadata(now);
+            case "listing":
+                var listed = Stored();
+                node.ApplyLeanTo(listed, now);
+                return listed;
+            case "compare fetch":
+                var compared = Stored();
+                node.ApplyCompareDetailsTo(compared);
+                return compared;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(writer), writer, null);
+        }
+    }
+
+    [Theory]
+    [InlineData("full fetch")]
+    [InlineData("basic row")]
+    [InlineData("listing")]
+    [InlineData("compare fetch")]
+    public void EachWriterKeepsTheStudiosIdsInTheNamesOrder(string writer)
+    {
+        var node = ListNode();
+        node.Studios = [new MalStudio { Id = 569, Name = "MAPPA" }, new MalStudio { Id = 200, Name = "Tezuka Productions" }];
+
+        var row = WriteWith(writer, node);
+
+        Assert.Equal(["MAPPA", "Tezuka Productions"], row.Studios);
+        Assert.Equal([569, 200], row.MalStudioIds);
+        Assert.Equal(569, MalStudioIdReader.IdOf(row.Studios, row.MalStudioIds, "MAPPA"));
+        Assert.Equal(200, MalStudioIdReader.IdOf(row.Studios, row.MalStudioIds, "Tezuka Productions"));
+    }
+
+    [Theory]
+    [InlineData("full fetch")]
+    [InlineData("basic row")]
+    [InlineData("listing")]
+    [InlineData("compare fetch")]
+    public void EachWriterDropsABlankNamesIdWithItSoTheListsStayAligned(string writer)
+    {
+        var node = ListNode();
+        node.Studios =
+        [
+            new MalStudio { Id = 11, Name = "Madhouse" },
+            new MalStudio { Id = 99, Name = " " },
+            new MalStudio { Id = 12, Name = "Studio B" },
+        ];
+
+        var row = WriteWith(writer, node);
+
+        Assert.Equal(["Madhouse", "Studio B"], row.Studios);
+        Assert.Equal([11, 12], row.MalStudioIds);
+        Assert.Equal(12, MalStudioIdReader.IdOf(row.Studios, row.MalStudioIds, "Studio B"));
+    }
+
+    [Theory]
+    [InlineData("full fetch")]
+    [InlineData("basic row")]
+    [InlineData("listing")]
+    [InlineData("compare fetch")]
+    public void EachWriterWritesAnEmptyIdListBesideAnEmptyStudioList(string writer)
+    {
+        var node = ListNode();
+        node.Studios = [];
+
+        var row = WriteWith(writer, node);
+
+        Assert.NotNull(row.Studios);
+        Assert.Empty(row.Studios);
+        Assert.NotNull(row.MalStudioIds);
+        Assert.Empty(row.MalStudioIds);
+    }
+
+    [Fact]
+    public void AListingWithoutStudiosLeavesBothListsAlone()
+    {
+        List<string> names = ["Bones", "Aniplex"];
+        List<int> ids = [4, 6];
+        var anime = new AnimeMetadata { Id = 1, Title = "T", Studios = names, MalStudioIds = ids };
+
+        NodeWithMainPicture("https://mal/main.jpg").ApplyLeanTo(anime, DateTimeOffset.UtcNow);
+
+        Assert.Same(names, anime.Studios);
+        Assert.Same(ids, anime.MalStudioIds);
+        Assert.Equal([4, 6], anime.MalStudioIds);
+    }
+
+    [Fact]
+    public void ACompareFetchWithoutStudiosWritesEmptyListsForBoth()
+    {
+        var anime = new AnimeMetadata { Id = 1, Title = "T" };
+
+        new MalAnimeNode { Id = 1, Title = "T" }.ApplyCompareDetailsTo(anime);
+
+        Assert.Equal([], anime.Studios!);
+        Assert.Equal([], anime.MalStudioIds!);
+    }
+
+    [Fact]
+    public void TheIdReaderAnswersNoIdForARowWhoseListsDifferInLength()
+    {
+        Assert.Null(MalStudioIdReader.IdOf(["MAPPA", "Tezuka Productions"], [569], "MAPPA"));
+        Assert.Null(MalStudioIdReader.IdOf(["MAPPA"], [569, 200], "MAPPA"));
+        Assert.Null(MalStudioIdReader.IdOf(["MAPPA"], [], "MAPPA"));
+        Assert.Equal(569, MalStudioIdReader.IdOf(["MAPPA"], [569], "MAPPA"));
+    }
+
+    [Fact]
+    public void TheIdReaderAnswersNoIdForARowStoredBeforeIdsWereKept()
+    {
+        Assert.Null(MalStudioIdReader.IdOf(["MAPPA"], null, "MAPPA"));
+        Assert.Null(MalStudioIdReader.IdOf(null, null, "MAPPA"));
+    }
+
+    [Fact]
+    public void TheIdReaderMatchesTheNameExactly()
+    {
+        List<string> names = ["Studio Deen", "Studio Pierrot"];
+        List<int> ids = [37, 1];
+
+        Assert.Equal(37, MalStudioIdReader.IdOf(names, ids, "Studio Deen"));
+        Assert.Null(MalStudioIdReader.IdOf(names, ids, "Studio DEEN"));
+        Assert.Null(MalStudioIdReader.IdOf(names, ids, "Pierrot"));
+        Assert.Null(MalStudioIdReader.IdOf(names, ids, "Madhouse"));
     }
 
     /// <summary>Every field set, each to a value no column of

@@ -508,6 +508,90 @@ public class SeasonBrowseServiceTests
         Assert.Equal(new DateOnly(2026, 7, 12), stored.AiredFrom);
     }
 
+    // --- add-studio-pages task 1.2 (design.md D2): a listing stores the studios it carries ---
+
+    private static MalAnimeListEdge StudioEdge(int id, params string[] studios)
+    {
+        var edge = SeasonEdge(id, 2027, "winter", numEpisodes: 12, startDate: "2027-01-12");
+        edge.Node.Studios = studios.Select((name, index) => new MalStudio { Id = 500 + index, Name = name }).ToList();
+        return edge;
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ANotYetSeenAnimeIsStoredWithItsStudios()
+    {
+        using var db = CreateDb();
+
+        await CreateService(db, new FakeMalClient([StudioEdge(1, "MAPPA", "Tezuka Productions")])).RefreshAsync(2027, "winter");
+
+        var stored = await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 1);
+        Assert.Equal(["MAPPA", "Tezuka Productions"], stored.Studios);
+        Assert.Equal(default, stored.LastSyncedAt); // still never fully fetched
+    }
+
+    [Fact]
+    public async Task RefreshAsync_AListingOnlyRowGainsTheStudiosItsListingCarries()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new MalAnimeNode { Id = 1, Title = "Anime 1", MediaType = "tv" }
+            .ToLeanAnimeMetadata(DateTimeOffset.UtcNow.AddDays(-30))); // stored before listings kept studios
+        await db.SaveChangesAsync();
+        Assert.Null((await db.AnimeMetadata.AsNoTracking().SingleAsync()).Studios);
+
+        await CreateService(db, new FakeMalClient([StudioEdge(1, "MAPPA", "Tezuka Productions")])).RefreshAsync(2027, "winter");
+
+        var stored = await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 1);
+        Assert.Equal(["MAPPA", "Tezuka Productions"], stored.Studios);
+        Assert.Equal(default, stored.LastSyncedAt);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_AFullyFetchedRowsStudiosAreReplacedWithTheListingsAndItsDetailsKept()
+    {
+        using var db = CreateDb();
+        var fetchedAt = DateTimeOffset.UtcNow.AddDays(-60);
+        db.AnimeMetadata.Add(new AnimeMetadata
+        {
+            Id = 1, Title = "Anime 1", Studios = ["Old Studio"], Genres = ["Action"], Synopsis = "Kept",
+            AiringStatus = "currently_airing", LastSyncedAt = fetchedAt,
+        });
+        await db.SaveChangesAsync();
+
+        await CreateService(db, new FakeMalClient([StudioEdge(1, "MAPPA")])).RefreshAsync(2027, "winter");
+
+        var stored = await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 1);
+        Assert.Equal(["MAPPA"], stored.Studios);
+        Assert.Equal(["Action"], stored.Genres);
+        Assert.Equal("Kept", stored.Synopsis);
+        Assert.Equal("currently_airing", stored.AiringStatus);
+        Assert.Equal(fetchedAt, stored.LastSyncedAt);
+    }
+
+    // The update detector's snapshot holds no studios, so a listing that changes nothing else
+    // about an anime of my list, even one fully fetched with relations, is news to nobody.
+    [Fact]
+    public async Task RefreshAsync_AListingThatChangesOnlyTheStudiosRecordsNoUpdateNoDiscoveryAndNoScore()
+    {
+        using var db = CreateDb();
+        var anime = new AnimeMetadata
+        {
+            Id = 1, Title = "Anime 1", MediaType = "tv", AiringStatus = "currently_airing",
+            MalTotalEpisodes = 12, TotalEpisodes = 12, AiredFrom = new DateOnly(2027, 1, 12),
+            Studios = ["Old Studio"], LastSyncedAt = DateTimeOffset.UtcNow.AddDays(-60),
+        };
+        anime.RelatedAnime.Add(new AnimeRelatedAnime { AnimeId = 1, RelatedAnimeId = 2, RelationType = "sequel", Title = "Anime 2" });
+        db.AnimeMetadata.Add(anime);
+        db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Status = WatchStatus.Watching });
+        await db.SaveChangesAsync();
+
+        await CreateService(db, new FakeMalClient([StudioEdge(1, "MAPPA", "Tezuka Productions")])).RefreshAsync(2027, "winter");
+
+        Assert.Equal(["MAPPA", "Tezuka Productions"], (await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 1)).Studios);
+        Assert.Empty(await db.AnimeUpdates.ToListAsync());
+        Assert.Empty(await db.RelationDiscoveries.ToListAsync());
+        Assert.Empty(await db.AnimeScoreRecords.ToListAsync());
+    }
+
     // --- cache-type-ahead-search-index tasks.md 5.2: a browse invalidates the search index ---
 
     [Fact]

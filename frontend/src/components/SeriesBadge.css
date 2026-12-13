@@ -26,3 +26,11 @@
   background: var(--accent-bg);
   color: var(--accent);
 }
+
+/* The studio suggestion's badge: the same pill in the studio family's pink, as the
+   studio page's title and Top studios wear it (add-studio-pages design.md D9). */
+.series-badge--studio .series-badge__pill {
+  border-color: var(--family-studio-border);
+  background: var(--family-studio-bg);
+  color: var(--family-studio-from);
+}

@@ -92,3 +92,87 @@
 .ranking-overlay__poster-placeholder {
   border: 1px solid var(--border);
 }
+
+/* On a phone a row sets its figure beneath its name, so the name has room to wrap
+   between words and the posters stay inside the row. A genre's or a studio's row
+   keeps two posters there, as their names run to long single words ("Entertainment",
+   "Psychological"); a season's or a year's keeps its three. */
+@media (max-width: 480px) {
+  .ranking-overlay__link {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'rank label posters'
+      'rank meta posters';
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 0;
+  }
+
+  .ranking-overlay__rank {
+    grid-area: rank;
+  }
+
+  .ranking-overlay__label {
+    grid-area: label;
+    overflow-wrap: break-word;
+  }
+
+  .ranking-overlay__meta {
+    grid-area: meta;
+    font-size: 12px;
+  }
+
+  .ranking-overlay__posters {
+    grid-area: posters;
+  }
+
+  .ranking-overlay.family--genre .ranking-overlay__posters > :nth-child(n + 3),
+  .ranking-overlay.family--studio .ranking-overlay__posters > :nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/* The row of the page the overlay was opened on (a studio page's own studio,
+   add-studio-pages design.md D12): drawn in the family's band, as the overlay's
+   title is, so it stands out wherever it falls in the list. It stays lit under
+   the pointer; following it only closes the overlay. */
+.ranking-overlay__link--current,
+.ranking-overlay__link--current:hover,
+.ranking-overlay__link--current:focus-visible {
+  background-image: linear-gradient(135deg, var(--fam-from), var(--fam-to));
+  border-color: transparent;
+  color: var(--fam-ink);
+}
+
+.ranking-overlay__link--current .ranking-overlay__rank,
+.ranking-overlay__link--current .ranking-overlay__meta {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.ranking-overlay__link--current .ranking-overlay__label {
+  font-weight: 700;
+}
+
+/* Keyboard focus on it can't be told by the fill it already has, so it takes a ring. */
+.ranking-overlay__link--current:focus-visible {
+  outline: 2px solid var(--fam-from);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .ranking-overlay__link--current {
+    background-image: none;
+    border: 2px solid Highlight;
+  }
+}
+
+/* The studio page's order tabs and the overlay's state lines sit at the list's
+   own width. */
+.ranking-overlay__status {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text);
+}

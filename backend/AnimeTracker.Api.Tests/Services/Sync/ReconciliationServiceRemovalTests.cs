@@ -223,6 +223,22 @@ public class ReconciliationServiceRemovalTests
         Assert.NotNull(await db.UserAnimeEntries.AsNoTracking().SingleOrDefaultAsync(e => e.AnimeId == 1));
     }
 
+    // add-studio-pages task 1.2 (design.md D2): a list check's new record is stored as a
+    // listing stores one, studios included.
+    [Fact]
+    public async Task ARunThatDiscoversAnUncachedAnimeStoresItsStudios()
+    {
+        using var db = CreateDb();
+        var edge = RemoteEdge(1);
+        edge.Node.Studios = [new MalStudio { Id = 569, Name = "MAPPA" }, new MalStudio { Id = 200, Name = "Tezuka Productions" }];
+
+        await new ReconciliationService(new FakeMalClient([edge]), db, new ReconciliationRunGate(), new FakeAnimeSearchIndex(), new RecordingNewEntryRefreshTrigger(), NullLogger<ReconciliationService>.Instance).RunAsync();
+
+        var stored = await db.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 1);
+        Assert.Equal(["MAPPA", "Tezuka Productions"], stored.Studios);
+        Assert.Equal(default, stored.LastSyncedAt);
+    }
+
     // --- cache-type-ahead-search-index tasks.md 5.2: a run invalidates the search index ---
 
     [Fact]
