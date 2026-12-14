@@ -35,6 +35,7 @@ using AnimeTracker.Api.Services.Sync;
 using AnimeTracker.Api.Services.Tmdb;
 using AnimeTracker.Api.Services.Transfer;
 using AnimeTracker.Api.Services.Updates;
+using AnimeTracker.Api.Services.Wrapped;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 
@@ -329,6 +330,14 @@ builder.Services.AddScoped<IProfileWatchingDaysService, ProfileWatchingDaysServi
 // --- Recap ---
 builder.Services.AddScoped<IRecapService, RecapService>();
 builder.Services.AddScoped<IRecapAvailabilityService, RecapAvailabilityService>();
+
+// --- Year's Wrapped (spec `year-wrapped`) ---
+// The period is read by the recap's own reader, so the two agree on what a period holds.
+// Stored data alone: the songs come from the stored AnimeThemes catalogue, and the browser
+// plays them straight from AnimeThemes.
+builder.Services.AddScoped<RecapPeriodReader>();
+builder.Services.AddScoped<IWrappedService, WrappedService>();
+builder.Services.AddScoped<IWrappedYearsService, WrappedYearsService>();
 
 // --- Games ---
 // Random.Shared is safe to use from every request at once; the services take a

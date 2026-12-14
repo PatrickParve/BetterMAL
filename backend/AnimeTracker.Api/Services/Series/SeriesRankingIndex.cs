@@ -473,6 +473,48 @@ public sealed class SeriesRankingIndex
             .ToList();
     }
 
+    /// <summary><see cref="TimeSpentSeries"/> over one period's time rather than the
+    /// whole list's (add-year-wrapped design.md D6): <paramref name="periodTimeOf"/>
+    /// gives each anime's seconds and episodes in the period, zero for one with none.
+    /// The same gate and the same total: a series qualifies once a main-line member has
+    /// period time, and its total is every member's, extras included, so an anime
+    /// shared by two series counts in both. <c>AnimeIds</c> are the members with period
+    /// time, most first, the main line ahead of extras on a tie, then in their order.
+    /// Ranked by time, then title.</summary>
+    public List<SeriesPeriodTimeResult> PeriodTimeSeries(Func<int, (long Seconds, int Episodes)> periodTimeOf)
+    {
+        var results = new List<SeriesPeriodTimeResult>();
+
+        foreach (var group in _membersBySeriesId)
+        {
+            var timed = group
+                .Select(m => (Member: m, Time: periodTimeOf(m.AnimeId)))
+                .Where(x => x.Time.Seconds > 0)
+                .ToList();
+            if (!timed.Any(x => x.Member.IsMainLine))
+                continue;
+
+            var root = group.First(m => m.AnimeId == m.SeriesId);
+            var (title, englishTitle, pictureUrl) = SeriesIdentity.Resolve(
+                root.SelectedTitle, root.SelectedPictureUrl, root.Title, root.EnglishTitle, root.MalPictureUrl);
+            var animeIds = timed
+                .OrderByDescending(x => x.Time.Seconds)
+                .ThenByDescending(x => x.Member.IsMainLine)
+                .ThenBy(x => x.Member.Order)
+                .ThenBy(x => x.Member.AnimeId)
+                .Select(x => x.Member.AnimeId)
+                .ToList();
+            results.Add(new SeriesPeriodTimeResult(
+                group.Key, title, englishTitle, pictureUrl,
+                timed.Sum(x => x.Time.Seconds), timed.Sum(x => x.Time.Episodes), animeIds));
+        }
+
+        return results
+            .OrderByDescending(r => r.Seconds)
+            .ThenBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     // A member's aired-so-far figure for WatchMath.EffectiveWatchedEpisodes
     // (polish-rewatch design.md D2, task 3.1): a finished-airing member has
     // aired its full published total (null when that total itself is
@@ -581,3 +623,16 @@ public sealed record SeriesWatchTimeResult(
     string? EnglishTitle,
     string? PictureUrl,
     long WatchedSeconds);
+
+/// <summary>One series' time in a period (add-year-wrapped design.md D6): display
+/// fields resolved as <see cref="SeriesWatchTimeResult"/>'s are, the seconds and
+/// episodes summed over its members with period time, and those members' anime ids,
+/// most time first.</summary>
+public sealed record SeriesPeriodTimeResult(
+    int SeriesId,
+    string Title,
+    string? EnglishTitle,
+    string? PictureUrl,
+    long Seconds,
+    int Episodes,
+    List<int> AnimeIds);

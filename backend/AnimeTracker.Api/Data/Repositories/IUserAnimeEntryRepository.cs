@@ -11,7 +11,7 @@ public interface IUserAnimeEntryRepository
 
     /// <summary>The same entries as <see cref="GetAllAsync"/>, every entry column
     /// filled, but <c>Anime</c> carries only the 14 fields the list and aggregate
-    /// pages read (My List, Home, Profile, Recap): Id, Title, EnglishTitle,
+    /// pages read (My List, Home, Profile, Recap and the year's Wrapped): Id, Title, EnglishTitle,
     /// PictureUrl, MediaType, TotalEpisodes, AiringStatus, MalScore,
     /// PopularityRank, AiredFrom, AverageEpisodeDurationSeconds, Genres, Studios,
     /// Source (the last two are the taste stats'). Every other

@@ -8,6 +8,7 @@ import { LoadingNotice } from '../components/LoadingNotice.tsx'
 import { MyListControls } from '../components/MyListControls.tsx'
 import { MyListRow } from '../components/MyListRow.tsx'
 import { RecapPickerOverlay } from '../components/RecapPickerOverlay.tsx'
+import { WrappedButton } from '../components/Wrapped/WrappedEntry.tsx'
 import { RecapScopeChip } from '../components/RecapScopeChip.tsx'
 import { useActionFailure } from '../context/ActionFailureContext.tsx'
 import { useEntryEditor } from '../context/EntryEditorContext.tsx'
@@ -998,6 +999,8 @@ export function MyListPage() {
             Recap's button (library-views "Compare lists control on my
             list"). */}
         <div className="my-list-page__tabs-actions">
+          {/* From 20 to 31 December, the year's Wrapped leads the actions (library-views). */}
+          <WrappedButton className="my-list-page__clear-filters" />
           <button type="button" className="my-list-page__clear-filters" onClick={() => setPickerOpen(true)}>
             Recap a period
           </button>

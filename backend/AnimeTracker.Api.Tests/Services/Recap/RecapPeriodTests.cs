@@ -77,4 +77,64 @@ public class RecapPeriodTests
 
         Assert.Equal([(2019, "fall")], period.SeasonPoints);
     }
+
+    // year-wrapped "A year's Wrapped covers 20 December to 19 December" (add-year-wrapped
+    // design.md D1, tasks.md 1.1).
+
+    [Fact]
+    public void AWrappedRunsFromThe20thOfDecemberBeforeToThe19thOfDecember()
+    {
+        var period = RecapPeriod.Wrapped(2026);
+
+        Assert.Equal((new DateOnly(2025, 12, 20), new DateOnly(2026, 12, 19)), period.DateRange);
+        Assert.Equal(RecapMode.Wrapped, period.Mode);
+    }
+
+    [Fact]
+    public void AWrappedAcrossALeapYearsFebruaryHoldsItsTwentyNinth()
+    {
+        var period = RecapPeriod.Wrapped(2028);
+
+        Assert.Equal((new DateOnly(2027, 12, 20), new DateOnly(2028, 12, 19)), period.DateRange);
+        // 366 days, inclusive: 29 February 2028 is inside it.
+        Assert.Equal(366, period.DateRange.End.DayNumber - period.DateRange.Start.DayNumber + 1);
+    }
+
+    [Fact]
+    public void AWrappedsYearsIsItsOwnYearAlone()
+    {
+        Assert.Equal([2026], RecapPeriod.Wrapped(2026).Years);
+    }
+
+    [Fact]
+    public void AWrappedsSeasonPointsAreTheFourSeasonsOfItsYear()
+    {
+        Assert.Equal(
+            [(2026, "winter"), (2026, "spring"), (2026, "summer"), (2026, "fall")],
+            RecapPeriod.Wrapped(2026).SeasonPoints);
+    }
+
+    [Fact]
+    public void TheWrappedModeIsNotARecapMode()
+    {
+        Assert.False(RecapMode.IsSupported(RecapMode.Wrapped));
+        Assert.DoesNotContain(RecapMode.Wrapped, RecapMode.SupportedValues);
+    }
+
+    // The years list buckets a local date by the Wrapped it belongs to (design.md D3).
+    [Theory]
+    [InlineData(2026, 12, 19, 2026)]
+    [InlineData(2026, 12, 20, 2027)]
+    [InlineData(2026, 12, 31, 2027)]
+    [InlineData(2027, 1, 1, 2027)]
+    [InlineData(2026, 11, 20, 2026)]
+    public void ALocalDateBelongsToTheWrappedWhosePeriodHoldsIt(int year, int month, int day, int expected)
+    {
+        var date = new DateOnly(year, month, day);
+
+        Assert.Equal(expected, RecapPeriod.WrappedYearOf(date));
+
+        var (start, end) = RecapPeriod.Wrapped(expected).DateRange;
+        Assert.InRange(date, start, end);
+    }
 }

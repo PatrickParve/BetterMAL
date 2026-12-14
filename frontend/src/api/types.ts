@@ -2232,3 +2232,123 @@ export type TimelineCheckDto = {
   placed: number[]
   cards: TimelineCheckedCardDto[]
 }
+
+// A year's Wrapped (add-year-wrapped design.md D2): mirrors the backend's WrappedDto,
+// whose JSON names backend/AnimeTracker.Api.Tests/Controllers/WrappedControllerTests
+// pins. Every slide's facts arrive already picked: a null or empty field is a slide with
+// nothing to show. `start` and `end` are ISO days (the Wrapped period, 20 December of the
+// year before through 19 December).
+export type WrappedAnimeDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  mediaType: string | null
+  myScore: number | null
+  // Its place in my whole ranking; null where the ranking does not place it.
+  myRank: number | null
+}
+
+// Films count in the time and not in `episodes`.
+export type WrappedHoursDto = {
+  timeSpentSeconds: number
+  episodes: number
+  films: number
+}
+
+// `episodes` counts a film as one episode. `animeIds` are the series' anime with time in
+// the period, most first: the anime its songs come from.
+export type WrappedTopSeriesDto = {
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  timeSpentSeconds: number
+  episodes: number
+  animeIds: number[]
+}
+
+export type WrappedDayAnimeDto = {
+  animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  episodes: number
+}
+
+// Every anime of the biggest day, in the day's order; the slide lists the first three.
+export type WrappedBusiestDayDto = {
+  date: string
+  episodes: number
+  anime: WrappedDayAnimeDto[]
+}
+
+export type WrappedStreakDto = {
+  days: number
+  start: string
+  end: string
+  episodes: number
+  anime: WrappedAnimeDto[]
+}
+
+// `season` is lowercase, as the recap names a season.
+export type WrappedSeasonFavouriteDto = {
+  year: number
+  season: RecapSeasonName
+  anime: WrappedAnimeDto
+}
+
+// `others` are the genre's next two picks, there for the slide's songs.
+export type WrappedGenreFavouriteDto = {
+  genre: string
+  anime: WrappedAnimeDto
+  others: WrappedAnimeDto[]
+}
+
+// A stored opening or ending with audio, played by the browser from AnimeThemes' audio
+// host. `themeId` is AnimeThemes' own id, which names the song within its anime.
+export type WrappedSongDto = {
+  animeId: number
+  themeId: number
+  kind: AnimeThemeKind
+  label: string
+  songTitle: string | null
+  artists: string[]
+  audioUrl: string
+}
+
+export type WrappedSongGroupDto = {
+  animeId: number
+  songs: WrappedSongDto[]
+}
+
+export type WrappedDto = {
+  year: number
+  start: string
+  end: string
+  animeCount: number
+  openingPictures: WrappedAnimeDto[]
+  hours: WrappedHoursDto | null
+  topSeries: WrappedTopSeriesDto | null
+  busiestDay: WrappedBusiestDayDto | null
+  longestStreak: WrappedStreakDto | null
+  favouriteGenre: TasteGenreDto | null
+  topStudio: TasteStudioDto | null
+  // All of the period's, in the recap's order: only the client knows which MyAnimeList
+  // scores it may show.
+  hotTakes: RecapHotTakeDto[]
+  topShow: WrappedAnimeDto | null
+  seasonFavourites: WrappedSeasonFavouriteDto[]
+  favouriteMovie: WrappedAnimeDto | null
+  genreFavourites: WrappedGenreFavouriteDto[]
+  rewatchedFavourites: WrappedAnimeDto[]
+  topFive: WrappedAnimeDto[]
+  // Every song of every anime a slide may draw its music from; empty until the songs
+  // catalogue has finished a refresh.
+  songs: WrappedSongGroupDto[]
+}
+
+// One year that has a Wrapped, with the number of anime its period holds.
+export type WrappedYearDto = {
+  year: number
+  count: number
+}

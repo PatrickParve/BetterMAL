@@ -1,0 +1,811 @@
+{
+  "mode": "yearly",
+  "startYear": 2025,
+  "endYear": 2025,
+  "season": null,
+  "filter": "watched",
+  "watchedCount": 11,
+  "airedCount": 8,
+  "stats": {
+    "meanScore": 7.8,
+    "animeCounted": 11,
+    "completed": 7,
+    "dropped": 1,
+    "currentlyWatching": 2,
+    "episodesWatched": 116,
+    "moviesWatched": 1,
+    "timeSpentSeconds": 168360,
+    "hotTakes": [
+      {
+        "animeId": 15,
+        "title": "Underrated Gem",
+        "englishTitle": null,
+        "pictureUrl": "https://cdn.myanimelist.net/images/anime/15.jpg",
+        "myScore": 10,
+        "malScore": 6.2,
+        "divergence": -2.9969242332993278,
+        "malRevealed": true
+      },
+      {
+        "animeId": 14,
+        "title": "Overrated Hit",
+        "englishTitle": null,
+        "pictureUrl": "https://cdn.myanimelist.net/images/anime/14.jpg",
+        "myScore": 4,
+        "malScore": 8.8,
+        "divergence": 2.7661934987424397,
+        "malRevealed": true
+      },
+      {
+        "animeId": 11,
+        "title": "Dropped Show",
+        "englishTitle": null,
+        "pictureUrl": "https://cdn.myanimelist.net/images/anime/11.jpg",
+        "myScore": 3,
+        "malScore": 7.9,
+        "divergence": 2.3315529079190886,
+        "malRevealed": true
+      },
+      {
+        "animeId": 10,
+        "title": "Obscure OVA",
+        "englishTitle": null,
+        "pictureUrl": "https://cdn.myanimelist.net/images/anime/10.jpg",
+        "myScore": 8,
+        "malScore": 6.9,
+        "divergence": -1.2502800158891945,
+        "malRevealed": true
+      }
+    ]
+  },
+  "items": [
+    {
+      "animeId": 11,
+      "title": "Dropped Show",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/11.jpg",
+      "mediaType": "tv",
+      "myScore": 3,
+      "malScore": 7.9,
+      "malRevealed": true,
+      "myRank": 17
+    },
+    {
+      "animeId": 4,
+      "title": "Dungeon Meshi",
+      "englishTitle": "Delicious in Dungeon",
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg",
+      "mediaType": "tv",
+      "myScore": 9,
+      "malScore": 8.5,
+      "malRevealed": true,
+      "myRank": 4
+    },
+    {
+      "animeId": 5,
+      "title": "Isekai Quartet",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg",
+      "mediaType": "tv",
+      "myScore": 7,
+      "malScore": 7,
+      "malRevealed": true,
+      "myRank": 13
+    },
+    {
+      "animeId": 3,
+      "title": "Kaguya-sama wa Kokurasetai",
+      "englishTitle": "Kaguya-sama: Love Is War",
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/3.jpg",
+      "mediaType": "tv",
+      "myScore": 9,
+      "malScore": 8.4,
+      "malRevealed": true,
+      "myRank": 5
+    },
+    {
+      "animeId": 6,
+      "title": "Koe no Katachi",
+      "englishTitle": "A Silent Voice",
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/6.jpg",
+      "mediaType": "movie",
+      "myScore": 9,
+      "malScore": 8.9,
+      "malRevealed": true,
+      "myRank": 6
+    },
+    {
+      "animeId": 2,
+      "title": "Monster",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/2.jpg",
+      "mediaType": "tv",
+      "myScore": 10,
+      "malScore": 8.9,
+      "malRevealed": true,
+      "myRank": 3
+    },
+    {
+      "animeId": 9,
+      "title": "Mushoku Tensei II",
+      "englishTitle": "Mushoku Tensei: Jobless Reincarnation Season 2",
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg",
+      "mediaType": "tv",
+      "myScore": 9,
+      "malScore": 8.4,
+      "malRevealed": false,
+      "myRank": 7
+    },
+    {
+      "animeId": 10,
+      "title": "Obscure OVA",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/10.jpg",
+      "mediaType": "ova",
+      "myScore": 8,
+      "malScore": 6.9,
+      "malRevealed": true,
+      "myRank": 11
+    },
+    {
+      "animeId": 14,
+      "title": "Overrated Hit",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/14.jpg",
+      "mediaType": "tv",
+      "myScore": 4,
+      "malScore": 8.8,
+      "malRevealed": true,
+      "myRank": 16
+    },
+    {
+      "animeId": 15,
+      "title": "Underrated Gem",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/15.jpg",
+      "mediaType": "tv",
+      "myScore": 10,
+      "malScore": 6.2,
+      "malRevealed": true,
+      "myRank": 1
+    },
+    {
+      "animeId": 12,
+      "title": "Watching Now",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/12.jpg",
+      "mediaType": "tv",
+      "myScore": null,
+      "malScore": 7.6,
+      "malRevealed": false,
+      "myRank": null
+    }
+  ],
+  "seasonRanking": [],
+  "yearRanking": [],
+  "seasonTimeRanking": [],
+  "yearTimeRanking": [],
+  "highlights": {
+    "genres": [
+      {
+        "name": "Drama",
+        "animeCount": 5,
+        "scoredCount": 5,
+        "weightedScore": 8.18,
+        "countRank": 1,
+        "scoreRank": 1,
+        "posters": [
+          {
+            "animeId": 15,
+            "title": "Underrated Gem",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/15.jpg"
+          },
+          {
+            "animeId": 2,
+            "title": "Monster",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/2.jpg"
+          },
+          {
+            "animeId": 6,
+            "title": "Koe no Katachi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/6.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Comedy",
+        "animeCount": 4,
+        "scoredCount": 3,
+        "weightedScore": 7.82,
+        "countRank": 2,
+        "scoreRank": 4,
+        "posters": [
+          {
+            "animeId": 4,
+            "title": "Dungeon Meshi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg"
+          },
+          {
+            "animeId": 3,
+            "title": "Kaguya-sama wa Kokurasetai",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/3.jpg"
+          },
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Action",
+        "animeCount": 4,
+        "scoredCount": 3,
+        "weightedScore": 7.05,
+        "countRank": 3,
+        "scoreRank": 8,
+        "posters": [
+          {
+            "animeId": 10,
+            "title": "Obscure OVA",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/10.jpg"
+          },
+          {
+            "animeId": 14,
+            "title": "Overrated Hit",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/14.jpg"
+          },
+          {
+            "animeId": 11,
+            "title": "Dropped Show",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/11.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Fantasy",
+        "animeCount": 3,
+        "scoredCount": 3,
+        "weightedScore": 8.05,
+        "countRank": 4,
+        "scoreRank": 2,
+        "posters": [
+          {
+            "animeId": 15,
+            "title": "Underrated Gem",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/15.jpg"
+          },
+          {
+            "animeId": 4,
+            "title": "Dungeon Meshi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg"
+          },
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Romance",
+        "animeCount": 3,
+        "scoredCount": 3,
+        "weightedScore": 7.59,
+        "countRank": 5,
+        "scoreRank": 7,
+        "posters": [
+          {
+            "animeId": 3,
+            "title": "Kaguya-sama wa Kokurasetai",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/3.jpg"
+          },
+          {
+            "animeId": 6,
+            "title": "Koe no Katachi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/6.jpg"
+          },
+          {
+            "animeId": 14,
+            "title": "Overrated Hit",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/14.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Isekai",
+        "animeCount": 2,
+        "scoredCount": 2,
+        "weightedScore": 7.72,
+        "countRank": 6,
+        "scoreRank": 6,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          },
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Mystery",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.88,
+        "countRank": 7,
+        "scoreRank": 3,
+        "posters": [
+          {
+            "animeId": 2,
+            "title": "Monster",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/2.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Adventure",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.79,
+        "countRank": 8,
+        "scoreRank": 5,
+        "posters": [
+          {
+            "animeId": 4,
+            "title": "Dungeon Meshi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg"
+          }
+        ]
+      }
+    ],
+    "studios": [
+      {
+        "name": "Madhouse",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 8.06,
+        "countRank": 3,
+        "scoreRank": 1,
+        "posters": [
+          {
+            "animeId": 2,
+            "title": "Monster",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/2.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Studio Gem",
+        "animeCount": 2,
+        "scoredCount": 2,
+        "weightedScore": 8.05,
+        "countRank": 2,
+        "scoreRank": 2,
+        "posters": [
+          {
+            "animeId": 15,
+            "title": "Underrated Gem",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/15.jpg"
+          },
+          {
+            "animeId": 10,
+            "title": "Obscure OVA",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/10.jpg"
+          }
+        ]
+      },
+      {
+        "name": "A-1 Pictures",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.89,
+        "countRank": 4,
+        "scoreRank": 3,
+        "posters": [
+          {
+            "animeId": 3,
+            "title": "Kaguya-sama wa Kokurasetai",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/3.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Kyoto Animation",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.89,
+        "countRank": 5,
+        "scoreRank": 4,
+        "posters": [
+          {
+            "animeId": 6,
+            "title": "Koe no Katachi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/6.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Studio Bind",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.89,
+        "countRank": 6,
+        "scoreRank": 5,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Trigger",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.89,
+        "countRank": 7,
+        "scoreRank": 6,
+        "posters": [
+          {
+            "animeId": 4,
+            "title": "Dungeon Meshi",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Studio Puyukai",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.56,
+        "countRank": 8,
+        "scoreRank": 7,
+        "posters": [
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      },
+      {
+        "name": "MAPPA",
+        "animeCount": 3,
+        "scoredCount": 2,
+        "weightedScore": 6.48,
+        "countRank": 1,
+        "scoreRank": 8,
+        "posters": [
+          {
+            "animeId": 14,
+            "title": "Overrated Hit",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/14.jpg"
+          },
+          {
+            "animeId": 11,
+            "title": "Dropped Show",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/11.jpg"
+          },
+          {
+            "animeId": 12,
+            "title": "Watching Now",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/12.jpg"
+          }
+        ]
+      }
+    ],
+    "hiddenGem": {
+      "animeId": 10,
+      "title": "Obscure OVA",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/10.jpg",
+      "myScore": 8,
+      "popularityRank": 6000
+    },
+    "biggestDay": {
+      "date": "2025-06-01",
+      "episodes": 12,
+      "posters": [
+        {
+          "animeId": 4,
+          "title": "Dungeon Meshi",
+          "pictureUrl": "https://cdn.myanimelist.net/images/anime/4.jpg"
+        }
+      ]
+    },
+    "watchingDays": {
+      "days": [
+        {
+          "date": "2025-01-06",
+          "episodes": 5,
+          "anime": [
+            {
+              "animeId": 2,
+              "episodes": 5,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 5
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-01-07",
+          "episodes": 7,
+          "anime": [
+            {
+              "animeId": 2,
+              "episodes": 7,
+              "runs": [
+                {
+                  "from": 6,
+                  "to": 12
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-02-01",
+          "episodes": 8,
+          "anime": [
+            {
+              "animeId": 2,
+              "episodes": 8,
+              "runs": [
+                {
+                  "from": 13,
+                  "to": 20
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-03-20",
+          "episodes": 6,
+          "anime": [
+            {
+              "animeId": 3,
+              "episodes": 6,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 6
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-03-21",
+          "episodes": 6,
+          "anime": [
+            {
+              "animeId": 3,
+              "episodes": 6,
+              "runs": [
+                {
+                  "from": 7,
+                  "to": 12
+                }
+              ],
+              "finished": true
+            }
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "episodes": 12,
+          "anime": [
+            {
+              "animeId": 4,
+              "episodes": 12,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 12
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-06-02",
+          "episodes": 12,
+          "anime": [
+            {
+              "animeId": 4,
+              "episodes": 12,
+              "runs": [
+                {
+                  "from": 13,
+                  "to": 24
+                }
+              ],
+              "finished": true
+            }
+          ]
+        },
+        {
+          "date": "2025-07-03",
+          "episodes": 1,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 1,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 1
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-07-10",
+          "episodes": 1,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 1,
+              "runs": [
+                {
+                  "from": 2,
+                  "to": 2
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-07-11",
+          "episodes": 3,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 3,
+              "runs": [
+                {
+                  "from": 3,
+                  "to": 5
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-08-01",
+          "episodes": 5,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 5,
+              "runs": [
+                {
+                  "from": 6,
+                  "to": 10
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-08-07",
+          "episodes": 12,
+          "anime": [
+            {
+              "animeId": 15,
+              "episodes": 12,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 12
+                }
+              ],
+              "finished": true
+            }
+          ]
+        },
+        {
+          "date": "2025-12-19",
+          "episodes": 3,
+          "anime": [
+            {
+              "animeId": 12,
+              "episodes": 3,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 3
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-12-20",
+          "episodes": 3,
+          "anime": [
+            {
+              "animeId": 12,
+              "episodes": 3,
+              "runs": [
+                {
+                  "from": 4,
+                  "to": 6
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-12-22",
+          "episodes": 2,
+          "anime": [
+            {
+              "animeId": 10,
+              "episodes": 2,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 2
+                }
+              ],
+              "finished": true
+            }
+          ]
+        }
+      ],
+      "topDays": [
+        "2025-06-01",
+        "2025-06-02",
+        "2025-08-07",
+        "2025-02-01",
+        "2025-01-07",
+        "2025-03-20",
+        "2025-03-21",
+        "2025-01-06",
+        "2025-08-01",
+        "2025-07-11"
+      ],
+      "daysWatched": 15,
+      "episodesPerDay": 5.7,
+      "longestStreak": {
+        "days": 2,
+        "start": "2025-01-06",
+        "end": "2025-01-07"
+      },
+      "busiestWeekday": {
+        "isoWeekday": 4,
+        "episodes": 20,
+        "sharePercent": 23
+      },
+      "biggestBinge": {
+        "animeId": 4,
+        "episodes": 12,
+        "date": "2025-06-01"
+      }
+    }
+  }
+}

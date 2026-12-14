@@ -31,6 +31,21 @@ public class RecapControllerTests
         Assert.Empty(service.Requests);
     }
 
+    // add-year-wrapped design.md D1 (tasks.md 1.1): the Wrapped's own period mode is
+    // not a recap mode, so /api/recap?mode=wrapped&year=2026 is refused as any
+    // unknown mode is.
+    [Fact]
+    public async Task Get_TheWrappedModeIsRejectedWithoutReachingTheService()
+    {
+        var service = new RecordingRecapService();
+        var controller = new RecapController(service, new RecordingAvailabilityService(), new FakeBroadcastLocalTimeConverter());
+
+        var result = await controller.Get(RecapMode.Wrapped, null, null, 2026, null, RecapTimeFilter.Watched, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(service.Requests);
+    }
+
     [Fact]
     public async Task Get_UnknownSeasonNameIsRejectedWithoutReachingTheService()
     {

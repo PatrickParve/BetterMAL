@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- Recordings of real third-party answers, read by the tests that parse them. -->
     <None Update="Services\AnimeThemes\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The recap's answers captured before its period reader was extracted (RecapPeriodReaderParityTests). -->
+    <None Update="Services\Recap\Fixtures\recap-parity\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

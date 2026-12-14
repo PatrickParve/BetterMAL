@@ -1,0 +1,256 @@
+{
+  "mode": "season",
+  "startYear": 2025,
+  "endYear": 2025,
+  "season": "summer",
+  "filter": "aired",
+  "watchedCount": 3,
+  "airedCount": 2,
+  "stats": {
+    "meanScore": 8,
+    "animeCounted": 2,
+    "completed": 1,
+    "dropped": 0,
+    "currentlyWatching": 1,
+    "episodesWatched": 22,
+    "moviesWatched": 0,
+    "timeSpentSeconds": 24480,
+    "hotTakes": []
+  },
+  "items": [
+    {
+      "animeId": 5,
+      "title": "Isekai Quartet",
+      "englishTitle": null,
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg",
+      "mediaType": "tv",
+      "myScore": 7,
+      "malScore": 7,
+      "malRevealed": true,
+      "myRank": 13
+    },
+    {
+      "animeId": 9,
+      "title": "Mushoku Tensei II",
+      "englishTitle": "Mushoku Tensei: Jobless Reincarnation Season 2",
+      "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg",
+      "mediaType": "tv",
+      "myScore": 9,
+      "malScore": 8.4,
+      "malRevealed": false,
+      "myRank": 7
+    }
+  ],
+  "seasonRanking": [],
+  "yearRanking": [],
+  "seasonTimeRanking": [],
+  "yearTimeRanking": [],
+  "highlights": {
+    "genres": [
+      {
+        "name": "Isekai",
+        "animeCount": 2,
+        "scoredCount": 2,
+        "weightedScore": 7.72,
+        "countRank": 1,
+        "scoreRank": 3,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          },
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Drama",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.79,
+        "countRank": 2,
+        "scoreRank": 1,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Fantasy",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.79,
+        "countRank": 3,
+        "scoreRank": 2,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Comedy",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.61,
+        "countRank": 4,
+        "scoreRank": 4,
+        "posters": [
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      }
+    ],
+    "studios": [
+      {
+        "name": "Studio Bind",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.89,
+        "countRank": 1,
+        "scoreRank": 1,
+        "posters": [
+          {
+            "animeId": 9,
+            "title": "Mushoku Tensei II",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+          }
+        ]
+      },
+      {
+        "name": "Studio Puyukai",
+        "animeCount": 1,
+        "scoredCount": 1,
+        "weightedScore": 7.56,
+        "countRank": 2,
+        "scoreRank": 2,
+        "posters": [
+          {
+            "animeId": 5,
+            "title": "Isekai Quartet",
+            "pictureUrl": "https://cdn.myanimelist.net/images/anime/5.jpg"
+          }
+        ]
+      }
+    ],
+    "hiddenGem": null,
+    "biggestDay": {
+      "date": "2025-08-01",
+      "episodes": 5,
+      "posters": [
+        {
+          "animeId": 9,
+          "title": "Mushoku Tensei II",
+          "pictureUrl": "https://cdn.myanimelist.net/images/anime/9.jpg"
+        }
+      ]
+    },
+    "watchingDays": {
+      "days": [
+        {
+          "date": "2025-07-03",
+          "episodes": 1,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 1,
+              "runs": [
+                {
+                  "from": 1,
+                  "to": 1
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-07-10",
+          "episodes": 1,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 1,
+              "runs": [
+                {
+                  "from": 2,
+                  "to": 2
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-07-11",
+          "episodes": 3,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 3,
+              "runs": [
+                {
+                  "from": 3,
+                  "to": 5
+                }
+              ],
+              "finished": false
+            }
+          ]
+        },
+        {
+          "date": "2025-08-01",
+          "episodes": 5,
+          "anime": [
+            {
+              "animeId": 9,
+              "episodes": 5,
+              "runs": [
+                {
+                  "from": 6,
+                  "to": 10
+                }
+              ],
+              "finished": false
+            }
+          ]
+        }
+      ],
+      "topDays": [
+        "2025-08-01",
+        "2025-07-11",
+        "2025-07-03",
+        "2025-07-10"
+      ],
+      "daysWatched": 4,
+      "episodesPerDay": 2.5,
+      "longestStreak": {
+        "days": 2,
+        "start": "2025-07-10",
+        "end": "2025-07-11"
+      },
+      "busiestWeekday": {
+        "isoWeekday": 5,
+        "episodes": 8,
+        "sharePercent": 80
+      },
+      "biggestBinge": {
+        "animeId": 9,
+        "episodes": 5,
+        "date": "2025-08-01"
+      }
+    }
+  }
+}

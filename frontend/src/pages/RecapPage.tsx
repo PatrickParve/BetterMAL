@@ -33,6 +33,7 @@ import { useScoreVisibility } from '../context/ScoreVisibilityContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
+import { WrappedButton } from '../components/Wrapped/WrappedEntry.tsx'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import {
   formatIsoDay,
@@ -1228,6 +1229,9 @@ function RecapPageView({
       <div className="recap-page__controls">
         {renderPeriodControls()}
         <div className="recap-page__controls-trailing">
+          {/* A yearly recap's own Wrapped leads the group (year-wrapped), so its coming and
+              going moves neither the time filter nor Browse the year. */}
+          {mode === 'yearly' && <WrappedButton year={startYear} className="recap-page__season-button recap-page__wrapped-button" />}
           {renderFilterToggle()}
           {renderSeasonPageLink()}
           {renderYearPageLink()}

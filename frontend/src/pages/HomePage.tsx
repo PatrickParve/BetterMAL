@@ -7,6 +7,7 @@ import { LoadingNotice } from '../components/LoadingNotice.tsx'
 import { CurrentlyWatchingCarousel } from '../components/CurrentlyWatchingCarousel.tsx'
 import { AiringTodayList } from '../components/AiringTodayList.tsx'
 import { CurrentSeasonSection } from '../components/CurrentSeasonSection.tsx'
+import { WrappedBanner } from '../components/Wrapped/WrappedEntry.tsx'
 import './HomePage.css'
 
 export function HomePage() {
@@ -50,6 +51,9 @@ export function HomePage() {
 
   return (
     <div className="home-page">
+      {/* From 20 to 31 December, the year's Wrapped (year-wrapped). It is drawn with the
+          page, so Currently watching never moves down for it. */}
+      <WrappedBanner />
       <CurrentlyWatchingCarousel
         items={dashboard.currentlyWatching}
         onEpisodesWatchedChange={handleEpisodesWatchedChange}

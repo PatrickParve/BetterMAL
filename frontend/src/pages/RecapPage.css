@@ -184,6 +184,16 @@
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
+/* The yearly recap's Wrapped control is a button, not a link: the same pill, in the app's
+   accent (the family defaults of :root), with a play mark before the name. */
+.recap-page__wrapped-button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+
 .recap-page__season-button:hover {
   background: var(--fam-bg);
   color: var(--text-h);

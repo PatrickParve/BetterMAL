@@ -14,12 +14,17 @@ type ModalProps = {
   // (as `.modal--rank` does) was rejected: it would move the header out of
   // the scroll flow.
   contentRef?: (el: HTMLDivElement | null) => void
+  // Whether a press on the backdrop outside the box closes it. On by default, so every
+  // overlay closes as it always has; the Wrapped player turns it off because a stray press
+  // beside a slide must not end the show (add-year-wrapped design.md D10). Escape and a
+  // change of pathname close it either way.
+  dismissOnBackdrop?: boolean
 }
 
 // Generic "opens on top of the page, closes on Esc/click-outside" overlay —
 // shared by the entry editor and any future overlay (edit-history, top-anime
 // selection) that needs the same open/close behavior.
-export function Modal({ onClose, children, labelledBy, className, contentRef }: ModalProps) {
+export function Modal({ onClose, children, labelledBy, className, contentRef, dismissOnBackdrop = true }: ModalProps) {
   useScrollLock()
 
   const onCloseRef = useRef(onClose)
@@ -55,7 +60,7 @@ export function Modal({ onClose, children, labelledBy, className, contentRef }: 
   }, [pathname])
 
   function handleBackdropClick(event: MouseEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget) onClose()
+    if (dismissOnBackdrop && event.target === event.currentTarget) onClose()
   }
 
   return (

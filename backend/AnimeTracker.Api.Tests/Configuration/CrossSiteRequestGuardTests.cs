@@ -188,6 +188,8 @@ public class CrossSiteRequestGuardTests
         "api/transfer/import/status",
         "api/updates/history",
         "api/updates/recent",
+        "api/wrapped/years",                 // read-only: each year that has a Wrapped, counted from the stored list and log, no outside call, nothing written (WrappedYearsService)
+        "api/wrapped/{year:int}",            // read-only: a year's Wrapped and its songs from the stored list, log, series and songs catalogue, no outside call, no series build, nothing written (WrappedService)
         "api/year/{year:int}",
     ];
 

@@ -1,0 +1,67 @@
+using AnimeTracker.Api.Data.Repositories;
+using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
+
+namespace AnimeTracker.Api.Services.Recap;
+
+/// <summary>What a period holds, read once (add-year-wrapped design.md D1).
+/// <c>Filter</c> is the filter actually applied: always "aired" for a season,
+/// whatever the caller asked. <c>WholeList</c> is every entry of my list, on the lean
+/// list read. <c>RankingSnapshot</c> is my whole-list ranking, not one scoped to the
+/// period. <c>LogRows</c> are the period's raw progress rows, oldest first, as
+/// <see cref="IActivityLogRepository.GetEpisodeProgressInRangeAsync"/> returns them, the
+/// moves to Rewatching and the removals included. <c>WatchLog</c> is their per-anime
+/// in-period episode count, <c>WatchedAnimeIds</c> its keys, and <c>Included</c> the
+/// entries the period holds under <c>Filter</c>.</summary>
+public sealed record RecapPeriodData(
+    RecapPeriod Period,
+    string Filter,
+    List<UserAnimeEntry> WholeList,
+    AnimeRankingSnapshot RankingSnapshot,
+    List<ActivityLog> LogRows,
+    Dictionary<int, int> WatchLog,
+    IReadOnlySet<int> WatchedAnimeIds,
+    List<UserAnimeEntry> Included);
+
+/// <summary>The one place a period's anime are read and selected (add-year-wrapped
+/// design.md D1), so the recap and the year's Wrapped can never disagree about which
+/// anime a period holds. <see cref="RecapService"/> builds the recap from what it
+/// returns, and <c>WrappedService</c> builds the Wrapped from it.</summary>
+public class RecapPeriodReader(
+    IUserAnimeEntryRepository entryRepository,
+    IActivityLogRepository activityLogRepository,
+    ITopAnimeSelectionRepository topAnimeSelectionRepository,
+    IBroadcastLocalTimeConverter localTimeConverter)
+{
+    public async Task<RecapPeriodData> ReadAsync(RecapPeriod period, string filter, CancellationToken ct = default)
+    {
+        var wholeList = await entryRepository.GetAllForListViewAsync(ct);
+
+        // MyRank is the anime's overall rank in the whole app-wide ranking
+        // (anime-ranking capability), not scoped to this period, so the
+        // snapshot is built from the whole list rather than `included`.
+        var storedOrder = await topAnimeSelectionRepository.GetOrderedAnimeIdsAsync(ct);
+        var rankingSnapshot = AnimeRankingSnapshot.Build(wholeList, storedOrder);
+
+        // A season recap has no toggle — it always selects on what aired
+        // that season, whatever filter (if any) the caller sent.
+        var effectiveFilter = period.Mode == RecapMode.Season ? RecapTimeFilter.Aired : filter;
+
+        // design.md decision 3/5: the period's logged episode progress,
+        // fetched once and reused for both selection and the stat block's
+        // per-period episode figure — a half-open UTC instant range so a
+        // row on the period's exact last local instant is still included.
+        var (start, end) = period.DateRange;
+        var fromUtc = localTimeConverter.LocalMidnightUtc(start);
+        var toUtc = localTimeConverter.LocalMidnightUtc(end.AddDays(1));
+        var logRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(fromUtc, toUtc, ct);
+        var watchLog = RecapWatchLog.BuildMap(logRows);
+        var watchedAnimeIds = (IReadOnlySet<int>)watchLog.Keys.ToHashSet();
+
+        var included = RecapEntrySelector.Select(wholeList, period, effectiveFilter, watchedAnimeIds);
+
+        return new RecapPeriodData(
+            period, effectiveFilter, wholeList, rankingSnapshot, logRows, watchLog, watchedAnimeIds, included);
+    }
+}

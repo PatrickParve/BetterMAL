@@ -14,40 +14,27 @@ public class RecapService(
 {
     public async Task<RecapDto> GetRecapAsync(RecapPeriod period, string filter, CancellationToken ct = default)
     {
-        var wholeList = await entryRepository.GetAllForListViewAsync(ct);
-
-        // MyRank is the anime's overall rank in the whole app-wide ranking
-        // (anime-ranking capability), not scoped to this recap's period, so
-        // the snapshot is built from the whole list rather than `included`.
-        var storedOrder = await topAnimeSelectionRepository.GetOrderedAnimeIdsAsync(ct);
-        var rankingSnapshot = AnimeRankingSnapshot.Build(wholeList, storedOrder);
-
-        // A season recap has no toggle — it always selects on what aired
-        // that season, whatever filter (if any) the caller sent.
-        var effectiveFilter = period.Mode == RecapMode.Season ? RecapTimeFilter.Aired : filter;
-
-        // design.md decision 3/5: the period's logged episode progress,
-        // fetched once and reused for both selection and the stat block's
-        // per-period episode figure — a half-open UTC instant range so a
-        // row on the period's exact last local instant is still included.
-        var (start, end) = period.DateRange;
-        var fromUtc = localTimeConverter.LocalMidnightUtc(start);
-        var toUtc = localTimeConverter.LocalMidnightUtc(end.AddDays(1));
-        var logRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(fromUtc, toUtc, ct);
-        var watchLog = RecapWatchLog.BuildMap(logRows);
-        var watchedAnimeIds = (IReadOnlySet<int>)watchLog.Keys.ToHashSet();
-
-        var included = RecapEntrySelector.Select(wholeList, period, effectiveFilter, watchedAnimeIds);
+        // The period is read and selected by the reader the year's Wrapped shares
+        // (add-year-wrapped design.md D1), so the two never disagree about which
+        // anime a period holds. Made per call rather than taken from the container,
+        // which keeps this constructor, and every test that builds one, as it was.
+        var data = await new RecapPeriodReader(
+                entryRepository, activityLogRepository, topAnimeSelectionRepository, localTimeConverter)
+            .ReadAsync(period, filter, ct);
+        var wholeList = data.WholeList;
+        var rankingSnapshot = data.RankingSnapshot;
+        var included = data.Included;
+        var effectiveFilter = data.Filter;
 
         // Both filters' counts for *this* period (design.md decision 2), not
         // just the one actually selected on. The aired-attributed list is
         // also what RecapStatsBuilder counts CurrentlyWatching from
         // (decision 2), so it's kept rather than reduced straight to a count.
-        var watchedCount = RecapEntrySelector.Select(wholeList, period, RecapTimeFilter.Watched, watchedAnimeIds).Count;
+        var watchedCount = RecapEntrySelector.Select(wholeList, period, RecapTimeFilter.Watched, data.WatchedAnimeIds).Count;
         var airedIncluded = RecapEntrySelector.Select(wholeList, period, RecapTimeFilter.Aired);
         var airedCount = airedIncluded.Count;
 
-        var stats = RecapStatsBuilder.Build(included, wholeList, airedIncluded, watchLog, effectiveFilter);
+        var stats = RecapStatsBuilder.Build(included, wholeList, airedIncluded, data.WatchLog, effectiveFilter);
         var items = included
             .Select(e => ToRow(e, rankingSnapshot))
             .OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
@@ -56,7 +43,7 @@ public class RecapService(
         var (seasonRanking, yearRanking, seasonTimeRanking, yearTimeRanking) =
             BuildRankings(included, period, effectiveFilter, wholeList, rankingSnapshot);
 
-        var highlights = BuildHighlights(included, wholeList, rankingSnapshot, logRows);
+        var highlights = BuildHighlights(included, wholeList, rankingSnapshot, data.LogRows);
 
         return new RecapDto(
             period.Mode, period.StartYear, period.EndYear, period.Season, effectiveFilter,

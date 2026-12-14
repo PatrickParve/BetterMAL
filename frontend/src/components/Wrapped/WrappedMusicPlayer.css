@@ -1,0 +1,110 @@
+/* The Wrapped player's music strip (add-year-wrapped design.md D16). It lives on the player's
+   dark backdrop, so its colours are the card's own literals, never theme tokens. */
+.wrapped-music {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 6px 0 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff;
+}
+
+.wrapped-music__song {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.wrapped-music__song--button {
+  cursor: pointer;
+}
+
+.wrapped-music__song--button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.wrapped-music__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wrapped-music__title,
+.wrapped-music__sub {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wrapped-music__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: normal;
+}
+
+.wrapped-music__sub {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: normal;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.wrapped-music__count {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapped-music__button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+}
+
+.wrapped-music__button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.wrapped-music__button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wrapped-music__song--button:focus-visible,
+.wrapped-music__button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}

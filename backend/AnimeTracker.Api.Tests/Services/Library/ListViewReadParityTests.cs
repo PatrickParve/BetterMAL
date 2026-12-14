@@ -2,6 +2,7 @@ using System.Text.Json;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.AnimeThemes;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Dashboard;
 using AnimeTracker.Api.Services.Entries;
@@ -13,6 +14,7 @@ using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Season;
 using AnimeTracker.Api.Services.Series;
 using AnimeTracker.Api.Services.Sync;
+using AnimeTracker.Api.Services.Wrapped;
 using AnimeTracker.Api.Tests.Data.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -202,6 +204,41 @@ public class ListViewReadParityTests
                 .GetWatchingDaysAsync());
 
         Assert.NotEmpty(lean.Result.Years);
+        AssertParity(lean, full);
+    }
+
+    // The year's Wrapped (add-year-wrapped) reads the same lean list through the
+    // recap's period reader. The current calendar year's Wrapped holds the fixture's
+    // mid-January completion and early-February logged progress whatever today is.
+    [Fact]
+    public async Task WrappedReadIsUnaffectedByTheLeanProjection()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var currentYear = DateOnly.FromDateTime(now.UtcDateTime).Year;
+
+        var (lean, full) = await RunBothAsync(now, async (db, repo, _, _) =>
+        {
+            var localTime = new FakeBroadcastLocalTimeConverter();
+            var service = new WrappedService(
+                new RecapPeriodReader(repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), localTime),
+                new SeriesRankingLookup(db), new AnimeThemesReads(db), localTime);
+            return await service.GetWrappedAsync(currentYear);
+        });
+
+        Assert.True(lean.Result.AnimeCount > 0);
+        AssertParity(lean, full);
+    }
+
+    [Fact]
+    public async Task WrappedYearsReadIsUnaffectedByTheLeanProjection()
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var (lean, full) = await RunBothAsync(now, async (db, repo, _, _) =>
+            await new WrappedYearsService(repo, new ActivityLogRepository(db), new FakeBroadcastLocalTimeConverter())
+                .GetYearsAsync());
+
+        Assert.NotEmpty(lean.Result);
         AssertParity(lean, full);
     }
 

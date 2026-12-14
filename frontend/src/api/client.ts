@@ -71,6 +71,8 @@ import type {
   TransferImportStatusDto,
   UserAnimeEntryDto,
   UserAnimeEntryEditRequest,
+  WrappedDto,
+  WrappedYearDto,
   YearPageDto,
   YearRefreshResultDto,
 } from './types.ts'
@@ -406,6 +408,17 @@ export function getRecap(query: RecapQuery): Promise<RecapDto> {
 
 export function getRecapAvailability(): Promise<RecapAvailabilityDto> {
   return fetchJson<RecapAvailabilityDto>('/api/recap/availability')
+}
+
+// A year's Wrapped (add-year-wrapped design.md D2), worked out from my list as it stands
+// when it is read. The server refuses a year outside the recap's own range with a 400.
+export function getWrapped(year: number): Promise<WrappedDto> {
+  return fetchJson<WrappedDto>(`/api/wrapped/${year}`)
+}
+
+// The years that have a Wrapped, oldest first, each with its anime count (design D3).
+export function getWrappedYears(): Promise<WrappedYearDto[]> {
+  return fetchJson<WrappedYearDto[]>('/api/wrapped/years')
 }
 
 export function getTopAnime(type: TopAnimeRankingType): Promise<TopAnimeItemDto[]> {

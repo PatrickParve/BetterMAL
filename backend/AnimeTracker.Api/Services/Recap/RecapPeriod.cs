@@ -11,6 +11,12 @@ public static class RecapMode
     public const string Yearly = "yearly";
     public const string Season = "season";
 
+    /// <summary>A year's Wrapped period (year-wrapped design.md D1): 20 December of
+    /// the year before through 19 December of the year. Deliberately not one of
+    /// <see cref="SupportedValues"/>, so <c>/api/recap</c> keeps refusing it as it
+    /// refuses any unknown mode; only the Wrapped's own read builds one.</summary>
+    public const string Wrapped = "wrapped";
+
     public static readonly IReadOnlyList<string> SupportedValues = [MultiYear, Yearly, Season];
 
     public static bool IsSupported(string? mode) => mode is not null && SupportedValues.Contains(mode);
@@ -45,13 +51,32 @@ public sealed class RecapPeriod
 
     public static RecapPeriod OfSeason(int year, string season) => new(RecapMode.Season, year, year, season);
 
+    /// <summary>A year's Wrapped period (year-wrapped design.md D1). Its years are
+    /// the one year and its season points that year's four seasons, as a yearly
+    /// period's are; only its date range differs.</summary>
+    public static RecapPeriod Wrapped(int year) => new(RecapMode.Wrapped, year, year, null);
+
+    /// <summary>The Wrapped year a local date belongs to (year-wrapped design.md
+    /// D3): its own year through 19 December, the next year from 20 December. The
+    /// counterpart of a Wrapped period's <see cref="DateRange"/>, kept beside it so
+    /// the years list and the period cannot disagree about the 20th.</summary>
+    public static int WrappedYearOf(DateOnly localDate) =>
+        localDate.Month == 12 && localDate.Day >= WrappedStartDay ? localDate.Year + 1 : localDate.Year;
+
+    // A Wrapped period starts on this day of December of the year before.
+    private const int WrappedStartDay = 20;
+
     /// <summary>The inclusive calendar-date range this period resolves to:
-    /// a season's own quarter, or 1 Jan of StartYear through 31 Dec of
-    /// EndYear for the other two modes (which coincide for a yearly
-    /// period, where StartYear == EndYear).</summary>
-    public (DateOnly Start, DateOnly End) DateRange => Mode == RecapMode.Season
-        ? SeasonDateRange(StartYear, Season!)
-        : (new DateOnly(StartYear, 1, 1), new DateOnly(EndYear, 12, 31));
+    /// a season's own quarter, 20 Dec of the year before through 19 Dec of the
+    /// year for a Wrapped, or 1 Jan of StartYear through 31 Dec of EndYear for
+    /// the other two modes (which coincide for a yearly period, where
+    /// StartYear == EndYear).</summary>
+    public (DateOnly Start, DateOnly End) DateRange => Mode switch
+    {
+        RecapMode.Season => SeasonDateRange(StartYear, Season!),
+        RecapMode.Wrapped => (new DateOnly(StartYear - 1, 12, WrappedStartDay), new DateOnly(StartYear, 12, WrappedStartDay - 1)),
+        _ => (new DateOnly(StartYear, 1, 1), new DateOnly(EndYear, 12, 31)),
+    };
 
     /// <summary>Every calendar year the period spans, ascending.</summary>
     public List<int> Years => Enumerable.Range(StartYear, EndYear - StartYear + 1).ToList();

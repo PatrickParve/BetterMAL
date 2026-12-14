@@ -55,7 +55,12 @@ public static class RecapStatsBuilder
             HotTakes: BuildHotTakes(included, wholeList));
     }
 
-    private static int EntryEpisodeFigure(UserAnimeEntry entry, string filter, IReadOnlyDictionary<int, int> watchLog)
+    /// <summary>One entry's episode figure for a period: under "watched" its logged
+    /// in-period episodes when the log reaches it, else the rewatch-inclusive
+    /// fallback; under "aired" its stored count. Internal so the year's Wrapped reads
+    /// each anime's period episodes, and from them its time, by the same rule as the
+    /// period's total (add-year-wrapped design.md D2).</summary>
+    internal static int EntryEpisodeFigure(UserAnimeEntry entry, string filter, IReadOnlyDictionary<int, int> watchLog)
     {
         if (filter != RecapTimeFilter.Watched)
             return entry.EpisodesWatched;
