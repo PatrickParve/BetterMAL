@@ -34,9 +34,8 @@ its own.
   score's anime in your list, a year-by-year calendar of everything you
   watched, favourite genres and studios, favourite seasons, where your scores
   differ most from MyAnimeList's, and rank your favourites, by dragging them
-  or by picking between two at a time. Play a year back as its Wrapped: slides
-  of your favourites and figures, with music from your anime, each one
-  savable as an image.
+  or by picking between two at a time. Play a year back as its Wrapped: full-screen
+  slides of your favourites and figures, with music from your anime.
 - **My rank**: see where an anime stands in your ranking on its page, and where
   a series stands among your series on its page.
 - **Updates**: news about the shows on your list, such as a sequel announced, a

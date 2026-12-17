@@ -1,6 +1,9 @@
 // A year's Wrapped: the calendar rule that says when it is offered, and the names it
-// carries (add-year-wrapped design.md D3, D13). Pure functions over a `Date`, read from
-// the browser's local calendar as the recap's own period controls are (currentSeasonTarget).
+// carries (add-year-wrapped design.md D3, D13), and the address it lives at and the rule that
+// guards that address (make-wrapped-a-full-screen-page design.md D1, D2). Pure functions over
+// a `Date`, read from the browser's local calendar as the recap's own period controls are
+// (currentSeasonTarget).
+import { isAddressableYear } from './browseRange.ts'
 
 // A slide's fixed slug (design D13): the one thing a saved file is named by, whatever
 // title the slide wears, so a "Top 3" slide still saves as `2026-wrapped-top-5.png`. The
@@ -40,6 +43,33 @@ export function wrappedWindowOpen(today: Date): boolean {
 export function wrappedAvailable(year: number, today: Date): boolean {
   const current = today.getFullYear()
   return year < current || (year === current && wrappedWindowOpen(today))
+}
+
+// Where a year's Wrapped lives: its own page, whose address names the year, so nothing behind it
+// can change which year plays (design D1).
+export function wrappedPath(year: number): string {
+  return `/wrapped/${year}`
+}
+
+// The yearly recap a Wrapped that can't be opened leads to, and the way out of one opened by its
+// address (design D2, D3). `year` is a number, or the address's own text when it was not one,
+// which the recap's own guard then corrects to the period it covers.
+export function wrappedRecapPath(year: number | string): string {
+  return `/recap?mode=yearly&year=${encodeURIComponent(String(year))}`
+}
+
+// What the Wrapped page's address resolves to (design D2): the year to play, or the recap to
+// replace the address with. The year must be a whole number the recap can address and its
+// Wrapped must be available; nothing is read or drawn before this has answered.
+export type WrappedPageGuard = { year: number; redirect: null } | { year: null; redirect: string }
+
+export function guardWrappedYear(yearText: string | undefined, today: Date): WrappedPageGuard {
+  const text = yearText ?? ''
+  const year = /^\d{1,9}$/.test(text) ? Number(text) : Number.NaN
+  if (Number.isInteger(year) && isAddressableYear(year, today.getFullYear()) && wrappedAvailable(year, today)) {
+    return { year, redirect: null }
+  }
+  return { year: null, redirect: wrappedRecapPath(text) }
 }
 
 // "2026 Wrapped": the name of a year's Wrapped, which every control that opens it carries

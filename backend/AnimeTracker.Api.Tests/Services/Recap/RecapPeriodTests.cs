@@ -137,4 +137,30 @@ public class RecapPeriodTests
         var (start, end) = RecapPeriod.Wrapped(expected).DateRange;
         Assert.InRange(date, start, end);
     }
+
+    // A Wrapped may be opened once its period has ended (make-wrapped-a-full-screen-page D2).
+    [Theory]
+    [InlineData(2026, 2026, 1, 1, false)]
+    [InlineData(2026, 2026, 12, 17, false)]
+    [InlineData(2026, 2026, 12, 19, false)]
+    [InlineData(2026, 2026, 12, 20, true)]
+    [InlineData(2026, 2027, 1, 5, true)]
+    [InlineData(2025, 2026, 1, 1, true)]
+    [InlineData(2025, 2026, 12, 19, true)]
+    [InlineData(2025, 2026, 12, 20, true)]
+    [InlineData(2027, 2026, 12, 31, false)]
+    [InlineData(2027, 2027, 12, 19, false)]
+    public void AWrappedIsAvailableOnceItsPeriodHasEnded(int year, int todayYear, int month, int day, bool expected)
+    {
+        Assert.Equal(expected, RecapPeriod.WrappedAvailable(year, new DateOnly(todayYear, month, day)));
+    }
+
+    [Fact]
+    public void AnAvailableWrappedsPeriodEndsBeforeToday()
+    {
+        // The rule and the period agree: an available year's last day has passed.
+        for (var day = new DateOnly(2026, 11, 1); day <= new DateOnly(2027, 1, 31); day = day.AddDays(1))
+            foreach (var year in new[] { 2025, 2026, 2027 })
+                Assert.Equal(RecapPeriod.Wrapped(year).DateRange.End < day, RecapPeriod.WrappedAvailable(year, day));
+    }
 }

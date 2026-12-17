@@ -184,13 +184,16 @@
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-/* The yearly recap's Wrapped control is a button, not a link: the same pill, in the app's
-   accent (the family defaults of :root), with a play mark before the name. */
+/* The yearly recap's Wrapped control: the same pill as Browse the year, in the app's accent (the
+   family defaults of :root), with a play mark before the name. It was a button and is a link to
+   the year's page now, so the centring a button has by itself is set here: WebKit places the
+   text a fraction of a pixel differently otherwise. */
 .recap-page__wrapped-button {
   font: inherit;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: normal;
+  text-align: center;
   cursor: pointer;
 }
 

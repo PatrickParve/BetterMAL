@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import { useWrappedYears } from '../../hooks/useWrappedYears.ts'
-import { wrappedAvailable, wrappedName } from '../../utils/wrapped.ts'
+import { wrappedAvailable, wrappedName, wrappedPath } from '../../utils/wrapped.ts'
 import { unlockWrappedMusic } from './musicEngine.ts'
 import { paintFor } from './palette.ts'
-import { WrappedPlayer } from './WrappedPlayer.tsx'
 import './WrappedEntry.css'
 
-// The controls that open a Wrapped (add-year-wrapped design.md D3, D14). Each owns its open
-// flag, the element it was opened from and the player it opens, and each presses the music
-// awake (`unlockWrappedMusic`) in the press itself: the press that opens a Wrapped counts as
-// pressing play for its music.
+// The controls that open a Wrapped (add-year-wrapped design.md D3, D14;
+// make-wrapped-a-full-screen-page design.md D5). Each is a link to the year's own page, so it
+// opens in a new tab like any link, and each presses the music awake (`unlockWrappedMusic`) in
+// the press itself: the press that opens a Wrapped counts as pressing play for its music. The
+// page is in the same document, and the two audio elements are shared at module level, so the
+// unlock still holds when it mounts.
 
 // Whether an entry is offered, and for which year. With no `year` it is a window entry (Home,
 // the profile, my list): the current year's Wrapped, offered from 20 to 31 December, drawn at
@@ -27,28 +29,11 @@ function useWrappedOffer(year?: number): { year: number; offered: boolean } {
   return { year: offeredYear, offered: available && (windowEntry ? years === null || listed : listed) }
 }
 
-// The open flag and the element to return focus to when the player closes.
-function useWrappedOpener() {
-  const [open, setOpen] = useState(false)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    // Without scrolling: the page stays exactly where it was, even when the control is off screen.
-    if (wasOpen.current && !open) triggerRef.current?.focus({ preventScroll: true })
-    wasOpen.current = open
-  }, [open])
-  return {
-    open,
-    close: () => setOpen(false),
-    triggerRef,
-    pressProps: {
-      onPointerDownCapture: () => unlockWrappedMusic(),
-      onClick: () => {
-        unlockWrappedMusic()
-        setOpen(true)
-      },
-    },
-  }
+// The press that opens a Wrapped, on the link itself. On pointer down, in the capture phase, as
+// well as on click, so a press that ends elsewhere or is made by key still counts.
+const PRESS_PROPS = {
+  onPointerDownCapture: () => unlockWrappedMusic(),
+  onClick: () => unlockWrappedMusic(),
 }
 
 function PlayMark() {
@@ -65,25 +50,19 @@ const BANNER_PAINT = paintFor('opening')
 // the Wrapped's own colours, with white text in both themes.
 export function WrappedBanner() {
   const { year, offered } = useWrappedOffer()
-  const opener = useWrappedOpener()
+  if (!offered) return null
   return (
-    <>
-      {offered && (
-        <button
-          ref={opener.triggerRef}
-          type="button"
-          className="wrapped-banner"
-          style={{ '--wrapped-banner-from': BANNER_PAINT.from, '--wrapped-banner-to': BANNER_PAINT.to } as CSSProperties}
-          {...opener.pressProps}
-        >
-          <span className="wrapped-banner__mark">
-            <PlayMark />
-          </span>
-          <span className="wrapped-banner__name">{wrappedName(year)}</span>
-        </button>
-      )}
-      {opener.open && <WrappedPlayer year={year} onClose={opener.close} />}
-    </>
+    <Link
+      to={wrappedPath(year)}
+      className="wrapped-banner"
+      style={{ '--wrapped-banner-from': BANNER_PAINT.from, '--wrapped-banner-to': BANNER_PAINT.to } as CSSProperties}
+      {...PRESS_PROPS}
+    >
+      <span className="wrapped-banner__mark">
+        <PlayMark />
+      </span>
+      <span className="wrapped-banner__name">{wrappedName(year)}</span>
+    </Link>
   )
 }
 
@@ -92,16 +71,11 @@ export function WrappedBanner() {
 // year's window entry; the recap passes the year of the yearly recap it is on.
 export function WrappedButton({ year, className }: { year?: number; className?: string }) {
   const offer = useWrappedOffer(year)
-  const opener = useWrappedOpener()
+  if (!offer.offered) return null
   return (
-    <>
-      {offer.offered && (
-        <button ref={opener.triggerRef} type="button" className={className} {...opener.pressProps}>
-          <PlayMark />
-          {wrappedName(offer.year)}
-        </button>
-      )}
-      {opener.open && <WrappedPlayer year={offer.year} onClose={opener.close} />}
-    </>
+    <Link to={wrappedPath(offer.year)} className={className} {...PRESS_PROPS}>
+      <PlayMark />
+      {wrappedName(offer.year)}
+    </Link>
   )
 }

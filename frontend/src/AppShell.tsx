@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Outlet, Route, Routes } from 'react-router-dom'
 import { Navbar } from './components/Navbar/Navbar.tsx'
 import { ConnectionStatusNotice } from './components/ConnectionStatusNotice.tsx'
 import { ActionFailureNotice } from './components/ActionFailureNotice.tsx'
@@ -34,15 +34,19 @@ import { TimelinePage } from './pages/TimelinePage.tsx'
 import { ThisOrThatPage } from './pages/ThisOrThatPage.tsx'
 import { ComparePage } from './pages/ComparePage.tsx'
 import { StudioPage } from './pages/StudioPage.tsx'
+import { WrappedPage } from './pages/WrappedPage.tsx'
 
 // Mounted once the "Connect to MAL" gate in App.tsx confirms a token is on
 // file. Providers here (score visibility, entry editor, content filter) are
 // app-wide, not per-page, since the navbar toggle and the editor overlay are
 // used from anywhere in the routed content below. AppStatusProvider wraps
-// only the navbar and the routes, not the whole tree, since it's the one
-// poll the navbar's Settings control and the Settings page share
+// only the routes, not the whole tree, since it's the one poll the navbar's
+// Settings control and the Settings page share
 // (navbar-settings-status-indicator design.md D7) — App.tsx's connect gate
-// above this component has no navbar to read it.
+// above this component has no navbar to read it. It sits above the navbar's
+// layout route and the Wrapped's page alike, so the navbar's status and
+// updates are still in hand when I leave a Wrapped
+// (make-wrapped-a-full-screen-page design.md D1).
 export function AppShell() {
   useCardPressFocus()
   useDropdownPressFocus()
@@ -56,9 +60,9 @@ export function AppShell() {
                 <PageStateProvider>
                   <ScrollRestorationMount />
                   <AppStatusProvider>
-                    <Navbar />
-                    <main className="page-content">
-                      <Routes>
+                    <Routes>
+                      {/* Every page but a year's Wrapped has the navbar and the page frame. */}
+                      <Route element={<NavbarLayout />}>
                         <Route path="/" element={<HomePage />} />
                         <Route path="/season" element={<SeasonPage />} />
                         <Route path="/year" element={<YearPage />} />
@@ -87,8 +91,11 @@ export function AppShell() {
                             suggestions lead here (add-studio-pages design.md D1). */}
                         <Route path="/studio" element={<StudioPage />} />
                         <Route path="*" element={<HomePage />} />
-                      </Routes>
-                    </main>
+                      </Route>
+                      {/* A year's Wrapped fills the window: no navbar, no page frame, and it
+                          draws its own <main> (make-wrapped-a-full-screen-page design.md D1). */}
+                      <Route path="/wrapped/:year" element={<WrappedPage />} />
+                    </Routes>
                   </AppStatusProvider>
                   <ConnectionStatusNotice />
                   <ActionFailureNotice />
@@ -99,6 +106,19 @@ export function AppShell() {
         </AnimeRankProvider>
       </ContentFilterProvider>
     </ScoreVisibilityProvider>
+  )
+}
+
+// The navbar and the page frame around every page but a year's Wrapped, which is a layout route
+// so each of them draws inside its own <main>. Leaving a Wrapped mounts the navbar again.
+function NavbarLayout() {
+  return (
+    <>
+      <Navbar />
+      <main className="page-content">
+        <Outlet />
+      </main>
+    </>
   )
 }
 

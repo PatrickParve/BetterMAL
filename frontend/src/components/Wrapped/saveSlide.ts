@@ -3,10 +3,10 @@ import { useActionFailure } from '../../context/ActionFailureContext.tsx'
 import type { Scene } from './layout.ts'
 import { renderSceneToCanvas } from './paintScene.ts'
 
-// Saving a slide as an image (add-year-wrapped design.md D13): the slide's scene painted at
-// 1080 x 1920 by the canvas renderer, as a PNG, handed to the browser as a download. It reads
-// the scene and nothing on the page, so the image is the same from any window and shows none
-// of the player.
+// Saving a slide as an image (add-year-wrapped design.md D13; make-wrapped-a-full-screen-page
+// design.md D10): the slide's scene painted at 1920 x 1080 by the canvas renderer, as a PNG,
+// handed to the browser as a download. It reads the scene and nothing on the page, so the image
+// is the same from any window and shows none of the player.
 
 // How long the download's address stays alive: Safari starts the download after the click.
 const OBJECT_URL_LIFETIME_MS = 10_000
@@ -38,24 +38,20 @@ export async function saveSlideImage(scene: Scene, fileName: string): Promise<vo
 
 // The Save image control's state: `saving` while an image is being made (the control shows it
 // busy and disabled), a press while one is being made does nothing, and a save that fails
-// raises the app's failure notice naming the slide. `onStart` runs as a save begins, which is
-// when the player pauses.
-export function useSaveSlide(onStart?: () => void): {
+// raises the app's failure notice naming the slide.
+export function useSaveSlide(): {
   saving: boolean
   save: (scene: Scene, slideName: string, fileName: string) => Promise<void>
 } {
   const reportFailure = useActionFailure()
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
-  const onStartRef = useRef(onStart)
-  onStartRef.current = onStart
 
   const save = useCallback(
     async (scene: Scene, slideName: string, fileName: string) => {
       if (busy.current) return
       busy.current = true
       setSaving(true)
-      onStartRef.current?.()
       try {
         await saveSlideImage(scene, fileName)
       } catch (error) {

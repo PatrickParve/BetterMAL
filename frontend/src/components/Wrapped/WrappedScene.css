@@ -1,12 +1,13 @@
-/* A slide's card (add-year-wrapped design.md D8, D11, D12). The scene is a 1080 x 1920 box
-   scaled to the card's width, so every line breaks as it did when the layout broke it. Its
-   colours are literals from the scene, never theme tokens: a slide looks the same in the light
-   and the dark theme. */
-.wrapped-card {
+/* A slide's scene (add-year-wrapped design.md D8, D11, D12; make-wrapped-a-full-screen-page
+   design.md D6). The scene is a 1920 x 1080 box scaled to the width the player gives it, so every
+   line breaks as it did when the layout broke it. The background is not here: the player draws
+   it over the whole window, behind this. Its colours are literals from the scene, never theme
+   tokens: a slide looks the same in the light and the dark theme. */
+.wrapped-scene {
   position: relative;
   overflow: hidden;
   flex: none;
-  /* The card's own paints and type, whatever the page around it sets. */
+  /* The scene's own paints and type, whatever the page around it sets. */
   letter-spacing: normal;
   font-family: system-ui, sans-serif;
   font-kerning: auto;
@@ -17,7 +18,7 @@
   contain: layout paint;
 }
 
-.wrapped-card__scene {
+.wrapped-scene__stage {
   position: absolute;
   left: 0;
   top: 0;
@@ -25,27 +26,27 @@
   overflow: hidden;
 }
 
-.wrapped-card__node {
+.wrapped-scene__node {
   position: absolute;
   margin: 0;
   padding: 0;
   box-sizing: border-box;
 }
 
-.wrapped-card__text {
+.wrapped-scene__text {
   white-space: pre;
 }
 
-.wrapped-card__line {
+.wrapped-scene__line {
   display: block;
   white-space: pre;
 }
 
-.wrapped-card__picture {
+.wrapped-scene__picture {
   overflow: hidden;
 }
 
-.wrapped-card__art {
+.wrapped-scene__art {
   position: absolute;
   left: 0;
   top: 0;
@@ -54,35 +55,35 @@
   display: block;
 }
 
-.wrapped-card__art--cover {
+.wrapped-scene__art--cover {
   object-fit: cover;
 }
 
-.wrapped-card__art--contain {
+.wrapped-scene__art--contain {
   object-fit: contain;
 }
 
-.wrapped-card__art--pending {
+.wrapped-scene__art--pending {
   opacity: 0;
 }
 
 /* Entrances: each node rises, fades or pops into place at the delay its scene gives it, and
    stays. They are settled by about 1.6 s. */
-.wrapped-card__enter {
+.wrapped-scene__enter {
   animation-duration: 650ms;
   animation-timing-function: cubic-bezier(0.22, 0.8, 0.3, 1);
   animation-fill-mode: both;
 }
 
-.wrapped-card__enter--rise {
+.wrapped-scene__enter--rise {
   animation-name: wrapped-rise;
 }
 
-.wrapped-card__enter--fade {
+.wrapped-scene__enter--fade {
   animation-name: wrapped-fade;
 }
 
-.wrapped-card__enter--pop {
+.wrapped-scene__enter--pop {
   animation-name: wrapped-pop;
 }
 
@@ -117,10 +118,10 @@
   }
 }
 
-/* Reduced motion: a card appears settled, with nothing rising or popping (its figures show
-   their final value, in WrappedCard). */
+/* Reduced motion: a slide appears settled, with nothing rising or popping (its figures show
+   their final value, in WrappedScene). */
 @media (prefers-reduced-motion: reduce) {
-  .wrapped-card__enter {
+  .wrapped-scene__enter {
     animation: none;
   }
 }

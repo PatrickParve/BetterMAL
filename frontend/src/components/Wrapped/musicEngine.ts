@@ -80,7 +80,7 @@ export function unlockWrappedMusic(): void {
       })
       .catch(() => {
         // Refused or interrupted: the next press tries again, and a refusal while a song
-        // starts is the music player's own paused state.
+        // starts shows the music player as muted.
       })
   }
 }
@@ -258,22 +258,6 @@ export class WrappedMusicEngine {
     if (spare.song && songKey(spare.song) === songKey(song)) return
     this.clear(spare)
     this.load(spare, song)
-  }
-
-  // Pauses the song playing, keeping its place.
-  pause() {
-    const playing = this.slots[this.current]
-    this.cancelFade(playing)
-    playing.element.pause()
-  }
-
-  // Plays the song on from where it stopped. False when no song is loaded.
-  resume(): boolean {
-    const playing = this.slots[this.current]
-    if (!playing.song || playing.fadingOut) return false
-    playing.element.volume = MUSIC_VOLUME
-    this.begin(playing, playing.song)
-    return true
   }
 
   // Plays the current song again from its beginning.

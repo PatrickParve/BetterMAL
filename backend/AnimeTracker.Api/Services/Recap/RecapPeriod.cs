@@ -63,6 +63,13 @@ public sealed class RecapPeriod
     public static int WrappedYearOf(DateOnly localDate) =>
         localDate.Month == 12 && localDate.Day >= WrappedStartDay ? localDate.Year + 1 : localDate.Year;
 
+    /// <summary>Whether a year's Wrapped may be opened on a local date
+    /// (make-wrapped-a-full-screen-page design.md D2): once its period has ended, so every
+    /// earlier year always, the current year from 20 December and a later year never.
+    /// Kept beside <see cref="WrappedYearOf"/>, which it is defined by, so the years list
+    /// and the refusal cannot disagree about the 20th.</summary>
+    public static bool WrappedAvailable(int year, DateOnly localToday) => year < WrappedYearOf(localToday);
+
     // A Wrapped period starts on this day of December of the year before.
     private const int WrappedStartDay = 20;
 

@@ -1,175 +1,40 @@
-/* The Wrapped player (add-year-wrapped design.md D10, D12). It covers the window, so it takes
-   `.modal`'s box and makes it the whole window. Its colours are literals from the slide's own
-   paint (passed as custom properties), never theme tokens: the player looks the same in the
-   light and the dark theme. */
-.modal.modal--wrapped {
+/* The Wrapped player (add-year-wrapped design.md D10, D12; make-wrapped-a-full-screen-page
+   design.md D1, D6, D8). It is the whole window, fixed over its page, with no raised z-index so
+   the connection and failure notices (z-index 90 and 95) still show over it. Its colours are
+   literals from the slide's own paint, never theme tokens: the player looks the same in the light
+   and the dark theme. */
+.wrapped-player {
   position: fixed;
   inset: 0;
-  box-sizing: border-box;
-  width: auto;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: #0b0a12;
-  box-shadow: none;
-  overflow: hidden;
-}
-
-.wrapped-player {
-  /* The width the bars above the card and the controls below it share: the card's, and never
-     narrower than a row of controls needs, or wider than the window. */
-  --wrapped-bar-w: min(calc(100% - 16px), max(var(--wrapped-card-w, 0px), 340px));
-  position: relative;
-  /* A stacking context of its own, so the backdrop (z-index -1) stays behind everything in
-     the player and the non-positioned bars above and below the card paint over it. */
+  /* A stacking context of its own, so the layers inside it (the background, the slide, the
+     buttons and the controls) stack among themselves and not with the page beneath. */
   isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  overflow: hidden;
+  background: #0b0a12;
   color: #fff;
   font-family: system-ui, sans-serif;
   letter-spacing: normal;
+  /* Left-aligned, not the page's own centring. */
+  text-align: left;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* The slide's gradient, darkened, with a glow that drifts slowly across it. It is the
-   player's and not the card's, so it is never in a saved image. */
-.wrapped-player__backdrop {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  overflow: hidden;
-  background: linear-gradient(160deg, var(--wrapped-from), var(--wrapped-to)), var(--wrapped-base);
-}
-
-.wrapped-player__backdrop::before {
-  content: '';
-  position: absolute;
-  left: -20%;
-  top: -20%;
-  width: 140%;
-  height: 70%;
-  background: radial-gradient(circle at 50% 50%, var(--wrapped-glow), transparent 65%);
-  opacity: 0.45;
-  animation: wrapped-drift 24s ease-in-out infinite alternate;
-}
-
-.wrapped-player__backdrop::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(6, 5, 12, 0.55);
-}
-
-@keyframes wrapped-drift {
-  from {
-    transform: translate3d(-6%, 0, 0) scale(1);
-  }
-  to {
-    transform: translate3d(8%, 18%, 0) scale(1.15);
-  }
-}
-
-/* Top bar: the progress bars, then the close. */
-.wrapped-player__top {
-  order: 1;
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  width: var(--wrapped-bar-w);
-  height: 40px;
-}
-
-.wrapped-player__bars {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  gap: 3px;
-}
-
-.wrapped-player__bar {
-  flex: 1 1 0;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.3);
-  overflow: hidden;
-}
-
-.wrapped-player__fill {
-  width: 100%;
-  height: 100%;
-  background: #fff;
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-}
-
-.wrapped-player__bar--passed .wrapped-player__fill {
-  transform: scaleX(1);
-}
-
-.wrapped-player__close {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: #fff;
-  cursor: pointer;
-}
-
-.wrapped-player__close:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-/* The stage: the room between the bars, which the card takes the largest 9:16 box of. */
+/* The stage: the whole window, which the slide's scene takes the largest 16:9 box of. */
 .wrapped-player__stage {
-  order: 2;
-  position: relative;
-  flex: 1 1 0;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: absolute;
+  inset: 0;
 }
 
 .wrapped-player__slide {
-  position: relative;
-  flex: none;
-}
-
-/* The card's presses: a tap moves, a hold pauses. The browser must not take the gesture for a
-   scroll or a text selection. */
-.wrapped-player__press {
   position: absolute;
-  inset: 0;
-  touch-action: none;
-  -webkit-touch-callout: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 /* The loading and failed-read notices stand where the Opening's period line will be. They
    are the app's own notices, whose colours come from theme tokens: the tokens are put to the
-   card's own dark paints here. */
+   slide's own dark paints here. */
 .wrapped-player__notice {
   --text-h: #fff;
   --text: rgba(255, 255, 255, 0.82);
@@ -178,12 +43,10 @@
   --accent: #fff;
   --accent-border: #fff;
   position: absolute;
-  left: 6%;
-  right: 6%;
   z-index: 1;
   display: flex;
-  justify-content: center;
-  text-align: center;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .wrapped-player__notice .load-failed-notice {
@@ -196,29 +59,68 @@
   font-size: 15px;
 }
 
-/* The music strip above the slide controls. */
-.wrapped-player__music {
-  order: 3;
-  flex: none;
-  width: var(--wrapped-bar-w);
-  margin-top: 4px;
-}
-
-/* The slide controls: pause, previous and next, with Save image at the far end. */
-.wrapped-player__controls {
-  order: 4;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* The two buttons that move between slides cover the window: the left third goes back and the rest
+   goes forward. They are transparent and draw nothing: the click area is the control, so a pointer,
+   the keyboard and assistive technology share one thing; the controls above it sit over it, so
+   pressing them moves nothing. */
+.wrapped-player__step {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
   box-sizing: border-box;
-  width: var(--wrapped-bar-w);
-  height: 40px;
-  margin-top: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
 }
 
-.wrapped-player__button {
-  flex: none;
+.wrapped-player__step--previous {
+  left: 0;
+  width: 33.3333%;
+}
+
+.wrapped-player__step--next {
+  left: 33.3333%;
+  right: 0;
+}
+
+/* While the Wrapped is being read there is nothing to move to: the buttons give way to whatever
+   is beneath, which is the loading notice's Try again. At an end the side does nothing, with a
+   plain cursor. */
+.wrapped-player__step:disabled {
+  pointer-events: none;
+}
+
+.wrapped-player__step[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Only keyboard focus shows a ring, inside the side it moves, so that the focus can be seen where it is. */
+.wrapped-player__step:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.8);
+  outline-offset: -8px;
+  border-radius: 14px;
+}
+
+/* The music player, in the top-left corner, in the row below the indicators. */
+.wrapped-player__music {
+  position: absolute;
+  z-index: 4;
+  top: 24px;
+  left: 24px;
+}
+
+.wrapped-player__close {
+  position: absolute;
+  z-index: 4;
+  top: 24px;
+  right: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -232,56 +134,18 @@
   cursor: pointer;
 }
 
-.wrapped-player__button:hover:not(:disabled):not([aria-disabled='true']) {
+.wrapped-player__close:hover {
   background: rgba(255, 255, 255, 0.22);
 }
 
-.wrapped-player__button:disabled,
-.wrapped-player__button[aria-disabled='true'] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.wrapped-player__save {
-  flex: none;
-  margin-left: auto;
-  min-width: 116px;
-  height: 40px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: #fff;
-  color: #0b0a12;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: normal;
-  cursor: pointer;
-}
-
-.wrapped-player__save:hover:not([aria-disabled='true']) {
-  background: rgba(255, 255, 255, 0.86);
-}
-
-.wrapped-player__save[aria-disabled='true'] {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.wrapped-player__close:focus-visible,
-.wrapped-player__button:focus-visible,
-.wrapped-player__save:focus-visible {
+.wrapped-player__close:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
-/* Reduced motion: the backdrop holds still, and a slide cross-fades in (its own parts appear
-   settled, which WrappedCard.css sees to). */
+/* Reduced motion: the glow holds still (WrappedBackdrop.css), and a slide cross-fades in (its own
+   parts appear settled, which WrappedScene.css sees to). */
 @media (prefers-reduced-motion: reduce) {
-  .wrapped-player__backdrop::before {
-    animation: none;
-  }
-
   .wrapped-player__slide {
     animation: wrapped-slide-fade 200ms ease-out both;
   }

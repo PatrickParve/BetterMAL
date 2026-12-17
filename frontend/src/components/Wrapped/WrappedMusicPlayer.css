@@ -1,40 +1,96 @@
-/* The Wrapped player's music strip (add-year-wrapped design.md D16). It lives on the player's
-   dark backdrop, so its colours are the card's own literals, never theme tokens. */
+/* The Wrapped's music: a mute button and a music icon whose details open beside it
+   (make-wrapped-a-full-screen-page design.md D9). It lives on the slide's own colours, so its
+   colours are literals, never theme tokens. */
 .wrapped-music {
+  /* The most the details may be wide: 300 px, and less in a narrow window, so they stop short of the
+     slide's centred label. */
+  --wrapped-music-details-max: min(300px, calc(38vw - 120px));
   display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 48px;
-  padding: 0 6px 0 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.11);
+  align-items: flex-start;
+  gap: 8px;
+  height: 40px;
   color: #fff;
 }
 
+.wrapped-music__mute {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff;
+  cursor: pointer;
+}
+
+.wrapped-music__mute:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* The icon and its details are one element, so the pointer can go from one onto the other
+   without closing them. At rest it is the icon alone, 40 px square; the details open to its
+   right and push nothing, since it is the last thing in the row. */
 .wrapped-music__song {
-  flex: 1 1 auto;
-  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
   height: 40px;
   box-sizing: border-box;
-  padding: 0 8px;
+  max-width: 100%;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.11);
   color: inherit;
   font: inherit;
   text-align: left;
+  letter-spacing: normal;
+  outline: none;
 }
 
 .wrapped-music__song--button {
   cursor: pointer;
 }
 
-.wrapped-music__song--button:hover {
-  background: rgba(255, 255, 255, 0.14);
+.wrapped-music__song:hover,
+.wrapped-music__song:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.wrapped-music__note {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+}
+
+.wrapped-music__details {
+  display: block;
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-width 120ms ease-out,
+    opacity 120ms ease-out;
+}
+
+.wrapped-music__song:hover .wrapped-music__details,
+.wrapped-music__song:focus-visible .wrapped-music__details {
+  max-width: var(--wrapped-music-details-max);
+  opacity: 1;
+}
+
+.wrapped-music__inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 2px;
 }
 
 .wrapped-music__text {
@@ -67,44 +123,15 @@
   color: rgba(255, 255, 255, 0.76);
 }
 
-.wrapped-music__count {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: normal;
-  font-variant-numeric: tabular-nums;
-}
-
-.wrapped-music__button {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: #fff;
-  cursor: pointer;
-}
-
-.wrapped-music__button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.wrapped-music__button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.wrapped-music__song--button:focus-visible,
-.wrapped-music__button:focus-visible {
+.wrapped-music__mute:focus-visible,
+.wrapped-music__song:focus-visible {
   outline: 2px solid #fff;
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+/* Reduced motion: the details open and close without sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-music__details {
+    transition: none;
+  }
 }

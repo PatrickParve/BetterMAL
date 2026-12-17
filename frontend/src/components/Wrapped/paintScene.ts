@@ -1,9 +1,10 @@
 import { pictureShapeOf } from '../../hooks/useLandscapePicture.ts'
 import { displayPictureUrl } from '../../utils/anime.ts'
 import {
-  CARD_H,
-  CARD_W,
+  SCENE_H,
+  SCENE_W,
   fontOf,
+  glowGeometry,
   gradientLine,
   scenePictureSources,
   type Measure,
@@ -13,23 +14,24 @@ import {
   type TextNode,
 } from './layout.ts'
 
-// The canvas renderer (add-year-wrapped design.md D8, D9): it draws a scene's settled state
-// onto a 1080 x 1920 canvas, which is what Save image downloads. It draws the same lines in
-// the same boxes as the DOM card (WrappedCard) because both read one scene, and it never
-// reads the DOM, a theme or the player.
+// The canvas renderer (add-year-wrapped design.md D8, D9; make-wrapped-a-full-screen-page
+// design.md D6, D10): it draws a scene's settled state onto a 1920 x 1080 canvas, which is what
+// Save image downloads. It draws the same lines in the same boxes as the DOM scene
+// (WrappedScene) because both read one scene, and it never reads the DOM, a theme or the player.
+// The background is drawn at rest, as the page draws it before its glow starts to drift.
 
-// Text on a canvas is set the way the DOM card sets it. Chrome's canvas, left at its default
+// Text on a canvas is set the way the DOM scene sets it. Chrome's canvas, left at its default
 // text rendering, does not kern a period against the space after it ("1. Title"), where the DOM
 // does, so a line came out a little wider (2.7 px for each ". " at 46 px) in the image than on
-// the card. `geometricPrecision` shapes the whole line as the DOM does and the two agree.
+// the scene. `geometricPrecision` shapes the whole line as the DOM does and the two agree.
 // Browsers that do not know the property ignore it, and WebKit agrees without it.
 function matchDomText(context: CanvasRenderingContext2D) {
   context.textRendering = 'geometricPrecision'
 }
 
 // The browser's own text measurer: a canvas 2D context's `measureText` set to the font the
-// scene names, which is the font string the DOM card sets, so a line the layout breaks to
-// fit is a line the card draws to fit.
+// scene names, which is the font string the DOM scene sets, so a line the layout breaks to
+// fit is a line the scene draws to fit.
 export function createCanvasMeasure(): Measure {
   const context = document.createElement('canvas').getContext('2d')
   if (!context) throw new Error('The browser has no canvas to measure text with.')
@@ -43,11 +45,11 @@ export function createCanvasMeasure(): Measure {
 const PICTURE_TIMEOUT_MS = 15_000
 
 // One picture for the image, or null when it cannot be had (and the placeholder is drawn
-// instead). It is fetched afresh, in CORS mode, and never from the cache: the card's own
+// instead). It is fetched afresh, in CORS mode, and never from the cache: the scene's own
 // <img> loaded the same picture without CORS, and Chrome would otherwise answer this request
 // from that copy, which on TMDB's CDN (it sends `Access-Control-Allow-Origin` only to a
 // request that carries an `Origin`) holds no such header and makes the canvas refuse it. It
-// asks for the rendition the card shows, then once more for the original, as the card does.
+// asks for the rendition the scene shows, then once more for the original, as the scene does.
 export async function loadBitmap(src: string): Promise<ImageBitmap | null> {
   const urls = [...new Set([displayPictureUrl(src, 'hero'), src])]
   for (const url of urls) {
@@ -80,21 +82,22 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 function paintBackground(ctx: CanvasRenderingContext2D, scene: Scene) {
   const bg = scene.background
   ctx.fillStyle = bg.base
-  ctx.fillRect(0, 0, CARD_W, CARD_H)
+  ctx.fillRect(0, 0, SCENE_W, SCENE_H)
 
-  const line = gradientLine(CARD_W, CARD_H, bg.angle)
+  const line = gradientLine(SCENE_W, SCENE_H, bg.angle)
   const linear = ctx.createLinearGradient(line.x0, line.y0, line.x1, line.y1)
   linear.addColorStop(0, bg.from)
   linear.addColorStop(1, bg.to)
   ctx.fillStyle = linear
-  ctx.fillRect(0, 0, CARD_W, CARD_H)
+  ctx.fillRect(0, 0, SCENE_W, SCENE_H)
 
   const [r, g, b] = bg.glow
-  const radial = ctx.createRadialGradient(bg.glowX, bg.glowY, 0, bg.glowX, bg.glowY, bg.glowRadius)
+  const glow = glowGeometry(bg, SCENE_W, SCENE_H)
+  const radial = ctx.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.radius)
   radial.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${bg.glowAlpha})`)
   radial.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
   ctx.fillStyle = radial
-  ctx.fillRect(0, 0, CARD_W, CARD_H)
+  ctx.fillRect(0, 0, SCENE_W, SCENE_H)
 }
 
 function paintRect(ctx: CanvasRenderingContext2D, node: RectNode) {
@@ -105,7 +108,7 @@ function paintRect(ctx: CanvasRenderingContext2D, node: RectNode) {
 
 // Where a picture of `ratio` goes in its box: a poster fills the box, cropped at its
 // edges, and any other shape is drawn whole, centred and as large as the box allows. The
-// DOM card chooses `object-fit` by the same rule (`pictureShapeOf`).
+// DOM scene chooses `object-fit` by the same rule (`pictureShapeOf`).
 export function pictureFit(ratio: number, box: { w: number; h: number }): { fit: 'cover' | 'contain'; w: number; h: number } {
   const fit = pictureShapeOf(ratio) === 'poster' ? 'cover' : 'contain'
   const boxRatio = box.w / box.h
@@ -135,7 +138,7 @@ function paintPicture(ctx: CanvasRenderingContext2D, node: PictureNode, bitmap: 
 // and line height with a zero-height inline-block sitting on its baseline. The canvas only
 // reports rounded font metrics, and engines round a line box's half-leading differently (Chrome
 // floors it, WebKit works from unrounded metrics and then draws on whole pixels), so a formula
-// puts some lines a pixel from where the card has them. One probe per font, kept.
+// puts some lines a pixel from where the scene has them. One probe per font, kept.
 const baselines = new Map<string, number | null>()
 function domBaseline(weight: number, size: number, lineHeight: number): number | null {
   const key = `${weight} ${size} ${lineHeight}`
@@ -158,7 +161,7 @@ function domBaseline(weight: number, size: number, lineHeight: number): number |
   return found
 }
 
-// Each line sits on the baseline the DOM card gives it. Without a DOM to ask, the baseline
+// Each line sits on the baseline the DOM scene gives it. Without a DOM to ask, the baseline
 // reproduces CSS's half-leading: a line box of `lineHeight` holds the font's ascent and descent
 // in the middle, so it sits at `top + (lineHeight - (ascent + descent)) / 2 + ascent`.
 function paintText(ctx: CanvasRenderingContext2D, node: TextNode) {
@@ -176,7 +179,7 @@ function paintText(ctx: CanvasRenderingContext2D, node: TextNode) {
   node.lines.forEach((line, index) => ctx.fillText(line, x, node.y + index * node.lineHeight + offset))
 }
 
-// A scene's settled state onto `ctx`, over a 1080 x 1920 area. `bitmaps` holds each
+// A scene's settled state onto `ctx`, over a 1920 x 1080 area. `bitmaps` holds each
 // picture's bitmap by its source; a missing or null one is drawn as the placeholder.
 export function paintScene(ctx: CanvasRenderingContext2D, scene: Scene, bitmaps: Map<string, ImageBitmap | null>) {
   paintBackground(ctx, scene)
@@ -192,8 +195,8 @@ export function paintScene(ctx: CanvasRenderingContext2D, scene: Scene, bitmaps:
 export async function renderSceneToCanvas(scene: Scene, load: (src: string) => Promise<ImageBitmap | null> = loadBitmap): Promise<HTMLCanvasElement> {
   const entries = await Promise.all(scenePictureSources(scene).map(async (src) => [src, await load(src)] as const))
   const canvas = document.createElement('canvas')
-  canvas.width = CARD_W
-  canvas.height = CARD_H
+  canvas.width = SCENE_W
+  canvas.height = SCENE_H
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('The browser could not make an image.')
   paintScene(ctx, scene, new Map(entries))

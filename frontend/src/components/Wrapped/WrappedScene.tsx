@@ -1,34 +1,21 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useDisplayPicture } from '../../hooks/useDisplayPicture.ts'
 import { usePictureShape } from '../../hooks/useLandscapePicture.ts'
-import { CARD_H, CARD_W, type Entrance, type PictureNode, type Scene, type SceneBackground, type SceneNode, type TextNode } from './layout.ts'
+import { SCENE_H, SCENE_W, type Entrance, type PictureNode, type Scene, type SceneNode, type TextNode } from './layout.ts'
 import { formatCount } from './slides.ts'
-import './WrappedCard.css'
+import './WrappedScene.css'
 
-// The DOM renderer (add-year-wrapped design.md D8, D11): a slide's scene drawn as a
-// 1080 x 1920 box with every node absolutely placed, then scaled to the width the player gives
-// it with `transform: scale(k)`. A text line is its own `white-space: pre` span, so a line
-// breaks where the layout broke it at every window size. The card draws the scene's settled
-// state with entrances and a count-up on top; the canvas renderer (paintScene) draws the
-// settled state alone.
+// The DOM renderer (add-year-wrapped design.md D8, D11; make-wrapped-a-full-screen-page design.md
+// D6): a slide's scene drawn as a 1920 x 1080 box with every node absolutely placed, then scaled
+// to the width the player gives it with `transform: scale(k)`. A text line is its own
+// `white-space: pre` span, so a line breaks where the layout broke it at every window size. The
+// scene draws its nodes' settled state with entrances and a count-up on top, and no background:
+// the player draws that over the whole window (WrappedBackdrop). The canvas renderer (paintScene)
+// draws the settled state alone, background included.
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const COUNT_MS = 1000
-
-// The card's corners, in the scene's own pixels, so they scale with it.
-const CARD_RADIUS = 28
-
-// The card's background as CSS: the glow over the gradient over the base, the same layers the
-// canvas paints.
-function backgroundCss(bg: SceneBackground): string {
-  const [r, g, b] = bg.glow
-  return [
-    `radial-gradient(circle ${bg.glowRadius}px at ${bg.glowX}px ${bg.glowY}px, rgba(${r}, ${g}, ${b}, ${bg.glowAlpha}), rgba(${r}, ${g}, ${b}, 0))`,
-    `linear-gradient(${bg.angle}deg, ${bg.from}, ${bg.to})`,
-    bg.base,
-  ].join(', ')
-}
 
 function boxStyle(node: SceneNode): CSSProperties {
   return { left: node.x, top: node.y, width: node.w, height: node.h }
@@ -36,7 +23,7 @@ function boxStyle(node: SceneNode): CSSProperties {
 
 function entranceProps(enter: Entrance | null): { className: string; style: CSSProperties } {
   if (!enter) return { className: '', style: {} }
-  return { className: ` wrapped-card__enter wrapped-card__enter--${enter.kind}`, style: { animationDelay: `${enter.delay}ms` } }
+  return { className: ` wrapped-scene__enter wrapped-scene__enter--${enter.kind}`, style: { animationDelay: `${enter.delay}ms` } }
 }
 
 // A figure that counts up from zero to `to` in a second after its entrance begins, easing out.
@@ -69,7 +56,7 @@ function TextView({ node }: { node: TextNode }) {
   const { className, style } = entranceProps(node.enter)
   return (
     <div
-      className={`wrapped-card__node wrapped-card__text${className}`}
+      className={`wrapped-scene__node wrapped-scene__text${className}`}
       style={{
         ...boxStyle(node),
         ...style,
@@ -81,7 +68,7 @@ function TextView({ node }: { node: TextNode }) {
       }}
     >
       {node.lines.map((line, index) => (
-        <span key={index} className="wrapped-card__line">
+        <span key={index} className="wrapped-scene__line">
           {node.count && index === 0 ? <CountLine to={node.count.to} delay={(node.enter?.delay ?? 0) + 120} /> : line}
         </span>
       ))}
@@ -106,13 +93,13 @@ function PictureView({ node }: { node: PictureNode }) {
 
   return (
     <div
-      className={`wrapped-card__node wrapped-card__picture${className}`}
+      className={`wrapped-scene__node wrapped-scene__picture${className}`}
       style={{ ...boxStyle(node), ...style, borderRadius: node.radius, background: failed || arrival === 'pending' ? node.placeholder : 'transparent' }}
     >
       {!failed && (
         <img
           ref={shapeRef}
-          className={`wrapped-card__art wrapped-card__art--${shape === 'poster' ? 'cover' : 'contain'}${arrival === 'pending' ? ' wrapped-card__art--pending' : ''}`}
+          className={`wrapped-scene__art wrapped-scene__art--${shape === 'poster' ? 'cover' : 'contain'}${arrival === 'pending' ? ' wrapped-scene__art--pending' : ''}`}
           src={displaySrc}
           alt={node.alt}
           draggable={false}
@@ -130,20 +117,17 @@ function NodeView({ node }: { node: SceneNode }) {
   return (
     <div
       aria-hidden="true"
-      className={`wrapped-card__node wrapped-card__rect${className}`}
+      className={`wrapped-scene__node wrapped-scene__rect${className}`}
       style={{ ...boxStyle(node), ...style, borderRadius: node.radius, background: node.fill }}
     />
   )
 }
 
-// One slide of a Wrapped. `width` is the card's width in CSS pixels; its height is 16/9 of it.
-export function WrappedCard({ scene, width }: { scene: Scene; width: number }) {
+// One slide of a Wrapped. `width` is the scene's width in CSS pixels; its height is 9/16 of it.
+export function WrappedScene({ scene, width }: { scene: Scene; width: number }) {
   return (
-    <div className="wrapped-card" data-slide={scene.key} style={{ width, height: (width * CARD_H) / CARD_W, borderRadius: (width * CARD_RADIUS) / CARD_W }}>
-      <div
-        className="wrapped-card__scene"
-        style={{ width: CARD_W, height: CARD_H, transform: `scale(${width / CARD_W})`, background: backgroundCss(scene.background) }}
-      >
+    <div className="wrapped-scene" data-slide={scene.key} style={{ width, height: (width * SCENE_H) / SCENE_W }}>
+      <div className="wrapped-scene__stage" style={{ width: SCENE_W, height: SCENE_H, transform: `scale(${width / SCENE_W})` }}>
         {scene.nodes.map((node, index) => (
           <NodeView key={index} node={node} />
         ))}

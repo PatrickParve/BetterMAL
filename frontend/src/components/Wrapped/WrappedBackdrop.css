@@ -1,0 +1,55 @@
+/* The Wrapped's background over the whole window (make-wrapped-a-full-screen-page design.md D6).
+   Its colours are literals from the slide's own paint, never theme tokens. */
+.wrapped-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wrapped-backdrop__layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* A new slide's background fades in over the one before it. */
+.wrapped-backdrop__layer--in {
+  animation: wrapped-backdrop-in 300ms ease-out both;
+}
+
+/* The glow is a layer larger than the window, so that drifting never shows its edge. Its
+   animation starts at rest, which is where a saved image draws it. */
+.wrapped-backdrop__glow {
+  position: absolute;
+  animation: wrapped-drift 24s ease-in-out infinite alternate;
+}
+
+@keyframes wrapped-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wrapped-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 4%, 0) scale(1.06);
+  }
+}
+
+/* Reduced motion: the glow holds still, and the colours cross-fade as quickly as the slide does. */
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-backdrop__glow {
+    animation: none;
+  }
+
+  .wrapped-backdrop__layer--in {
+    animation-duration: 200ms;
+  }
+}
