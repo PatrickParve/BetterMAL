@@ -5,9 +5,8 @@
 // (currentSeasonTarget).
 import { isAddressableYear } from './browseRange.ts'
 
-// A slide's fixed slug (design D13): the one thing a saved file is named by, whatever
-// title the slide wears, so a "Top 3" slide still saves as `2026-wrapped-top-5.png`. The
-// array is the slides' order, from the Opening to the Summary.
+// A slide's fixed slug (design D13): the one thing that names it, whatever title the slide
+// wears. The array is the slides' order, from the Opening to the Summary.
 export const WRAPPED_SLIDE_KEYS = [
   'opening',
   'hours-watched',
@@ -78,12 +77,7 @@ export function wrappedName(year: number): string {
   return `${year} Wrapped`
 }
 
-// What a card carries at its foot, so a saved image says what it is.
+// What every slide carries at its foot.
 export function wrappedSignature(year: number): string {
   return `BetterMAL · ${wrappedName(year)}`
-}
-
-// A saved image's file name: the year, "wrapped" and the slide's slug.
-export function wrappedFileName(year: number, slideKey: WrappedSlideKey): string {
-  return `${year}-wrapped-${slideKey}.png`
 }

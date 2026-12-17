@@ -1,11 +1,10 @@
 import type { WrappedSlideKey } from '../../utils/wrapped.ts'
 
 // Each slide's fixed paints (add-year-wrapped design.md D12): a dark base, a two-stop
-// gradient, a glow, and the colours of its text. They are literals and not theme tokens
-// because the canvas cannot read a theme and a saved image must not depend on one, so a slide
-// looks the same in the light and the dark theme. The families take their light-theme values
-// from index.css (`--family-*`) and are mixed toward the base so white text clears 4.5:1 on
-// every stop; the accent slides are shades of the app's `#aa3bff` varied in hue.
+// gradient, a glow, and the colours of its text. They are literals and not theme tokens, so a
+// slide looks the same in the light and the dark theme. The families take their light-theme
+// values from index.css (`--family-*`) and are mixed toward the base so white text clears 4.5:1
+// on every stop; the accent slides are shades of the app's `#aa3bff` varied in hue.
 
 export type SlidePaint = {
   // The darkest colour of the slide: what the player's backdrop deepens to.

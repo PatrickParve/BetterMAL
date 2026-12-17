@@ -534,13 +534,6 @@ export function slideText(slide: WrappedSlide): string {
   return parts.filter((part): part is string => part !== null && part !== '').join('. ')
 }
 
-// What a slide is called where it is named in words: "The Busiest day image was not saved".
-export function slideName(slide: WrappedSlide): string {
-  if (slide.kind === 'opening') return 'Opening'
-  if (slide.kind === 'summary') return 'Summary'
-  return slide.label
-}
-
 // A slide's place, as assistive technology announces it ("Slide 3 of 19").
 export function wrappedSlideLabel(index: number, count: number): string {
   return `Slide ${index + 1} of ${count}`

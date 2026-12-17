@@ -19,7 +19,7 @@
 }
 
 /* The glow is a layer larger than the window, so that drifting never shows its edge. Its
-   animation starts at rest, which is where a saved image draws it. */
+   animation starts at rest. */
 .wrapped-backdrop__glow {
   position: absolute;
   animation: wrapped-drift 24s ease-in-out infinite alternate;

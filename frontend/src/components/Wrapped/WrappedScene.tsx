@@ -10,8 +10,7 @@ import './WrappedScene.css'
 // to the width the player gives it with `transform: scale(k)`. A text line is its own
 // `white-space: pre` span, so a line breaks where the layout broke it at every window size. The
 // scene draws its nodes' settled state with entrances and a count-up on top, and no background:
-// the player draws that over the whole window (WrappedBackdrop). The canvas renderer (paintScene)
-// draws the settled state alone, background included.
+// the player draws that over the whole window (WrappedBackdrop).
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 

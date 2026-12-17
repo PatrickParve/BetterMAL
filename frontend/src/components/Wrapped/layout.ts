@@ -4,15 +4,14 @@ import { wrappedSignature } from '../../utils/wrapped.ts'
 
 // One scene per slide (add-year-wrapped design.md D8; make-wrapped-a-full-screen-page design.md
 // D6, D7): a background and a list of positioned nodes on a fixed 1920 x 1080 grid. It is what
-// makes "the image shows what the slide shows" hold: lines are broken and clamped here, once, so
-// the DOM renderer (WrappedScene) and the canvas renderer (paintScene) draw the same lines in the
-// same places and differ only in how they rasterise them. Pure but for `measure`, the text-width
-// function a canvas 2D context provides in the browser and a fake provides in a Node check.
+// makes the slide the same at every window size: lines are broken and clamped here, once, and
+// WrappedScene draws them where they are put. Pure but for `measure`, the text-width function a
+// canvas 2D context provides in the browser (canvasMeasure) and a fake provides in a Node check.
 
 export const SCENE_W = 1920
 export const SCENE_H = 1080
 
-// Both renderers set this family. Text is the app's system font, as everywhere else.
+// The scene sets this family. Text is the app's system font, as everywhere else.
 export const FONT_FAMILY = 'system-ui, sans-serif'
 
 // What `measure` reads a width with: a CSS font shorthand, without a line height.
@@ -823,30 +822,6 @@ export function layoutSlide(slide: WrappedSlide, measure: Measure): Scene {
     notice,
     nodes,
   }
-}
-
-// Every text line of a scene in drawing order, which is what the slide must show line for line.
-export function sceneLines(scene: Scene): string[] {
-  return scene.nodes.flatMap((node) => (node.type === 'text' ? node.lines : []))
-}
-
-// The pictures a scene draws, each once, so the painter fetches each once.
-export function scenePictureSources(scene: Scene): string[] {
-  const sources = new Set<string>()
-  for (const node of scene.nodes) if (node.type === 'picture' && node.src) sources.add(node.src)
-  return [...sources]
-}
-
-// The line of a gradient at `angle` (CSS degrees) over a box, as CSS draws it: through the
-// centre, long enough that its ends reach the corners' colours.
-export function gradientLine(width: number, height: number, angle: number): { x0: number; y0: number; x1: number; y1: number } {
-  const radians = (angle * Math.PI) / 180
-  const dx = Math.sin(radians)
-  const dy = -Math.cos(radians)
-  const length = Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians))
-  const cx = width / 2
-  const cy = height / 2
-  return { x0: cx - (dx * length) / 2, y0: cy - (dy * length) / 2, x1: cx + (dx * length) / 2, y1: cy + (dy * length) / 2 }
 }
 
 // The glow's centre and radius in pixels over a box of `width` x `height`.
