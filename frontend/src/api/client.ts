@@ -1,5 +1,6 @@
 import type {
-  ActivityFeedItemDto,
+  ActivityDeletionResultDto,
+  ActivityHistoryItemDto,
   AiringWeekDto,
   AnimeDetailDto,
   AnimeRankingResponseDto,
@@ -435,8 +436,19 @@ export function getProfile(): Promise<ProfileDto> {
   return fetchJson<ProfileDto>('/api/profile')
 }
 
-export function getActivityHistory(): Promise<ActivityFeedItemDto[]> {
-  return fetchJson<ActivityFeedItemDto[]>('/api/profile/activity')
+export function getActivityHistory(): Promise<ActivityHistoryItemDto[]> {
+  return fetchJson<ActivityHistoryItemDto[]>('/api/profile/activity')
+}
+
+// Deletes the log records behind the ticked history rows, and answers with the
+// history and Latest updates as they now stand (delete-edit-history-logs D4).
+// A POST, since a DELETE with a body is handled unevenly.
+export function deleteActivityLogs(logIds: string[]): Promise<ActivityDeletionResultDto> {
+  return fetchJson<ActivityDeletionResultDto>('/api/profile/activity/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logIds }),
+  })
 }
 
 export function getTopAnimeSection(mediaType: TopAnimeMediaType): Promise<TopAnimeSectionDto> {

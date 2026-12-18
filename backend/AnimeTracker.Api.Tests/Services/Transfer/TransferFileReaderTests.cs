@@ -150,6 +150,84 @@ public class TransferFileReaderTests
         Assert.Null(series.Picture!.Value);
     }
 
+    // --- Deleted activity (delete-edit-history-logs design D5, tasks.md 3.2) ---
+
+    private static string WithDeletedActivity(string valueJson) =>
+        MinimalValidFile().Replace("\"activity\": []", $"\"activity\": [], \"deletedActivity\": {valueJson}");
+
+    [Fact]
+    public void Read_AFileWithoutDeletedActivityReadsAsAnEmptyList()
+    {
+        var file = TransferFileReader.Read(Bytes(MinimalValidFile()));
+
+        Assert.NotNull(file.DeletedActivity);
+        Assert.Empty(file.DeletedActivity);
+    }
+
+    [Fact]
+    public void Read_DeletedActivityReadsAsTheGuidsItHolds()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+
+        var file = TransferFileReader.Read(Bytes(WithDeletedActivity($"[\"{a}\", \"{b}\"]")));
+
+        Assert.Equal([a, b], file.DeletedActivity);
+        Assert.Equal(1, file.FormatVersion);
+    }
+
+    [Fact]
+    public void Read_AnEmptyDeletedActivityListReadsAsEmpty()
+    {
+        Assert.Empty(TransferFileReader.Read(Bytes(WithDeletedActivity("[]"))).DeletedActivity);
+    }
+
+    [Theory]
+    [InlineData("""["not-a-guid"]""")]
+    [InlineData("""["11111111-1111-1111-1111-111111111111", "nope"]""")]
+    [InlineData("[12345]")]
+    [InlineData("[null]")]
+    [InlineData("""{"id": "11111111-1111-1111-1111-111111111111"}""")]
+    [InlineData("null")]
+    [InlineData("\"11111111-1111-1111-1111-111111111111\"")]
+    public void Read_ADamagedDeletedActivityIsRefusedNamingTheMember(string valueJson)
+    {
+        var ex = Assert.Throws<TransferFileRefusedException>(() => TransferFileReader.Read(Bytes(WithDeletedActivity(valueJson))));
+
+        Assert.Contains("damaged", ex.Message);
+        Assert.Contains("deletedActivity", ex.Message);
+    }
+
+    [Fact]
+    public void Read_FormatVersionOneIsStillWhatIsRead()
+    {
+        Assert.Equal(1, TransferFileReader.ReadableFormatVersion);
+        // a newer file is still refused as newer, whether or not it carries the member
+        var ex = Assert.Throws<TransferFileRefusedException>(() => TransferFileReader.Read(Bytes(
+            """{"formatVersion": 2, "deletedActivity": []}""")));
+        Assert.Contains("format 2", ex.Message);
+    }
+
+    [Fact]
+    public async Task Read_AnExportsRealDeletedActivityReadsBackInItsOrder()
+    {
+        using var db = CreateDb();
+        db.DeviceIdentities.Add(new DeviceIdentity { DeviceId = Guid.NewGuid() });
+        var ids = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        db.DeletedActivityLogs.AddRange(ids.Select(id => new DeletedActivityLog { EventId = id }));
+        await db.SaveChangesAsync();
+
+        var (bytes, _) = await new ExportService(db, new TopAnimeSelectionRepository(db), new ActivityLogRepository(db))
+            .ExportAsync(userAgent: null);
+        var file = TransferFileReader.Read(bytes);
+
+        using var original = JsonDocument.Parse(bytes);
+        Assert.Equal(
+            original.RootElement.GetProperty("deletedActivity").EnumerateArray().Select(e => e.GetGuid()),
+            file.DeletedActivity);
+        Assert.Equal(ids.Order(), file.DeletedActivity.Order());
+    }
+
     // --- Change type mapping (task 1.3) ---
 
     [Fact]

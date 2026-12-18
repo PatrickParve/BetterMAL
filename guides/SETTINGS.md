@@ -180,8 +180,9 @@ other computer.
 ### Import from a file
 
 Choose a file exported on your other computer, or drop it on the row. Where both
-computers changed the same thing, the newer change wins. An import can't be
-undone.
+computers changed the same thing, the newer change wins. Anything you deleted
+from the edit history on the other computer is deleted here too. An import
+can't be undone.
 
 When it's done, a card sums up what changed, and **See details** lists
 everything, including anything that couldn't be applied.

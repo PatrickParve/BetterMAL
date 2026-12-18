@@ -11,6 +11,7 @@ import {
   getTopSeriesSection,
 } from '../api/client.ts'
 import type {
+  ActivityDeletionResultDto,
   OpinionDivergenceItemDto,
   ProfileDto,
   ProfileWatchingDaysDto,
@@ -266,7 +267,7 @@ function DivergenceList({ items }: { items: OpinionDivergenceItemDto[] }) {
 // history, top-anime tie-break selection) — everything computed server-side
 // from cached Postgres data.
 export function ProfilePage() {
-  const { data: profile, failed, retry } = usePageData<ProfileDto>('profile', getProfile)
+  const { data: profile, setData: setProfile, failed, retry } = usePageData<ProfileDto>('profile', getProfile)
   const { openRanking } = useAnimeRank()
   // Read here, above the early returns, because the divergence boxes below are
   // drawn only when they have a row to show once hiding has taken its share.
@@ -431,6 +432,7 @@ export function ProfilePage() {
     data: watchingDaysData,
     failed: watchingDaysFailed,
     retry: retryWatchingDays,
+    reload: reloadWatchingDays,
   } = usePageData<ProfileWatchingDaysDto>('watching-days', getProfileWatchingDays)
   const [watchingDaysOpen, setWatchingDaysOpen] = useRestorableState<boolean>('watchingDays', false)
   const [watchingDaysTab, setWatchingDaysTab] = useRestorableState<WatchingDaysTab>('watchingDaysTab', 'calendar')
@@ -460,6 +462,14 @@ export function ProfilePage() {
   const [scoreBoardOpen, setScoreBoardOpen] = useRestorableState<boolean>('scoreBoard', false)
 
   const [showHistory, setShowHistory] = useState(false)
+  // A deletion from the full history (delete-edit-history-logs design D8): Latest
+  // updates comes from the answer, so the profile is not read again, and the
+  // watching days, which the answer doesn't carry, are read afresh. The overlay
+  // calls this even when it was closed while the request ran.
+  function handleHistoryDeleted(answer: ActivityDeletionResultDto) {
+    setProfile((current) => (current ? { ...current, recentActivity: answer.recentActivity } : current))
+    void reloadWatchingDays()
+  }
   const [showTopAnimeSelect, setShowTopAnimeSelect] = useState(false)
   const [showUnresolvedEpisodes, setShowUnresolvedEpisodes] = useState(false)
   // Only one ranking overlay can be open at a time, so a single slot serves
@@ -1122,7 +1132,7 @@ export function ProfilePage() {
           onClose={() => setRankingOverlay(null)}
         />
       )}
-      {showHistory && <EditHistoryOverlay onClose={() => setShowHistory(false)} />}
+      {showHistory && <EditHistoryOverlay onClose={() => setShowHistory(false)} onDeleted={handleHistoryDeleted} />}
       {watchingDaysOpen && (
         <WatchingDaysOverlay
           title={shownWatchingYear ? `Watching days — ${shownWatchingYear.year}` : 'Watching days'}

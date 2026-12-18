@@ -14,7 +14,8 @@ public record ExportFile(
     ExportRanking Ranking,
     List<ExportAnimePicture> AnimePictures,
     List<ExportSeries> Series,
-    List<ExportActivity> Activity);
+    List<ExportActivity> Activity,
+    List<Guid> DeletedActivity);
 
 public record ExportDevice(Guid Id, string? Name);
 
@@ -38,6 +39,11 @@ public record ExportSeries(
 /// </summary>
 public record ExportSeriesChoice(string? Value, DateTime ModifiedAt);
 
+/// <summary>Every identifier this database remembers as a deleted log record's
+/// (<see cref="ExportFile.DeletedActivity"/>), whichever device deleted it: a plain array of GUID
+/// strings, ordered by id, and nothing else about the records. Every export carries the whole
+/// list and no step ever clears it (device-transfer "Deleted log records travel by
+/// identifier", delete-edit-history-logs design D5).</summary>
 public record ExportActivity(
     Guid Id,
     DateTime Timestamp,

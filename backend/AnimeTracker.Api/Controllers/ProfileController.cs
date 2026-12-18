@@ -5,7 +5,9 @@ namespace AnimeTracker.Api.Controllers;
 
 [ApiController]
 public class ProfileController(
-    IProfileService profileService, IProfileWatchingDaysService watchingDaysService) : ControllerBase
+    IProfileService profileService,
+    IProfileWatchingDaysService watchingDaysService,
+    IActivityLogDeletionService activityLogDeletionService) : ControllerBase
 {
     /// <summary>Profile page data: anime stats, recent activity, my top anime
     /// (with tie-break candidates), score distribution, and opinion-divergence
@@ -24,6 +26,24 @@ public class ProfileController(
     {
         var history = await profileService.GetActivityHistoryAsync(ct);
         return Ok(history);
+    }
+
+    /// <summary>Deletes history rows by the ids of the log records they stand for, and
+    /// answers with the history and Latest updates as they now stand, so the page needs
+    /// no second read (delete-edit-history-logs design D4). A POST, because a DELETE with
+    /// a body is handled unevenly. Changes the history and nothing else: no list entry,
+    /// ranking or MyAnimeList request. 400 for a missing or empty list.</summary>
+    [HttpPost("api/profile/activity/delete")]
+    public async Task<IActionResult> DeleteActivity([FromBody] DeleteActivityLogsRequest? request, CancellationToken ct)
+    {
+        if (request?.LogIds is not { Count: > 0 } logIds)
+            return BadRequest(new { error = "logIds must list at least one history record." });
+
+        await activityLogDeletionService.DeleteAsync(logIds, ct);
+
+        var history = await profileService.GetActivityHistoryAsync(ct);
+        var recentActivity = await profileService.GetRecentActivityAsync(ct);
+        return Ok(new ActivityDeletionResultDto(history, recentActivity));
     }
 
     /// <summary>"My top anime" recomputed over one media-type scope (or "all")
@@ -126,3 +146,6 @@ public class ProfileController(
         return Ok(watchingDays);
     }
 }
+
+/// <summary>The log-record ids of the history rows to delete (<c>ActivityHistoryItemDto.LogIds</c>).</summary>
+public record DeleteActivityLogsRequest(List<Guid>? LogIds);

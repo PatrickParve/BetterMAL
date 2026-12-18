@@ -54,6 +54,13 @@ public class ExportService(
 
         var logRows = await activityLogRepository.GetAllOldestFirstAsync(ct);
 
+        // Read in the same snapshot as the log, so a record deleted while the export runs is in
+        // `activity` or its id is in `deletedActivity`, never both and never neither (design D5).
+        var deletedIds = await db.DeletedActivityLogs.AsNoTracking()
+            .OrderBy(d => d.EventId)
+            .Select(d => d.EventId)
+            .ToListAsync(ct);
+
         var exportedAt = DateTime.UtcNow;
 
         var file = new ExportFile(
@@ -76,7 +83,8 @@ public class ExportService(
                 .ToList(),
             Activity: logRows
                 .Select(l => new ExportActivity(l.EventId, l.Timestamp.UtcDateTime, l.AnimeId, l.ChangeType, l.ChangeDetail, l.PreviousEpisodesWatched))
-                .ToList());
+                .ToList(),
+            DeletedActivity: deletedIds);
 
         var bytes = JsonSerializer.SerializeToUtf8Bytes(file, ExportJson.Options);
         var fileName = BuildFileName(deviceId, exportedAt);

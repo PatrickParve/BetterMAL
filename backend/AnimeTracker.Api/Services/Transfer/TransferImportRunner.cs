@@ -54,6 +54,11 @@ public class TransferImportRunner(
         // comparison fresh, inside its own transaction (design.md D4 "Why
         // re-decide in apply"). This read only bounds the fetch work below.
         var storedEventIds = (await db.ActivityLogs.Select(l => l.EventId).ToListAsync(ct)).ToHashSet();
+        // A record covered by a deletion, remembered here or listed in this file, is left out of
+        // the work list altogether, so no anime is fetched for the sake of such records alone
+        // (device-transfer "A deleted log record is never added back by an import", design D5).
+        var deletedEventIds = (await db.DeletedActivityLogs.Select(d => d.EventId).ToListAsync(ct)).ToHashSet();
+        deletedEventIds.UnionWith(file.DeletedActivity);
         var storedPictureTimes = await db.AnimeMetadata
             .Where(a => a.SelectedPictureModifiedAt != null)
             .Select(a => new { a.Id, a.SelectedPictureModifiedAt })
@@ -67,6 +72,7 @@ public class TransferImportRunner(
         {
             if (!seenLogIds.Add(record.Id)) continue; // a duplicated id: first occurrence only
             if (storedEventIds.Contains(record.Id)) continue;
+            if (deletedEventIds.Contains(record.Id)) continue;
             newLogAnimeIds.Add(record.AnimeId);
         }
 
@@ -243,6 +249,7 @@ public class TransferImportRunner(
         var transaction = await applyDb.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         await using (transaction)
         {
+            await ApplyDeletionsAsync(applyDb, file, ct);
             await ApplyLogRecordsAsync(applyDb, file, prepared, failures, ct);
             await ApplyAnimePicturesAsync(applyDb, applyArtwork, file, prepared, failures, ct);
             await ApplySeriesChoicesAsync(applyDb, applyArtwork, file, prepared, failures, ct);
@@ -258,12 +265,38 @@ public class TransferImportRunner(
         return await BuildReportAsync(applyDb, prepared, rankingAdded, rankingRemoved, failures, ct);
     }
 
+    // The file's deletions, before its records (design D5, device-transfer "An import applies the
+    // file's deletions"): every listed id is remembered, stored here or not, and every stored
+    // record carrying one is deleted. Both in the import's one transaction, with no question
+    // asked and no line in the report. An id already remembered is not added again.
+    private static async Task ApplyDeletionsAsync(AnimeTrackerDbContext applyDb, TransferFile file, CancellationToken ct)
+    {
+        var ids = file.DeletedActivity.Distinct().ToList();
+        if (ids.Count == 0) return;
+
+        var alreadyRemembered = (await applyDb.DeletedActivityLogs
+            .Where(d => ids.Contains(d.EventId)).Select(d => d.EventId).ToListAsync(ct)).ToHashSet();
+        applyDb.DeletedActivityLogs.AddRange(ids
+            .Where(id => !alreadyRemembered.Contains(id))
+            .Select(id => new DeletedActivityLog { EventId = id }));
+
+        var stored = await applyDb.ActivityLogs.Where(l => ids.Contains(l.EventId)).ToListAsync(ct);
+        applyDb.ActivityLogs.RemoveRange(stored);
+
+        await applyDb.SaveChangesAsync(ct);
+    }
+
     // 7.2: one insert, one save, per new record, in file order — the only
     // way local ids are guaranteed to follow file order (design.md D10).
     private static async Task ApplyLogRecordsAsync(
         AnimeTrackerDbContext applyDb, TransferFile file, PreparedImport prepared, List<DraftFailure> failures, CancellationToken ct)
     {
         var storedEventIds = (await applyDb.ActivityLogs.Select(l => l.EventId).ToListAsync(ct)).ToHashSet();
+        // Read after the file's own deletions were added, so it holds both what this device
+        // remembered and what the file listed. The context's id check (design D2) is never what
+        // keeps a deleted record out: a remembered one reaching it would be stored under a new
+        // id, which is the record coming back.
+        var deletedEventIds = (await applyDb.DeletedActivityLogs.Select(d => d.EventId).ToListAsync(ct)).ToHashSet();
         var seenInFile = new HashSet<Guid>();
         var skippedByAnimeId = new Dictionary<int, (int Count, string Reason)>();
 
@@ -278,6 +311,7 @@ public class TransferImportRunner(
         {
             if (!seenInFile.Add(record.Id)) continue;
             if (storedEventIds.Contains(record.Id)) continue;
+            if (deletedEventIds.Contains(record.Id)) continue; // not a failure: no line in the report
 
             if (prepared.UnfetchableAnimeReasons.TryGetValue(record.AnimeId, out var fetchFailureReason))
             {

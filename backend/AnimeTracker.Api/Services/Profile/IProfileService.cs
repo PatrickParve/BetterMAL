@@ -6,7 +6,13 @@ public interface IProfileService
 {
     Task<ProfileDto> GetProfileAsync(CancellationToken ct = default);
 
-    Task<List<ActivityFeedItemDto>> GetActivityHistoryAsync(CancellationToken ct = default);
+    /// <summary>The full edit history, most recent first, each row carrying the ids of
+    /// the log records it stands for.</summary>
+    Task<List<ActivityHistoryItemDto>> GetActivityHistoryAsync(CancellationToken ct = default);
+
+    /// <summary>The Latest updates feed alone, as <see cref="GetProfileAsync"/> embeds
+    /// it, for a deletion's answer (delete-edit-history-logs design D4).</summary>
+    Task<List<ActivityFeedItemDto>> GetRecentActivityAsync(CancellationToken ct = default);
 
     /// <summary>The "My top anime" section for one scope (all or one media
     /// type), computed from the same ranking rules as the section embedded in

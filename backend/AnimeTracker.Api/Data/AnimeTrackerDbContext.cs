@@ -8,6 +8,7 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
     public DbSet<AnimeMetadata> AnimeMetadata => Set<AnimeMetadata>();
     public DbSet<UserAnimeEntry> UserAnimeEntries => Set<UserAnimeEntry>();
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
+    public DbSet<DeletedActivityLog> DeletedActivityLogs => Set<DeletedActivityLog>();
     public DbSet<OAuthToken> OAuthTokens => Set<OAuthToken>();
     public DbSet<TopAnimeSelection> TopAnimeSelections => Set<TopAnimeSelection>();
     public DbSet<RankingState> RankingStates => Set<RankingState>();
@@ -53,6 +54,72 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
     public DbSet<TimelineRun> TimelineRuns => Set<TimelineRun>();
     public DbSet<TimelineAppearance> TimelineAppearances => Set<TimelineAppearance>();
 
+    // A new log record never takes the identifier of one deleted (spec
+    // data-persistence "A new log record never takes a deleted record's identifier",
+    // delete-edit-history-logs design D2). Overriding the two forms every other
+    // SaveChanges call reaches keeps the guarantee in one place for every writer,
+    // present and future. A save that adds no log record runs no query.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var pending = NewLogRecords();
+        while (pending.Count > 0)
+        {
+            var ids = pending.Select(l => l.EventId).Distinct().ToList();
+            var remembered = DeletedActivityLogs.AsNoTracking()
+                .Where(d => ids.Contains(d.EventId)).Select(d => d.EventId).ToHashSet();
+            pending = GiveFreshIds(pending, remembered);
+        }
+
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var pending = NewLogRecords();
+        while (pending.Count > 0)
+        {
+            var ids = pending.Select(l => l.EventId).Distinct().ToList();
+            var remembered = (await DeletedActivityLogs.AsNoTracking()
+                .Where(d => ids.Contains(d.EventId)).Select(d => d.EventId).ToListAsync(cancellationToken)).ToHashSet();
+            pending = GiveFreshIds(pending, remembered);
+        }
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // The log records this save adds. Change detection is off for the read: Add has
+    // already marked them, and the save runs its own detection straight after, so a
+    // large save of other rows (metadata, say) is not scanned twice.
+    private List<ActivityLog> NewLogRecords()
+    {
+        var detecting = ChangeTracker.AutoDetectChangesEnabled;
+        ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            return ChangeTracker.Entries<ActivityLog>()
+                .Where(e => e.State == EntityState.Added)
+                .Select(e => e.Entity)
+                .ToList();
+        }
+        finally
+        {
+            ChangeTracker.AutoDetectChangesEnabled = detecting;
+        }
+    }
+
+    // Gives every record whose id is remembered a new one, and returns those records,
+    // whose new ids still have to be checked. Empty when nothing matched.
+    private static List<ActivityLog> GiveFreshIds(List<ActivityLog> records, HashSet<Guid> remembered)
+    {
+        if (remembered.Count == 0)
+            return [];
+
+        var changed = records.Where(l => remembered.Contains(l.EventId)).ToList();
+        foreach (var record in changed)
+            record.EventId = Guid.NewGuid();
+        return changed;
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AnimeMetadata>(entity =>
@@ -94,6 +161,15 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
             // EF-scaffolded zero-GUID default would turn a forgotten value
             // into a unique-index collision on the second row (design.md D5).
             entity.HasIndex(e => e.EventId).IsUnique();
+        });
+
+        // The identifiers of deleted log records, kept for good (delete-edit-history-logs
+        // design D1). The id is the key and is supplied by the application. No foreign
+        // key to ActivityLogs (the record is gone, or was never stored here) and no date.
+        modelBuilder.Entity<DeletedActivityLog>(entity =>
+        {
+            entity.HasKey(e => e.EventId);
+            entity.Property(e => e.EventId).ValueGeneratedNever();
         });
 
         modelBuilder.Entity<TopAnimeSelection>(entity =>

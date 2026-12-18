@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Transfer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -45,7 +46,7 @@ public class ExportServiceTests
     // --- Header ---
 
     [Fact]
-    public async Task TheTopLevelMembersAreExactlyTheSevenNamed()
+    public async Task TheTopLevelMembersAreExactlyTheEightNamed()
     {
         using var db = CreateDb();
         SeedDevice(db);
@@ -55,7 +56,7 @@ public class ExportServiceTests
 
         var names = doc.RootElement.EnumerateObject().Select(p => p.Name);
         Assert.Equal(
-            ["formatVersion", "device", "exportedAt", "ranking", "animePictures", "series", "activity"],
+            ["formatVersion", "device", "exportedAt", "ranking", "animePictures", "series", "activity", "deletedActivity"],
             names);
     }
 
@@ -406,6 +407,119 @@ public class ExportServiceTests
 
         var changeTypes = doc.RootElement.GetProperty("activity").EnumerateArray().Select(e => e.GetProperty("changeType").GetString());
         Assert.Contains("Removed", changeTypes);
+    }
+
+    // --- Deleted activity (delete-edit-history-logs design D5, tasks.md 3.1) ---
+
+    private static async Task<List<Guid>> DeletedIdsAsync(JsonDocument doc) =>
+        doc.RootElement.GetProperty("deletedActivity").EnumerateArray().Select(e => e.GetGuid()).ToList();
+
+    [Fact]
+    public async Task ADeletedRecordsIdIsInDeletedActivityAndNotInActivity()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        db.AnimeMetadata.Add(Anime(1));
+        var kept = new ActivityLog { AnimeId = 1, Timestamp = DateTimeOffset.UtcNow.AddDays(-2), ChangeType = ActivityChangeType.Added };
+        var deleted = new ActivityLog { AnimeId = 1, Timestamp = DateTimeOffset.UtcNow.AddDays(-1), ChangeType = ActivityChangeType.ScoreChanged, ChangeDetail = "Score 8" };
+        db.ActivityLogs.AddRange(kept, deleted);
+        await db.SaveChangesAsync();
+        await new ActivityLogDeletionService(db).DeleteAsync([deleted.EventId]);
+
+        using var doc = await ExportAsync(db);
+
+        Assert.Equal([deleted.EventId], await DeletedIdsAsync(doc));
+        var activityIds = doc.RootElement.GetProperty("activity").EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToList();
+        Assert.Equal([kept.EventId], activityIds);
+    }
+
+    [Fact]
+    public async Task DeletedActivityIsAPlainArrayOfGuidStringsAndNothingElseAboutTheRecords()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        var id = Guid.NewGuid();
+        db.DeletedActivityLogs.Add(new DeletedActivityLog { EventId = id });
+        await db.SaveChangesAsync();
+
+        using var doc = await ExportAsync(db);
+
+        var element = Assert.Single(doc.RootElement.GetProperty("deletedActivity").EnumerateArray());
+        Assert.Equal(JsonValueKind.String, element.ValueKind);
+        Assert.Equal(id.ToString(), element.GetString());
+    }
+
+    [Fact]
+    public async Task NothingDeletedIsPresentAsAnEmptyList()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        await db.SaveChangesAsync();
+
+        using var doc = await ExportAsync(db);
+
+        Assert.True(doc.RootElement.TryGetProperty("deletedActivity", out var list));
+        Assert.Equal(JsonValueKind.Array, list.ValueKind);
+        Assert.Empty(list.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task TwoExportsListTheSameIdsInTheSameOrderWhateverOrderTheyWereRemembered()
+    {
+        var ids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
+
+        async Task<(List<Guid> First, List<Guid> Second)> ExportTwiceAsync(IEnumerable<Guid> rememberedInOrder)
+        {
+            using var db = CreateDb();
+            SeedDevice(db);
+            foreach (var id in rememberedInOrder)
+            {
+                db.DeletedActivityLogs.Add(new DeletedActivityLog { EventId = id });
+                await db.SaveChangesAsync(); // one at a time, so the store holds them in this order
+            }
+            using var first = await ExportAsync(db);
+            using var second = await ExportAsync(db);
+            return (await DeletedIdsAsync(first), await DeletedIdsAsync(second));
+        }
+
+        var forwards = await ExportTwiceAsync(ids);
+        var backwards = await ExportTwiceAsync(Enumerable.Reverse(ids));
+
+        Assert.Equal(5, forwards.First.Count);
+        Assert.Equal(forwards.First, forwards.Second);
+        Assert.Equal(forwards.First, backwards.First);
+        Assert.Equal(forwards.First, backwards.Second);
+    }
+
+    [Fact]
+    public async Task ADeletionLearnedFromAnotherDevicesFileIsListedToo()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        var learned = Guid.NewGuid(); // remembered with no record ever stored here, as an import leaves it
+        db.DeletedActivityLogs.Add(new DeletedActivityLog { EventId = learned });
+        await db.SaveChangesAsync();
+
+        using var doc = await ExportAsync(db);
+
+        Assert.Equal([learned], await DeletedIdsAsync(doc));
+    }
+
+    [Fact]
+    public async Task ExportingLeavesTheRememberedIdsAsTheyWere()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        var ids = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToList();
+        db.DeletedActivityLogs.AddRange(ids.Select(id => new DeletedActivityLog { EventId = id }));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        using var _ = await ExportAsync(db);
+        using var __ = await ExportAsync(db);
+
+        Assert.False(db.ChangeTracker.HasChanges());
+        Assert.Equal(ids.Order(), (await db.DeletedActivityLogs.AsNoTracking().Select(d => d.EventId).ToListAsync()).Order());
     }
 
     // --- Values ---

@@ -29,6 +29,31 @@ public record ActivityFeedItemDto(
     string? ChangeDetail,
     string Summary);
 
+/// <summary>One row of the full edit history: <see cref="ActivityFeedItemDto"/>'s fields
+/// plus <see cref="LogIds"/>, the <see cref="ActivityLog.EventId"/> of every log record
+/// the row stands for (delete-edit-history-logs design D3). "Episodes 1-12" stands for
+/// twelve, "Completed — Score 8" for two, any other row for one. The overlay deletes a row
+/// by these, so a deletion removes exactly what the row showed, even when the log has
+/// grown since. Latest updates keeps <see cref="ActivityFeedItemDto"/>: nothing is deleted
+/// from there.</summary>
+public record ActivityHistoryItemDto(
+    long Id,
+    DateTimeOffset Timestamp,
+    int AnimeId,
+    string AnimeTitle,
+    string? AnimeEnglishTitle,
+    string? PictureUrl,
+    ActivityChangeType ChangeType,
+    string? ChangeDetail,
+    string Summary,
+    List<Guid> LogIds);
+
+/// <summary>What a deletion answers (design D4): the history and Latest updates as they
+/// now stand, so the page can apply the answer without reading again.</summary>
+public record ActivityDeletionResultDto(
+    List<ActivityHistoryItemDto> History,
+    List<ActivityFeedItemDto> RecentActivity);
+
 public record TopAnimeEntryDto(
     int AnimeId,
     string Title,

@@ -39,12 +39,16 @@ public class TransferImportRunnerTests
     // (design.md D11), so its DbContext, IArtworkSelectionService and
     // ITopAnimeSelectionRepository are all resolved fresh rather than reused
     // from prepare's.
-    private static IServiceScopeFactory CreateScopeFactory(string dbName)
+    private static IServiceScopeFactory CreateScopeFactory(string dbName, IInterceptor? applyInterceptor = null)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<AnimeTrackerDbContext>(o => o
-            .UseInMemoryDatabase(dbName)
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+        services.AddDbContext<AnimeTrackerDbContext>(o =>
+        {
+            o.UseInMemoryDatabase(dbName)
+                .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+            if (applyInterceptor is not null)
+                o.AddInterceptors(applyInterceptor);
+        });
         services.AddScoped<IArtworkSelectionService, ArtworkSelectionService>();
         services.AddScoped<ITopAnimeSelectionRepository, TopAnimeSelectionRepository>();
         services.AddSingleton<IAnimeSearchIndex>(new FakeAnimeSearchIndex());
@@ -65,10 +69,10 @@ public class TransferImportRunnerTests
     private static TransferImportRunner CreateRunner(
         AnimeTrackerDbContext db, string dbName,
         FakeMetadataRefreshService metadata, FakeSeriesService series, FakePictureRefreshService pictures,
-        ITmdbArtworkService? tmdb = null)
+        ITmdbArtworkService? tmdb = null, IInterceptor? applyInterceptor = null)
     {
         tmdb ??= new TmdbArtworkService(db, new FakeTmdbClient(), new RefreshGate(), Options.Create(new TmdbOptions()), TestIdMappings.Resolver(db));
-        return new(db, CreateScopeFactory(dbName), metadata, series,
+        return new(db, CreateScopeFactory(dbName, applyInterceptor), metadata, series,
             new ArtworkSelectionService(db, new FakeAnimeSearchIndex(), tmdb),
             pictures, tmdb, new TopAnimeSelectionRepository(db), new RefreshGate());
     }
@@ -79,7 +83,8 @@ public class TransferImportRunnerTests
         TransferRanking? ranking = null,
         List<TransferAnimePicture>? animePictures = null,
         List<TransferSeries>? series = null,
-        List<TransferActivity>? activity = null) =>
+        List<TransferActivity>? activity = null,
+        List<Guid>? deletedActivity = null) =>
         new(
             FormatVersion: 1,
             Device: new TransferDevice(Guid.NewGuid(), "Other Device"),
@@ -87,7 +92,10 @@ public class TransferImportRunnerTests
             Ranking: ranking ?? new TransferRanking([], null),
             AnimePictures: animePictures ?? [],
             Series: series ?? [],
-            Activity: activity ?? []);
+            Activity: activity ?? [])
+        {
+            DeletedActivity = deletedActivity ?? [],
+        };
 
     // --- Fakes (tasks.md 8's own instruction: fakes for metadata, series, picture-refresh) ---
 
@@ -1053,5 +1061,486 @@ public class TransferImportRunnerTests
         await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
 
         Assert.Equal(deviceId, (await db.DeviceIdentities.AsNoTracking().SingleAsync()).DeviceId);
+    }
+
+    // --- Deleted log records (delete-edit-history-logs design D5, tasks.md 3.3) ---
+
+    private static async Task<List<ActivityLog>> StoreRecordsAsync(AnimeTrackerDbContext db, int animeId, int count)
+    {
+        if (!await db.AnimeMetadata.AnyAsync(a => a.Id == animeId))
+            db.AnimeMetadata.Add(new AnimeMetadata { Id = animeId, Title = $"Anime {animeId}" });
+        var rows = Enumerable.Range(1, count).Select(n => new ActivityLog
+        {
+            AnimeId = animeId, Timestamp = new DateTimeOffset(2026, 8, 14, 12, n, 0, TimeSpan.Zero),
+            ChangeType = ActivityChangeType.EpisodeIncremented, ChangeDetail = $"Episode {n}", PreviousEpisodesWatched = n - 1,
+        }).ToList();
+        db.ActivityLogs.AddRange(rows);
+        await db.SaveChangesAsync();
+        return rows;
+    }
+
+    private static async Task RememberAsync(AnimeTrackerDbContext db, params Guid[] ids)
+    {
+        db.DeletedActivityLogs.AddRange(ids.Select(id => new DeletedActivityLog { EventId = id }));
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<List<Guid>> RememberedIdsAsync(AnimeTrackerDbContext db) =>
+        (await db.DeletedActivityLogs.AsNoTracking().Select(d => d.EventId).ToListAsync()).Order().ToList();
+
+    private static TransferActivity FileRecord(Guid id, int animeId, string detail = "Episode 1") =>
+        new(id, new DateTimeOffset(2026, 8, 14, 12, 0, 0, TimeSpan.Zero), animeId, "EpisodeIncremented", detail, 0);
+
+    private static void AssertNothingReported(TransferImportReport report)
+    {
+        Assert.Empty(report.Failures);
+        Assert.Empty(report.Fetched);
+        Assert.Empty(report.RankingAdded);
+        Assert.Empty(report.RankingRemoved);
+    }
+
+    [Fact]
+    public async Task TheFilesDeletionsDeleteTheStoredRecordsAndAreRemembered()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var twelve = await StoreRecordsAsync(db, 1, 12);
+        var kept = await StoreRecordsAsync(db, 2, 2);
+        var file = File(deletedActivity: twelve.Select(r => r.EventId).ToList());
+
+        var report = await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal(kept.Select(r => r.EventId).Order(), (await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync()).Order());
+        Assert.Equal(twelve.Select(r => r.EventId).Order(), await RememberedIdsAsync(db));
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AnIdAlreadyDeletedHereChangesNothingAndTheImportSucceeds()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var kept = await StoreRecordsAsync(db, 1, 1);
+        var gone = Guid.NewGuid();
+        await RememberAsync(db, gone);
+        var file = File(deletedActivity: [gone]);
+
+        var report = await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal([gone], await RememberedIdsAsync(db)); // remembered once
+        Assert.Equal([kept[0].EventId], await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync());
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AnIdNoRecordHereCarriesIsRememberedAndNothingIsReported()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var kept = await StoreRecordsAsync(db, 1, 1);
+        var neverStored = Guid.NewGuid();
+        var file = File(deletedActivity: [neverStored]);
+
+        var report = await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal([neverStored], await RememberedIdsAsync(db));
+        Assert.Single(await db.ActivityLogs.AsNoTracking().ToListAsync());
+        AssertNothingReported(report);
+        Assert.Equal(kept[0].EventId, (await db.ActivityLogs.AsNoTracking().SingleAsync()).EventId);
+    }
+
+    [Fact]
+    public async Task AFileWithNoDeletionsDeletesNothing()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        await StoreRecordsAsync(db, 1, 3);
+        var file = File(); // as an older build exports it: the member reads as an empty list
+
+        await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal(3, await db.ActivityLogs.CountAsync());
+        Assert.Empty(await RememberedIdsAsync(db));
+    }
+
+    [Fact]
+    public async Task ADeletionAddsNoLogRecordOfItsOwnAndTouchesNoListEntry()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var rows = await StoreRecordsAsync(db, 1, 4);
+        db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Status = WatchStatus.Watching, EpisodesWatched = 4, PendingSync = false });
+        await db.SaveChangesAsync();
+        var file = File(deletedActivity: rows.Take(3).Select(r => r.EventId).ToList());
+
+        await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal([rows[3].EventId], await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync());
+        var entry = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(4, entry.EpisodesWatched);
+        Assert.False(entry.PendingSync);
+    }
+
+    [Fact]
+    public async Task ARememberedRecordIsNotStoredNeitherItsIdNorItsContent()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1" });
+        await db.SaveChangesAsync();
+        var deletedHere = Guid.NewGuid();
+        await RememberAsync(db, deletedHere);
+        var other = Guid.NewGuid();
+        var file = File(activity: [FileRecord(deletedHere, 1, "Episode 5"), FileRecord(other, 1, "Episode 6")]);
+
+        var report = await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        var stored = await db.ActivityLogs.AsNoTracking().ToListAsync();
+        var kept = Assert.Single(stored); // the rest of the file is applied
+        Assert.Equal(other, kept.EventId);
+        Assert.DoesNotContain(stored, l => l.EventId == deletedHere); // not its id...
+        Assert.DoesNotContain(stored, l => l.ChangeDetail == "Episode 5"); // ...and not its content under a new one
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AFileListingOneIdAsARecordAndAsDeletedStoresNothingForIt()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1" });
+        await db.SaveChangesAsync();
+        var both = Guid.NewGuid();
+        var file = File(activity: [FileRecord(both, 1)], deletedActivity: [both]);
+
+        var report = await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Empty(await db.ActivityLogs.AsNoTracking().ToListAsync());
+        Assert.Equal([both], await RememberedIdsAsync(db));
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AStoredRecordTheFileListsAsBothARecordAndDeletedIsDeletedAndNotAddedBack()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var stored = await StoreRecordsAsync(db, 1, 1);
+        var id = stored[0].EventId;
+        var file = File(activity: [FileRecord(id, 1)], deletedActivity: [id]);
+
+        await CreateRunner(db, dbName, new(db), new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Empty(await db.ActivityLogs.AsNoTracking().ToListAsync());
+        Assert.Equal([id], await RememberedIdsAsync(db));
+    }
+
+    [Fact]
+    public async Task AnAnimeOnlyDeletedRecordsNameIsNotFetchedAndNotNamedInTheReport()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var metadata = new FakeMetadataRefreshService(db);
+        var rememberedHere = Guid.NewGuid();
+        var listedInFile = Guid.NewGuid();
+        await RememberAsync(db, rememberedHere);
+        var file = File(
+            activity: [FileRecord(rememberedHere, 777), FileRecord(listedInFile, 777, "Episode 2")],
+            deletedActivity: [listedInFile]);
+
+        var report = await CreateRunner(db, dbName, metadata, new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.DoesNotContain(777, metadata.Calls);
+        Assert.Null(await db.AnimeMetadata.AsNoTracking().FirstOrDefaultAsync(a => a.Id == 777));
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AnAnimeAKeptRecordAlsoNamesIsStillFetched()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var metadata = new FakeMetadataRefreshService(db);
+        var deleted = Guid.NewGuid();
+        var kept = Guid.NewGuid();
+        var file = File(
+            activity: [FileRecord(deleted, 777), FileRecord(kept, 777, "Episode 2")],
+            deletedActivity: [deleted]);
+
+        var report = await CreateRunner(db, dbName, metadata, new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal([777], metadata.Calls);
+        Assert.Contains(report.Fetched, a => a.AnimeId == 777);
+        Assert.Equal([kept], await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ARememberedRecordOfAnAnimeThatCannotBeFetchedIsNotReported()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var metadata = new FakeMetadataRefreshService(db);
+        metadata.NotFoundIds.Add(777);
+        var gone = Guid.NewGuid();
+        var file = File(activity: [FileRecord(gone, 777)], deletedActivity: [gone]);
+
+        var report = await CreateRunner(db, dbName, metadata, new(db), new(db)).RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Empty(metadata.Calls);
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task ImportingTheSameFileTwiceChangesNothingTheSecondTime()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var rows = await StoreRecordsAsync(db, 1, 3);
+        var keep = Guid.NewGuid();
+        var file = File(
+            activity: [FileRecord(keep, 1, "Episode 9"), FileRecord(rows[0].EventId, 1)],
+            deletedActivity: [rows[0].EventId, rows[1].EventId, Guid.NewGuid()]);
+        var runner = CreateRunner(db, dbName, new(db), new(db), new(db));
+        await runner.RunAsync(file, NewProgress(), CancellationToken.None);
+        var logsAfterFirst = (await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync()).Order().ToList();
+        var rememberedAfterFirst = await RememberedIdsAsync(db);
+
+        var report = await runner.RunAsync(file, NewProgress(), CancellationToken.None);
+
+        Assert.Equal(logsAfterFirst, (await db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync()).Order());
+        Assert.Equal(rememberedAfterFirst, await RememberedIdsAsync(db));
+        Assert.Equal(3, rememberedAfterFirst.Count);
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task AFailureInTheDeletionStepStoresNoRecordAndRemembersNoId()
+    {
+        // The first save of the apply step is the deletions' own. A failure there leaves
+        // everything as it was: nothing deleted, nothing remembered, no record of the file stored.
+        // (The in-memory provider cannot roll back an earlier save, so a failure partway through
+        // the records is proved on Postgres, tasks.md 4.1.)
+        var dbName = Guid.NewGuid().ToString();
+        using var db = CreateDb(dbName);
+        var rows = await StoreRecordsAsync(db, 1, 2);
+        var runner = CreateRunner(db, dbName, new(db), new(db), new(db), applyInterceptor: new FailingSaveInterceptor(failOnSave: 1));
+        var file = File(
+            activity: [FileRecord(Guid.NewGuid(), 1, "Episode 9")],
+            deletedActivity: [rows[0].EventId, Guid.NewGuid()]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RunAsync(file, NewProgress(), CancellationToken.None));
+
+        using var check = CreateDb(dbName);
+        Assert.Equal(rows.Select(r => r.EventId).Order(), (await check.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync()).Order());
+        Assert.Empty(await RememberedIdsAsync(check));
+    }
+
+    // --- Real export bytes between devices (delete-edit-history-logs tasks.md 3.4) ---
+
+    // One device: its own database, holding the same two anime and the shared record, and the real
+    // services a device runs, each step through the file's real bytes (ExportService, then
+    // TransferFileReader, then the runner), as the Settings page moves a file.
+    private sealed class Device : IDisposable
+    {
+        public static readonly Guid Shared = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+        public static readonly Guid SharedToo = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
+
+        private readonly string _dbName = Guid.NewGuid().ToString();
+        public AnimeTrackerDbContext Db { get; }
+        public Guid OwnRecord { get; } = Guid.NewGuid();
+
+        public Device(bool holdsShared = true)
+        {
+            Db = CreateDb(_dbName);
+            Db.DeviceIdentities.Add(new DeviceIdentity { DeviceId = Guid.NewGuid() });
+            Db.AnimeMetadata.AddRange(new AnimeMetadata { Id = 1, Title = "Anime 1" }, new AnimeMetadata { Id = 2, Title = "Anime 2" });
+            if (holdsShared)
+            {
+                Db.ActivityLogs.Add(Log(Shared, 1, "Episode 1", 0));
+                Db.ActivityLogs.Add(Log(SharedToo, 1, "Episode 2", 1));
+            }
+            Db.ActivityLogs.Add(Log(OwnRecord, 2, "Added as Watching", null, ActivityChangeType.Added));
+            Db.SaveChanges();
+        }
+
+        private static ActivityLog Log(Guid id, int animeId, string detail, int? previous, ActivityChangeType type = ActivityChangeType.EpisodeIncremented) => new()
+        {
+            EventId = id, AnimeId = animeId, Timestamp = new DateTimeOffset(2026, 8, 14, 12, 0, 0, TimeSpan.Zero),
+            ChangeType = type, ChangeDetail = detail, PreviousEpisodesWatched = previous,
+        };
+
+        public async Task<byte[]> ExportAsync() =>
+            (await new ExportService(Db, new TopAnimeSelectionRepository(Db), new ActivityLogRepository(Db)).ExportAsync(null)).Bytes;
+
+        public async Task<TransferImportReport> ImportAsync(byte[] bytes) =>
+            await CreateRunner(Db, _dbName, new(Db), new(Db), new(Db))
+                .RunAsync(TransferFileReader.Read(bytes), NewProgress(), CancellationToken.None);
+
+        public Task DeleteAsync(params Guid[] ids) => new ActivityLogDeletionService(Db).DeleteAsync(ids);
+
+        public async Task<List<Guid>> LogIdsAsync() =>
+            (await Db.ActivityLogs.AsNoTracking().Select(l => l.EventId).ToListAsync()).Order().ToList();
+
+        // By id, and for the two shared records by content too: a deleted record stored again under a
+        // new id (which the context's id check would make of a remembered one) is still the record
+        // coming back.
+        public async Task<bool> HoldsAsync(Guid id)
+        {
+            var detail = id == Shared ? "Episode 1" : id == SharedToo ? "Episode 2" : null;
+            return await Db.ActivityLogs.AsNoTracking()
+                .AnyAsync(l => l.EventId == id || (detail != null && l.AnimeId == 1 && l.ChangeDetail == detail));
+        }
+
+        public async Task<bool> RemembersAsync(Guid id) => await Db.DeletedActivityLogs.AsNoTracking().AnyAsync(d => d.EventId == id);
+
+        public void Dispose() => Db.Dispose();
+    }
+
+    private static byte[] WithoutDeletedActivity(byte[] bytes)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(bytes)!.AsObject();
+        Assert.True(node.Remove("deletedActivity"));
+        return System.Text.Encoding.UTF8.GetBytes(node.ToJsonString());
+    }
+
+    [Fact]
+    public async Task DeletedOnAExportedOnBothImportedOnBothNeitherDeviceHoldsTheRecord()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        await a.DeleteAsync(Device.Shared);
+
+        var fromA = await a.ExportAsync();
+        var fromB = await b.ExportAsync(); // B has not heard of the deletion, and still carries the record
+        await b.ImportAsync(fromA);
+        await a.ImportAsync(fromB);
+
+        foreach (var device in new[] { a, b })
+        {
+            Assert.False(await device.HoldsAsync(Device.Shared));
+            Assert.True(await device.RemembersAsync(Device.Shared));
+            Assert.True(await device.HoldsAsync(Device.SharedToo)); // nothing else lost
+            Assert.True(await device.HoldsAsync(a.OwnRecord));      // and the rest of each file applied
+            Assert.True(await device.HoldsAsync(b.OwnRecord));
+        }
+    }
+
+    [Fact]
+    public async Task DeletedOnAThenAToBThenBToACThatHeldTheRecordNoDeviceHoldsIt()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        using var c = new Device();
+        await a.DeleteAsync(Device.Shared);
+
+        await b.ImportAsync(await a.ExportAsync());
+        Assert.False(await b.HoldsAsync(Device.Shared));
+        await c.ImportAsync(await b.ExportAsync()); // C only ever hears of it from B's file
+
+        Assert.False(await c.HoldsAsync(Device.Shared));
+        Assert.True(await c.RemembersAsync(Device.Shared));
+        Assert.True(await c.HoldsAsync(Device.SharedToo));
+        // and C's file cannot bring it back to A
+        await a.ImportAsync(await c.ExportAsync());
+        Assert.False(await a.HoldsAsync(Device.Shared));
+    }
+
+    [Fact]
+    public async Task DeletedOnBothThenTheFilesSwappedNoDeviceHoldsItAndEachRemembersItOnce()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        await a.DeleteAsync(Device.Shared);
+        await b.DeleteAsync(Device.Shared);
+
+        var fromA = await a.ExportAsync();
+        var fromB = await b.ExportAsync();
+        await b.ImportAsync(fromA);
+        await a.ImportAsync(fromB);
+
+        foreach (var device in new[] { a, b })
+        {
+            Assert.False(await device.HoldsAsync(Device.Shared));
+            Assert.Equal(1, await device.Db.DeletedActivityLogs.CountAsync(d => d.EventId == Device.Shared));
+        }
+    }
+
+    [Fact]
+    public async Task AnOldFileFromBImportedAfterTheDeletionOnADoesNotBringTheRecordBack()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        var oldFileFromB = await b.ExportAsync(); // taken before A deleted anything
+        await a.DeleteAsync(Device.Shared);
+
+        await a.ImportAsync(oldFileFromB);
+
+        Assert.False(await a.HoldsAsync(Device.Shared));
+        Assert.True(await a.HoldsAsync(Device.SharedToo));
+        Assert.True(await a.HoldsAsync(b.OwnRecord)); // the rest of the old file is applied
+    }
+
+    [Fact]
+    public async Task ImportingTheSameFileTwiceLeavesTheSecondImportNothingToDo()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        await a.DeleteAsync(Device.Shared);
+        var fromA = await a.ExportAsync();
+        await b.ImportAsync(fromA);
+        var logsAfterFirst = await b.LogIdsAsync();
+
+        var report = await b.ImportAsync(fromA);
+
+        Assert.Equal(logsAfterFirst, await b.LogIdsAsync());
+        Assert.False(await b.HoldsAsync(Device.Shared));
+        Assert.Equal(1, await b.Db.DeletedActivityLogs.CountAsync());
+        AssertNothingReported(report);
+    }
+
+    [Fact]
+    public async Task ADeviceThatIgnoredTheDeletionsIsPutRightByALaterFileAndNeverBringsTheRecordBack()
+    {
+        using var a = new Device();
+        using var b = new Device();
+        await a.DeleteAsync(Device.Shared);
+
+        await b.ImportAsync(WithoutDeletedActivity(await a.ExportAsync())); // B's build does not know the member
+        Assert.True(await b.HoldsAsync(Device.Shared));
+
+        await a.ImportAsync(await b.ExportAsync()); // B's file still carries the record
+        Assert.False(await a.HoldsAsync(Device.Shared));
+
+        await b.ImportAsync(await a.ExportAsync()); // B is updated and imports a newer file from A
+        Assert.False(await b.HoldsAsync(Device.Shared));
+        Assert.True(await b.RemembersAsync(Device.Shared));
+    }
+
+    [Fact]
+    public async Task ADeviceThatNeverHeldTheRecordLearnsTheDeletionAndKeepsTheRestOfTheFile()
+    {
+        using var a = new Device();
+        using var d = new Device(holdsShared: false);
+        await a.DeleteAsync(Device.Shared);
+
+        await d.ImportAsync(await a.ExportAsync());
+
+        Assert.True(await d.RemembersAsync(Device.Shared)); // learned of a record it never stored
+        Assert.False(await d.HoldsAsync(Device.Shared));
+        Assert.True(await d.HoldsAsync(Device.SharedToo));
+        Assert.True(await d.HoldsAsync(a.OwnRecord));
+    }
+
+    private sealed class FailingSaveInterceptor(int failOnSave) : SaveChangesInterceptor
+    {
+        private int _saves;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (++_saves == failOnSave)
+                throw new InvalidOperationException("Simulated failure while saving.");
+            return ValueTask.FromResult(result);
+        }
     }
 }

@@ -534,6 +534,21 @@ export type ActivityFeedItemDto = {
   summary: string
 }
 
+// One row of the full edit history: the feed's fields plus `logIds`, the id of
+// every log record the row stands for ("Episodes 1-12" stands for twelve,
+// "Completed — Score 8" for two). A deletion sends these, so it removes exactly
+// what the row showed (delete-edit-history-logs design D3).
+export type ActivityHistoryItemDto = ActivityFeedItemDto & {
+  logIds: string[]
+}
+
+// What a deletion answers (design D4): the history and Latest updates as they
+// now stand, so the page applies the answer without reading again.
+export type ActivityDeletionResultDto = {
+  history: ActivityHistoryItemDto[]
+  recentActivity: ActivityFeedItemDto[]
+}
+
 export type AnimeStatsDto = {
   days: number
   watching: number

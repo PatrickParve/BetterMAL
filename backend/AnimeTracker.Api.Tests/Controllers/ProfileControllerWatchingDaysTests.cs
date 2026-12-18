@@ -27,7 +27,8 @@ public class ProfileControllerWatchingDaysTests
             new ThrowingProfileService(),
             new ProfileWatchingDaysService(
                 new FakeUserAnimeEntryRepository(entries), new FakeActivityLogRepository(log),
-                new FakeTopAnimeSelectionRepository(), new UtcLocalTimeConverter()));
+                new FakeTopAnimeSelectionRepository(), new UtcLocalTimeConverter()),
+            new ThrowingActivityLogDeletionService());
 
     private static UserAnimeEntry Entry(int id) =>
         new()
@@ -87,11 +88,17 @@ public class ProfileControllerWatchingDaysTests
         Assert.Equal("""{"years":[],"items":[]}""", JsonSerializer.Serialize(ok.Value, PipelineJson));
     }
 
+    private sealed class ThrowingActivityLogDeletionService : IActivityLogDeletionService
+    {
+        public Task DeleteAsync(IReadOnlyCollection<Guid> logIds, CancellationToken ct = default) => throw new NotImplementedException();
+    }
+
     // The profile's other reads have no part in this one.
     private sealed class ThrowingProfileService : IProfileService
     {
         public Task<ProfileDto> GetProfileAsync(CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<List<ActivityFeedItemDto>> GetActivityHistoryAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityHistoryItemDto>> GetActivityHistoryAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityFeedItemDto>> GetRecentActivityAsync(CancellationToken ct = default) => throw new NotImplementedException();
         public Task<TopAnimeSectionDto> GetTopAnimeSectionAsync(string mediaType, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<RewatchedSectionDto> GetRewatchedSectionAsync(string mediaType, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<TopSeriesSectionDto> GetTopSeriesSectionAsync(CancellationToken ct = default) => throw new NotImplementedException();

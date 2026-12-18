@@ -469,6 +469,16 @@ namespace AnimeTracker.Api.Migrations
                     b.ToTable("AnimeUpdates");
                 });
 
+            modelBuilder.Entity("AnimeTracker.Api.Models.DeletedActivityLog", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("DeletedActivityLogs");
+                });
+
             modelBuilder.Entity("AnimeTracker.Api.Models.DeviceIdentity", b =>
                 {
                     b.Property<int>("Id")

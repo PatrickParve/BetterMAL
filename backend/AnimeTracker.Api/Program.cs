@@ -325,6 +325,7 @@ builder.Services.AddScoped<IThisOrThatService, ThisOrThatService>();
 
 // --- Profile stats ---
 builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<IActivityLogDeletionService, ActivityLogDeletionService>();
 builder.Services.AddScoped<IProfileWatchingDaysService, ProfileWatchingDaysService>();
 
 // --- Recap ---

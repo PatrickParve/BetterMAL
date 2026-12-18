@@ -121,11 +121,14 @@ public class ProfileService(
         return BuildActivityFeed(widerWindow, cutoff, RecentActivityFloor);
     }
 
-    public async Task<List<ActivityFeedItemDto>> GetActivityHistoryAsync(CancellationToken ct = default)
+    public async Task<List<ActivityHistoryItemDto>> GetActivityHistoryAsync(CancellationToken ct = default)
     {
         var history = await activityLogRepository.GetAllAsync(ct);
         return CollapseEpisodeRuns(history);
     }
+
+    public Task<List<ActivityFeedItemDto>> GetRecentActivityAsync(CancellationToken ct = default) =>
+        BuildRecentActivityFeedAsync(ct);
 
     public async Task<TopAnimeSectionDto> GetTopAnimeSectionAsync(string mediaType, CancellationToken ct = default)
     {
@@ -260,6 +263,16 @@ public class ProfileService(
         new(log.Id, log.Timestamp, log.AnimeId, log.Anime.Title, log.Anime.EnglishTitle, log.Anime.PictureUrl, log.ChangeType, log.ChangeDetail,
             ActivityFeedComposer.Summarize(log, mergedScore, episodeRun));
 
+    // A history row: the feed item plus the ids of every record it stands for.
+    private static ActivityHistoryItemDto ToActivityHistoryItem(
+        ActivityLog log, List<Guid> logIds, int? mergedScore = null, EpisodeRun? episodeRun = null)
+    {
+        var item = ToActivityFeedItem(log, mergedScore, episodeRun);
+        return new ActivityHistoryItemDto(
+            item.Id, item.Timestamp, item.AnimeId, item.AnimeTitle, item.AnimeEnglishTitle, item.PictureUrl,
+            item.ChangeType, item.ChangeDetail, item.Summary, logIds);
+    }
+
     // history is most-recent-first and, unlike BuildActivityFeed, unfiltered:
     // the full history is meant to show everything. A score merged into an
     // adjacent completion (see ActivityFeedComposer) is dropped as its own
@@ -271,12 +284,18 @@ public class ProfileService(
     // merged with a score. Any other change type, a different anime, a
     // non-genuine (decreasing) entry, or a gap in the log ends the run; runs
     // of one keep their original "Episode N" text.
-    private static List<ActivityFeedItemDto> CollapseEpisodeRuns(List<ActivityLog> history)
+    //
+    // Every row also carries the EventId of each record it stands for (design D3):
+    // a run's records, a completion and the score folded into it, or the one record
+    // of any other row. Each stored record is in exactly one row, so deleting a row
+    // by these ids deletes what it showed and nothing else.
+    private static List<ActivityHistoryItemDto> CollapseEpisodeRuns(List<ActivityLog> history)
     {
         var merges = ActivityFeedComposer.FindCompletionScoreMerges(history);
         var droppedScoreLogIds = merges.Values.Select(m => m.ScoreLogId).ToHashSet();
+        var eventIdByLocalId = merges.Count == 0 ? new Dictionary<long, Guid>() : history.ToDictionary(l => l.Id, l => l.EventId);
 
-        var result = new List<ActivityFeedItemDto>();
+        var result = new List<ActivityHistoryItemDto>();
 
         var index = 0;
         while (index < history.Count)
@@ -291,8 +310,9 @@ public class ProfileService(
 
             if (log.ChangeType != ActivityChangeType.EpisodeIncremented || !IsGenuineIncrease(log))
             {
-                var mergedScore = merges.TryGetValue(log.Id, out var merge) ? merge.Score : null;
-                result.Add(ToActivityFeedItem(log, mergedScore));
+                var hasMerge = merges.TryGetValue(log.Id, out var merge);
+                List<Guid> ids = hasMerge ? [log.EventId, eventIdByLocalId[merge.ScoreLogId]] : [log.EventId];
+                result.Add(ToActivityHistoryItem(log, ids, hasMerge ? merge.Score : null));
                 index++;
                 continue;
             }
@@ -308,7 +328,7 @@ public class ProfileService(
 
             if (runEnd == index)
             {
-                result.Add(ToActivityFeedItem(log));
+                result.Add(ToActivityHistoryItem(log, [log.EventId]));
             }
             else
             {
@@ -322,7 +342,8 @@ public class ProfileService(
                     ? new EpisodeRun(episodeNumbers.Min(), episodeNumbers.Max())
                     : (EpisodeRun?)null;
 
-                result.Add(ToActivityFeedItem(log, episodeRun: episodeRun));
+                var runIds = history.GetRange(index, runEnd - index + 1).Select(l => l.EventId).ToList();
+                result.Add(ToActivityHistoryItem(log, runIds, episodeRun: episodeRun));
             }
 
             index = runEnd + 1;

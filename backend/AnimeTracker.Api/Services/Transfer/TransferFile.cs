@@ -15,7 +15,15 @@ public record TransferFile(
     TransferRanking Ranking,
     List<TransferAnimePicture> AnimePictures,
     List<TransferSeries> Series,
-    List<TransferActivity> Activity);
+    List<TransferActivity> Activity)
+{
+    /// <summary>The identifiers of log records deleted on the exporting device or any it had
+    /// learned of (device-transfer "An import applies the file's deletions"). Not a constructor
+    /// parameter, so a file an older build exported, which has no such member, still reads, as an
+    /// empty list. A member that is present must be a list of GUIDs: a value that isn't one, or a
+    /// null, refuses the file as damaged.</summary>
+    public List<Guid> DeletedActivity { get; init; } = [];
+}
 
 public record TransferDevice(Guid Id, string? Name);
 
