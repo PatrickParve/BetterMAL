@@ -463,6 +463,21 @@ p {
   margin: 0;
 }
 
+/* Keeps a picture's lines whole when it is drawn smaller than its file
+   (artwork-presentation, design D1 of fix-frizzy-pictures). Without this,
+   Chromium (Brave, Chrome, Edge) breaks thin outlines up into dots: it cuts
+   every <img> off at the inner edge of its padding, and with exactly that value
+   it draws a cropped `object-fit: cover` picture by taking the visible part
+   straight out of the full-size file, which it never makes a smaller, smoothed
+   copy of. Moving the cut to the padding's outer edge has it draw the whole
+   picture from a smaller copy and then cut it. On an <img> with no padding the
+   two edges are the same line, so nothing moves, and this counts on no <img>
+   having any: one that did would show its picture in the padding, so pad a
+   wrapper instead. Safari smooths by itself and ignores the property. */
+img {
+  overflow-clip-margin: padding-box;
+}
+
 code,
 .counter {
   font-family: var(--mono);

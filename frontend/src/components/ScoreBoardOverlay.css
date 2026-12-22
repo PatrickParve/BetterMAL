@@ -161,12 +161,13 @@
    proactively promoted to its own GPU-composited layer by Chromium even at
    rest, and a composited layer's raster can go stale at the wrong
    resolution when a window is dragged to a display with a different pixel
-   density (a known macOS/Chromium multi-monitor bug), which is what was
-   making every poster look pixelated once the window sat on an external
-   display. `top` stays on the ordinary paint path, so it always repaints
-   fresh for whichever display it's currently on. z-index raised on the same
-   states so a lifted poster clears its row neighbours instead of being
-   overlapped by them. */
+   density (a known macOS/Chromium multi-monitor bug), which is one cause of
+   pixelated posters on an external display. The other needs no change of
+   display: Chromium didn't smooth a cropped picture as it shrank, which
+   index.css's `img` rule puts right. `top` stays on the ordinary paint path,
+   so it always repaints fresh for whichever display it's currently on.
+   z-index raised on the same states so a lifted poster clears its row
+   neighbours instead of being overlapped by them. */
 .score-board__tile:hover,
 .score-board__tile:focus-visible {
   top: -4px;
@@ -189,16 +190,6 @@
   overflow: hidden;
   background: var(--code-bg);
   transition: box-shadow 0.15s ease;
-}
-
-/* Explicit hint (spec allows the UA to ignore it) toward the
-   highest-quality resampling available for what is now a gentle downscale
-   rather than a steep one — the tile grew from ~100px to ~150px+ tracks
-   specifically to close that gap. That grid/aspect-ratio change is the
-   actual fix for the softness; this hint and the top-based lift above are
-   unrelated (resolution, not compositing) and are left as they were. */
-.score-board__poster .poster-picture__art {
-  image-rendering: high-quality;
 }
 
 .score-board__tile:hover .score-board__poster,
