@@ -1,4 +1,16 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type UIEvent,
+} from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { LoadFailedNotice } from './LoadFailedNotice.tsx'
 import { LoadingNotice } from './LoadingNotice.tsx'
@@ -30,6 +42,41 @@ type LoadState = { status: 'loading' } | { status: 'failed' } | { status: 'ready
 type FocusTarget = 'close' | 'select' | 'selectAll' | 'cancel' | 'delete' | 'confirmCancel'
 
 const NO_ROWS: ActivityHistoryItemDto[] = []
+
+// Every row has this one height, so where a row belongs follows from its place in
+// the list and only the rows near the visible five need drawing. The stylesheet
+// gets both figures from here (--history-row-h, --history-row-gap).
+const ROW_HEIGHT = 78
+const ROW_GAP = 6
+// From one row's top to the next: the row, its two 1px borders and the gap.
+const ROW_STEP = ROW_HEIGHT + 2 + ROW_GAP
+const LIST_STYLE = { '--history-row-h': `${ROW_HEIGHT}px`, '--history-row-gap': `${ROW_GAP}px` } as CSSProperties
+
+// The drawn range moves in steps of this many rows, so most scrolling redraws nothing.
+// It reaches about 25 rows past the visible ones each way: the browser scrolls ahead of
+// the drawing in a fast fling, and narrower ranges showed blank frames in WebKit.
+const RANGE_STEP = 5
+const ROWS_ABOVE = 25
+const ROWS_DRAWN = 60
+
+// The top visible row's place, rounded down to a step.
+function rangeAnchor(scrollTop: number): number {
+  return Math.floor(scrollTop / ROW_STEP / RANGE_STEP) * RANGE_STEP
+}
+
+// The places to draw, in list order (which is also Tab order): the rows around the
+// visible ones; the first and last row, so that tabbing into a scrolled list starts
+// at its own end rather than part-way in; and the focused row with its two
+// neighbours, so that scrolling away from it loses neither focus nor the way on.
+function drawnPlaces(count: number, anchor: number, focused: number): number[] {
+  const start = Math.max(0, Math.min(anchor - ROWS_ABOVE, count - ROWS_DRAWN))
+  const places = new Set<number>([0, count - 1])
+  for (let place = start; place < Math.min(count, start + ROWS_DRAWN); place++) places.add(place)
+  if (focused >= 0) {
+    for (let place = Math.max(0, focused - 1); place <= Math.min(count - 1, focused + 1); place++) places.add(place)
+  }
+  return [...places].sort((a, b) => a - b)
+}
 
 // A row's local calendar day in the same YYYY-MM-DD shape an
 // `<input type="date">` value uses, so a date bound compares lexically
@@ -154,15 +201,43 @@ export function EditHistoryOverlay({ onClose, onDeleted }: EditHistoryOverlayPro
     else if (target === 'selectAll') cancelRef.current?.focus()
   })
 
+  // Only the rows near the visible ones are drawn (drawnPlaces), from where the
+  // list is scrolled to and which row holds focus.
+  const listRef = useRef<HTMLDivElement>(null)
+  const [anchor, setAnchor] = useState(0)
+  const [focusedId, setFocusedId] = useState<number | null>(null)
+
   // The list is unmounted while the confirmation shows; coming back to it puts
-  // the scroll offset back.
-  const listRef = useRef<HTMLUListElement>(null)
+  // the scroll offset back. Then, and whenever the rows listed change, the range
+  // is read from the list before the frame is painted, so neither shows an empty
+  // one.
   const savedScroll = useRef<number | null>(null)
   useLayoutEffect(() => {
-    if (confirming || savedScroll.current === null) return
-    if (listRef.current) listRef.current.scrollTop = savedScroll.current
-    savedScroll.current = null
-  }, [confirming])
+    const list = listRef.current
+    if (confirming || !list) return
+    if (savedScroll.current !== null) {
+      list.scrollTop = savedScroll.current
+      savedScroll.current = null
+    }
+    setAnchor(rangeAnchor(list.scrollTop))
+  }, [confirming, filteredHistory])
+
+  function followScroll(event: UIEvent<HTMLDivElement>) {
+    const next = rangeAnchor(event.currentTarget.scrollTop)
+    // Drawn before the frame that shows the new position, so a jump (End, Page
+    // Down) leaves no blank list behind it.
+    if (next !== anchor) flushSync(() => setAnchor(next))
+  }
+
+  const focusRow = useCallback((id: number) => setFocusedId(id), [])
+  const blurRow = useCallback((event: FocusEvent<HTMLElement>) => {
+    // Moving to another row: that row's focus says where focus is now. Forgetting
+    // it here would undraw the row focus is on its way to.
+    if (listRef.current?.contains(event.relatedTarget)) return
+    // The window losing focus leaves the row focused.
+    if (document.activeElement === event.target) return
+    setFocusedId(null)
+  }, [])
 
   const toggleRow = useCallback((id: number) => {
     setTicked((prev) => {
@@ -211,6 +286,11 @@ export function EditHistoryOverlay({ onClose, onDeleted }: EditHistoryOverlayPro
   // Every ticked row, in the history's own order, hidden ones included: what
   // the confirmation lists and what a deletion sends.
   const tickedRows = useMemo(() => history.filter((item) => ticked.has(item.id)), [history, ticked])
+
+  const focusedPlace = useMemo(
+    () => (focusedId === null ? -1 : filteredHistory.findIndex((item) => item.id === focusedId)),
+    [filteredHistory, focusedId],
+  )
 
   function openConfirmation() {
     if (tickedRows.length === 0) return
@@ -390,18 +470,39 @@ export function EditHistoryOverlay({ onClose, onDeleted }: EditHistoryOverlayPro
           <p className="edit-history__empty">No history matches these filters.</p>
         ) : (
           <div className="edit-history__list-frame">
-            <ul ref={listRef} className="edit-history__list scroll-hidden">
-              {filteredHistory.map((item) => (
-                <HistoryRow
-                  key={item.id}
-                  item={item}
-                  selecting={selecting}
-                  ticked={ticked.has(item.id)}
-                  onToggle={toggleRow}
-                  onNavigate={closeFromRow}
-                />
-              ))}
-            </ul>
+            <div
+              ref={listRef}
+              className="edit-history__list scroll-hidden"
+              style={LIST_STYLE}
+              onScroll={followScroll}
+            >
+              {/* As tall as all the rows together, so the list scrolls as if every
+                  one were drawn. `role` keeps it a list in Safari, which drops that
+                  from a list with no bullets, and each row's place with it. */}
+              <ul
+                role="list"
+                className="edit-history__rows"
+                style={{ height: filteredHistory.length * ROW_STEP - ROW_GAP }}
+              >
+                {drawnPlaces(filteredHistory.length, anchor, focusedPlace).map((place) => {
+                  const item = filteredHistory[place]
+                  return (
+                    <HistoryRow
+                      key={item.id}
+                      item={item}
+                      place={place}
+                      count={filteredHistory.length}
+                      selecting={selecting}
+                      ticked={ticked.has(item.id)}
+                      onToggle={toggleRow}
+                      onNavigate={closeFromRow}
+                      onFocus={focusRow}
+                      onBlur={blurRow}
+                    />
+                  )
+                })}
+              </ul>
+            </div>
           </div>
         )}
 
@@ -450,15 +551,30 @@ export function EditHistoryOverlay({ onClose, onDeleted }: EditHistoryOverlayPro
 
 type HistoryRowProps = {
   item: ActivityHistoryItemDto
+  /** Where the row is among those listed, from 0, and how many are listed. */
+  place: number
+  count: number
   selecting: boolean
   ticked: boolean
   onToggle: (id: number) => void
   onNavigate: () => void
+  onFocus: (id: number) => void
+  onBlur: (event: FocusEvent<HTMLElement>) => void
 }
 
-// Memoised, with stable callbacks above, so ticking one of about a thousand rows
-// redraws that row and not the rest (design D6).
-const HistoryRow = memo(function HistoryRow({ item, selecting, ticked, onToggle, onNavigate }: HistoryRowProps) {
+// Memoised, with stable callbacks above, so ticking a row, or scrolling a step on,
+// redraws only what changed (design D6).
+const HistoryRow = memo(function HistoryRow({
+  item,
+  place,
+  count,
+  selecting,
+  ticked,
+  onToggle,
+  onNavigate,
+  onFocus,
+  onBlur,
+}: HistoryRowProps) {
   const picture = <RowPicture src={item.pictureUrl} className="edit-history__picture" />
   const info = (
     <span className="edit-history__info">
@@ -471,10 +587,17 @@ const HistoryRow = memo(function HistoryRow({ item, selecting, ticked, onToggle,
     </span>
   )
   const timestamp = <span className="edit-history__timestamp">{formatTimestamp(item.timestamp)}</span>
+  const rowProps = {
+    style: { top: place * ROW_STEP },
+    'aria-posinset': place + 1,
+    'aria-setsize': count,
+    onFocus: () => onFocus(item.id),
+    onBlur,
+  }
 
   if (!selecting) {
     return (
-      <li className="edit-history__row">
+      <li {...rowProps} className="edit-history__row">
         <Link to={`/anime/${item.animeId}`} className="edit-history__link" onClick={onNavigate}>
           {picture}
           {info}
@@ -486,7 +609,7 @@ const HistoryRow = memo(function HistoryRow({ item, selecting, ticked, onToggle,
 
   // The whole row is the label, so pressing anywhere on it ticks it.
   return (
-    <li className={ticked ? 'edit-history__row edit-history__row--ticked' : 'edit-history__row'}>
+    <li {...rowProps} className={ticked ? 'edit-history__row edit-history__row--ticked' : 'edit-history__row'}>
       <label className="edit-history__pick">
         <input
           type="checkbox"

@@ -6,6 +6,7 @@ import { AnimeCard, AnimeCardMeta } from '../components/AnimeCard.tsx'
 import { FilterMultiSelect } from '../components/FilterMultiSelect.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
+import { UpdatingMark } from '../components/UpdatingMark.tsx'
 import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { useDebouncedValue } from '../hooks/useDebouncedValue.ts'
 import { useDelayedFlag } from '../hooks/useDelayedFlag.ts'
@@ -263,10 +264,10 @@ function YearPageView({ year }: { year: number }) {
               ? 'fetching'
               : 'fetchFailed'
 
-  // "Updating…" says that the anime on screen are being brought up to date, so
-  // it is drawn only over a grid. A year waiting on its first fetch has its
-  // 'fetching' notice for that same request, and both would describe it. The
-  // refresh settling within the delay leaves no trace on screen.
+  // The updating dot says that the anime on screen are being brought up to
+  // date, so it is drawn only over a grid. A year waiting on its first fetch
+  // has its 'fetching' notice for that same request, and both would describe
+  // it. The refresh settling within the delay leaves no trace on screen.
   const showUpdating = useDelayedFlag(refreshing && terminalState === 'grid')
 
   // Built from the addressable range's own two ends alone (design D1) — the
@@ -403,9 +404,10 @@ function YearPageView({ year }: { year: number }) {
             >
               &lsaquo;
             </button>
-            <span className="year-page__label-wrap">
-              <span className="year-page__label">{year}</span>
-              {showUpdating && <span className="year-page__updating">Updating…</span>}
+            <span className="year-page__label">
+              <UpdatingMark active={showUpdating} words="Updating this year from MyAnimeList">
+                {year}
+              </UpdatingMark>
             </span>
             <button
               type="button"

@@ -68,10 +68,10 @@
   gap: 20px;
 }
 
-/* Favourite seasons / Favourite years (profile-stats "Favourite seasons and
+/* Favourite years / Favourite seasons (profile-stats "Favourite seasons and
    years"): same two-column pattern as the divergence row and the recap
    page's own ranking-pair grid, under its own class name (design.md decision
-   8) — Favourite seasons is first in DOM order so it leads when the
+   8) — Favourite years is first in DOM order so it leads when the
    breakpoint below collapses this to one column. */
 .profile-page__favourites-row {
   display: grid;

@@ -796,6 +796,58 @@ export function ProfilePage() {
         )}
       </section>
 
+      {profile.favouriteSeasons.length === 0 && profile.favouriteYears.length === 0 ? (
+        <section className="profile-box">
+          <h2>Favourites</h2>
+          <p className="profile-page__section-empty">
+            Score anime with a known air date to see your favourite seasons and years.
+          </p>
+        </section>
+      ) : (
+        <div className="profile-page__favourites-row">
+          <section className="profile-box family--year">
+            <RankingSection
+              title="Favourite years"
+              noun="years"
+              rows={
+                favouriteYearsScore === null
+                  ? profile.favouriteYears.map((row) => describeYearRanking(row))
+                  : rankByScoreCount(profile.favouriteYears, favouriteYearsScore).map((row) =>
+                      describeYearRanking(row, favouriteYearsScore),
+                    )
+              }
+              onSeeAll={setRankingOverlay}
+              family="year"
+              scoreFilter={{
+                scores: offeredFavouriteYearScores,
+                selected: favouriteYearsScore,
+                onSelect: setFavouriteYearsScore,
+              }}
+            />
+          </section>
+          <section className="profile-box family--season">
+            <RankingSection
+              title="Favourite seasons"
+              noun="seasons"
+              rows={
+                favouriteSeasonsScore === null
+                  ? profile.favouriteSeasons.map((row) => describeSeasonRanking(row))
+                  : rankByScoreCount(profile.favouriteSeasons, favouriteSeasonsScore).map((row) =>
+                      describeSeasonRanking(row, favouriteSeasonsScore),
+                    )
+              }
+              onSeeAll={setRankingOverlay}
+              family="season"
+              scoreFilter={{
+                scores: offeredFavouriteSeasonScores,
+                selected: favouriteSeasonsScore,
+                onSelect: setFavouriteSeasonsScore,
+              }}
+            />
+          </section>
+        </div>
+      )}
+
       {/* Drawn only while some entry has a rewatch count above zero, decided
           from the profile's own All-scope section so it never appears and
           then goes (add-genre-filter-and-polish-lists, design D1). The per-
@@ -955,39 +1007,6 @@ export function ProfilePage() {
         </section>
       )}
 
-      {taste && taste.hiddenGems.length > 0 && (
-        <section className="profile-box">
-          <h2>Hidden gems</h2>
-          {/* The time-spent strip's own markup and rules (tile size, the room a
-              hovered tile needs, drag-scroll, no scrollbar); the badge reads the
-              anime's MyAnimeList popularity rank. */}
-          <div
-            className={hiddenGemsStripScroll.fits ? 'time-spent-strip time-spent-strip--fits' : 'time-spent-strip'}
-            ref={hiddenGemsStripScroll.ref}
-            {...hiddenGemsStripScroll.handlers}
-          >
-            {taste.hiddenGems.map((gem) => (
-              <Link
-                key={gem.animeId}
-                to={`/anime/${gem.animeId}`}
-                className="time-spent-strip__item"
-                draggable={false}
-                title={pickDisplayTitle(gem.title, gem.englishTitle)}
-              >
-                <PosterPicture
-                  src={gem.pictureUrl}
-                  alt={pickDisplayTitle(gem.title, gem.englishTitle)}
-                  className="time-spent-strip__picture"
-                  tier="tile"
-                  draggable={false}
-                />
-                <span className="time-spent-strip__count">#{gem.popularityRank.toLocaleString('en-US')}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
       {taste && (taste.genres.length > 0 || taste.studios.length > 0) && (
         <div className="profile-page__taste-row">
           {taste.genres.length > 0 && (
@@ -1051,56 +1070,37 @@ export function ProfilePage() {
         </div>
       )}
 
-      {profile.favouriteSeasons.length === 0 && profile.favouriteYears.length === 0 ? (
+      {taste && taste.hiddenGems.length > 0 && (
         <section className="profile-box">
-          <h2>Favourites</h2>
-          <p className="profile-page__section-empty">
-            Score anime with a known air date to see your favourite seasons and years.
-          </p>
+          <h2>Hidden gems</h2>
+          {/* The time-spent strip's own markup and rules (tile size, the room a
+              hovered tile needs, drag-scroll, no scrollbar); the badge reads the
+              anime's MyAnimeList popularity rank. */}
+          <div
+            className={hiddenGemsStripScroll.fits ? 'time-spent-strip time-spent-strip--fits' : 'time-spent-strip'}
+            ref={hiddenGemsStripScroll.ref}
+            {...hiddenGemsStripScroll.handlers}
+          >
+            {taste.hiddenGems.map((gem) => (
+              <Link
+                key={gem.animeId}
+                to={`/anime/${gem.animeId}`}
+                className="time-spent-strip__item"
+                draggable={false}
+                title={pickDisplayTitle(gem.title, gem.englishTitle)}
+              >
+                <PosterPicture
+                  src={gem.pictureUrl}
+                  alt={pickDisplayTitle(gem.title, gem.englishTitle)}
+                  className="time-spent-strip__picture"
+                  tier="tile"
+                  draggable={false}
+                />
+                <span className="time-spent-strip__count">#{gem.popularityRank.toLocaleString('en-US')}</span>
+              </Link>
+            ))}
+          </div>
         </section>
-      ) : (
-        <div className="profile-page__favourites-row">
-          <section className="profile-box family--year">
-            <RankingSection
-              title="Favourite years"
-              noun="years"
-              rows={
-                favouriteYearsScore === null
-                  ? profile.favouriteYears.map((row) => describeYearRanking(row))
-                  : rankByScoreCount(profile.favouriteYears, favouriteYearsScore).map((row) =>
-                      describeYearRanking(row, favouriteYearsScore),
-                    )
-              }
-              onSeeAll={setRankingOverlay}
-              family="year"
-              scoreFilter={{
-                scores: offeredFavouriteYearScores,
-                selected: favouriteYearsScore,
-                onSelect: setFavouriteYearsScore,
-              }}
-            />
-          </section>
-          <section className="profile-box family--season">
-            <RankingSection
-              title="Favourite seasons"
-              noun="seasons"
-              rows={
-                favouriteSeasonsScore === null
-                  ? profile.favouriteSeasons.map((row) => describeSeasonRanking(row))
-                  : rankByScoreCount(profile.favouriteSeasons, favouriteSeasonsScore).map((row) =>
-                      describeSeasonRanking(row, favouriteSeasonsScore),
-                    )
-              }
-              onSeeAll={setRankingOverlay}
-              family="season"
-              scoreFilter={{
-                scores: offeredFavouriteSeasonScores,
-                selected: favouriteSeasonsScore,
-                onSelect: setFavouriteSeasonsScore,
-              }}
-            />
-          </section>
-        </div>
       )}
 
       {/* A box is drawn only while it has a row to show once hiding has taken

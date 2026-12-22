@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FocusEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { TasteSplitDto } from '../../api/types.ts'
 import './TasteSplit.css'
@@ -24,8 +24,9 @@ function countTitle(count: number): string {
 // count. Every category leads to my list (profile-stats "Demographic, source and
 // era"): each legend entry is a link and a keyboard stop, and each segment is a link
 // that follows by pointer only, since its legend entry is the stop. Hovering or
-// focusing either highlights both, with no change of size. The box's title is plain
-// and a split with nothing to show is not drawn.
+// focusing either highlights both: the segment rises out of the bar while the others
+// step back, and no width or position changes. The box's title is plain and a split
+// with nothing to show is not drawn.
 export function TasteSplit({
   title,
   categories,
@@ -38,7 +39,11 @@ export function TasteSplit({
   linkOf: (category: TasteSplitDto) => string
   labelOf?: (label: string) => string
 }) {
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null)
+  // One category is lit at a time: the one under the pointer, otherwise the one with
+  // keyboard focus. A press's own focus doesn't count, so nothing stays lit after it.
+  const [pointedKey, setPointedKey] = useState<string | null>(null)
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
+  const litKey = pointedKey ?? focusedKey
   const total = categories.reduce((sum, category) => sum + category.count, 0)
   if (total === 0) return null
 
@@ -58,20 +63,24 @@ export function TasteSplit({
   })
 
   // The pair of a segment and its legend entry share these, so either one lights
-  // both.
-  function hoverProps(key: string) {
+  // both. The pointer's light goes out only when it leaves the whole bar or legend:
+  // between two entries it can rest on neither for part of a pixel.
+  function litProps(key: string) {
     return {
-      onPointerEnter: () => setHoveredKey(key),
-      onPointerLeave: () => setHoveredKey(null),
-      onFocus: () => setHoveredKey(key),
-      onBlur: () => setHoveredKey(null),
+      onPointerEnter: () => setPointedKey(key),
+      onFocus: (event: FocusEvent) => {
+        if (event.currentTarget.matches(':focus-visible')) setFocusedKey(key)
+      },
+      onBlur: () => setFocusedKey(null),
     }
   }
+
+  const unpoint = () => setPointedKey(null)
 
   return (
     <section className="profile-box taste-split">
       <h2>{title}</h2>
-      <div className="taste-split__bar">
+      <div className={`taste-split__bar${litKey !== null ? ' taste-split__bar--lit' : ''}`} onPointerLeave={unpoint}>
         {entries.map((entry) => (
           <Link
             key={entry.key}
@@ -79,22 +88,22 @@ export function TasteSplit({
             tabIndex={-1}
             aria-hidden="true"
             className={`taste-split__segment taste-split__segment--${entry.tone}${
-              hoveredKey === entry.key ? ' taste-split__segment--hovered' : ''
+              litKey === entry.key ? ' taste-split__segment--lit' : ''
             }`}
             style={{ width: `${(entry.count / total) * 100}%` }}
             title={countTitle(entry.count)}
-            {...hoverProps(entry.key)}
+            {...litProps(entry.key)}
           />
         ))}
       </div>
-      <ul className="taste-split__legend">
+      <ul className="taste-split__legend" onPointerLeave={unpoint}>
         {entries.map((entry) => (
           <li key={entry.key}>
             <Link
               to={entry.to}
-              className={`taste-split__legend-entry${hoveredKey === entry.key ? ' taste-split__legend-entry--hovered' : ''}`}
+              className={`taste-split__legend-entry${litKey === entry.key ? ' taste-split__legend-entry--lit' : ''}`}
               title={countTitle(entry.count)}
-              {...hoverProps(entry.key)}
+              {...litProps(entry.key)}
             >
               <span className={`taste-split__swatch taste-split__segment--${entry.tone}`} aria-hidden="true" />
               <span className="taste-split__legend-label">{entry.label}</span>

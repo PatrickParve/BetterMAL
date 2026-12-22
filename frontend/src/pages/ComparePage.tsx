@@ -509,7 +509,7 @@ export function ComparePage() {
     return (
       <>
         {/* The fetch's progress hangs just above the stats without taking room of
-            its own, as the Year page's "Updating…" does: drawn in the flow, it
+            its own, as the Year page's updating dot does: drawn in the flow, it
             would arrive after a Back had restored the scroll, and move every card
             down. */}
         <div className="compare-page__stats">

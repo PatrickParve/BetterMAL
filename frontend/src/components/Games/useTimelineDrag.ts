@@ -47,6 +47,22 @@ const NARROW = '(max-width: 640px)'
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// The dragged copy goes on and off the page with a mark on the root, which gives the
+// whole page the closed hand while there is a copy (TimelineBoard.css). A class rather
+// than a `:has()` rule: that rule made every page restyle itself whenever anything
+// appeared or disappeared anywhere in it.
+const DRAGGING = 'tl-dragging'
+
+function addCopy(copy: Element) {
+  document.body.append(copy)
+  document.documentElement.classList.add(DRAGGING)
+}
+
+function removeCopy(copy: Element) {
+  copy.remove()
+  document.documentElement.classList.remove(DRAGGING)
+}
+
 // `id` taken out and put back in at `to`.
 export function movedTo(order: readonly number[], id: number, to: number): number[] {
   const next = order.filter((x) => x !== id)
@@ -194,7 +210,7 @@ export function useTimelineDrag(host: TimelineDragHost): TimelineDrag {
       width: `${rect.width}px`,
       height: `${rect.height}px`,
     })
-    document.body.append(ghost)
+    addCopy(ghost)
     drag.ghost = ghost
     setHoleId(drag.id)
     setDragging(true)
@@ -225,7 +241,7 @@ export function useTimelineDrag(host: TimelineDragHost): TimelineDrag {
     const finish = () => {
       if (settlingRef.current) window.clearTimeout(settlingRef.current.timer)
       settlingRef.current = null
-      ghost.remove()
+      removeCopy(ghost)
       setHoleId(null)
       const title = hostRef.current.title(drag.id)
       say(
@@ -251,7 +267,7 @@ export function useTimelineDrag(host: TimelineDragHost): TimelineDrag {
   // button still down): the copy goes, and nothing is moved, dropped or kept.
   function abandon(drag: PointerDrag) {
     detach()
-    drag.ghost?.remove()
+    if (drag.ghost) removeCopy(drag.ghost)
     setHoleId(null)
   }
 
@@ -334,15 +350,14 @@ export function useTimelineDrag(host: TimelineDragHost): TimelineDrag {
   // Leaving mid-drag takes the copy and the listeners with it.
   useEffect(
     () => () => {
-      const drag = pointerRef.current
       detach()
-      drag?.ghost?.remove()
       const settling = settlingRef.current
       if (settling) {
         window.clearTimeout(settling.timer)
         settlingRef.current = null
       }
-      for (const ghost of document.querySelectorAll('.tl-card--lifted')) ghost.remove()
+      // The copy in hand, or one still gliding home.
+      for (const copy of document.querySelectorAll('.tl-card--lifted')) removeCopy(copy)
     },
     // The handlers read everything through refs, so they're the same for the board's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps

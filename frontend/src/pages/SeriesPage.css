@@ -365,12 +365,29 @@
   gap: 4px;
 }
 
-/* Alignment only, for the reveal control standing in for the whole Highest
-   MAL score box while its series is unsettled and the hide-scores toggle is
-   on (design D5) — RevealControl brings its own button styling. */
+/* The Highest MAL score list and the reveal control that stands over it while
+   it is withheld share one cell, so the stat is always as tall as its list
+   (design D1 of polish-profile-series-and-season-pages). */
+.series-page__highest-mal {
+  display: grid;
+}
+
+.series-page__highest-mal > * {
+  grid-area: 1 / 1;
+}
+
+/* Takes its full room, but can't be seen, selected, tabbed to or read out. */
+.series-page__tie-list--withheld {
+  visibility: hidden;
+}
+
+/* On the list's first line — RevealControl brings its own button styling. */
 .series-page__tie-list-reveal {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-self: start;
+  align-self: start;
+  height: 1lh;
 }
 
 .series-page__reorder-buttons {

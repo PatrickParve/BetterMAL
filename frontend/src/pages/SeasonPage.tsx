@@ -7,6 +7,7 @@ import { AnimeCard, AnimeCardMeta } from '../components/AnimeCard.tsx'
 import { FilterMultiSelect } from '../components/FilterMultiSelect.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
+import { UpdatingMark } from '../components/UpdatingMark.tsx'
 import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { useDebouncedValue } from '../hooks/useDebouncedValue.ts'
 import { useDelayedFlag } from '../hooks/useDelayedFlag.ts'
@@ -300,10 +301,10 @@ function SeasonPageView({ year, season }: { year: number; season: RecapSeasonNam
               ? 'fetching'
               : 'fetchFailed'
 
-  // "Updating…" says that the anime on screen are being brought up to date, so
-  // it is drawn only over a grid. A season waiting on its first fetch has its
-  // 'fetching' notice for that same request, and both would describe it. The
-  // refresh settling within the delay leaves no trace on screen.
+  // The updating dot says that the anime on screen are being brought up to
+  // date, so it is drawn only over a grid. A season waiting on its first fetch
+  // has its 'fetching' notice for that same request, and both would describe
+  // it. The refresh settling within the delay leaves no trace on screen.
   const showUpdating = useDelayedFlag(refreshing && terminalState === 'grid')
 
   // Built from the addressable range's own two ends alone (design D1) — the
@@ -453,11 +454,10 @@ function SeasonPageView({ year, season }: { year: number; season: RecapSeasonNam
             >
               &lsaquo;
             </button>
-            <span className="season-page__label-wrap">
-              <span className="season-page__label">
+            <span className="season-page__label">
+              <UpdatingMark active={showUpdating} words="Updating this season from MyAnimeList">
                 {seasonLabel(season)} {year}
-              </span>
-              {showUpdating && <span className="season-page__updating">Updating…</span>}
+              </UpdatingMark>
             </span>
             <button
               type="button"

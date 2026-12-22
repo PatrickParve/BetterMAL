@@ -920,6 +920,7 @@ export function SeriesPage() {
   // itself) makes the whole thing conditional on the score toggle, replacing
   // a placeholder that was unconditional on it — deliberate, and a loosening.
   const highestMalSettled = malGroupRevealed(series.mainLine, series)
+  const highestMalShown = !hidden || highestMalSettled || highestMalRevealed
   const myHighestEntries = series.stats.myHighestScoreAnimeIds
     .map((id) => findEntry(series, id))
     .filter((e): e is SeriesEntryDto => e !== undefined)
@@ -1365,7 +1366,7 @@ export function SeriesPage() {
           {highestMalEntries.length > 0 && (
             <div>
               <dt>Highest MAL score</dt>
-              <dd>
+              <dd className="series-page__highest-mal">
                 {/* Whole-box gate (design D5), not a per-entry one: naming the
                     tied-highest entry of an unfinished franchise is a
                     comparative claim about entries not yet reached, which can
@@ -1373,20 +1374,29 @@ export function SeriesPage() {
                     — true even of an entry already completed, so nothing
                     inside this box is shown piecemeal while it's ungated.
                     `!hidden` is what makes the whole gate conditional on the
-                    score toggle in the first place (score-visibility). */}
-                {!hidden || highestMalSettled || highestMalRevealed ? (
-                  <ul className="series-page__tie-list">
-                    {highestMalEntries.map((entry) => (
-                      <li key={entry.animeId}>
-                        <Link to={`/anime/${entry.animeId}`}>{pickDisplayTitle(entry.title, entry.englishTitle)}</Link>{' '}
-                        ·{' '}
-                        <span className="score--mal">
-                          <ScoreValue value={entry.malScore} completed={isScoreRevealableStatus(entry.entry?.status)} />
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
+                    score toggle in the first place (score-visibility).
+
+                    The list is laid out either way, invisible while withheld,
+                    so revealing it moves nothing (design D1 of
+                    polish-profile-series-and-season-pages). */}
+                <ul
+                  className={
+                    highestMalShown
+                      ? 'series-page__tie-list'
+                      : 'series-page__tie-list series-page__tie-list--withheld'
+                  }
+                >
+                  {highestMalEntries.map((entry) => (
+                    <li key={entry.animeId}>
+                      <Link to={`/anime/${entry.animeId}`}>{pickDisplayTitle(entry.title, entry.englishTitle)}</Link>{' '}
+                      ·{' '}
+                      <span className="score--mal">
+                        <ScoreValue value={entry.malScore} completed={isScoreRevealableStatus(entry.entry?.status)} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {!highestMalShown && (
                   <span className="series-page__tie-list-reveal">
                     <RevealControl onReveal={revealHighestMal} label="Reveal the series' highest MAL score" />
                   </span>

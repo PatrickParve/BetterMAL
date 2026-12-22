@@ -247,12 +247,12 @@
 
 /* While a card is dragged the cursor is a closed hand everywhere, and no title shows
    its full-text tooltip. */
-:root:has(.tl-card--lifted),
-:root:has(.tl-card--lifted) * {
+:root.tl-dragging,
+:root.tl-dragging * {
   cursor: grabbing !important;
 }
 
-:root:has(.tl-card--lifted) .truncated-title__tooltip {
+:root.tl-dragging .truncated-title__tooltip {
   display: none;
 }
 

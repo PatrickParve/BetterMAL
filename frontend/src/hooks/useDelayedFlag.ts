@@ -9,7 +9,7 @@ export const LOADING_INDICATOR_DELAY_MS = 300
 
 // `true` only once `active` has stayed true for `delayMs`, and `false` the
 // moment it goes false. Drives every "in progress" affordance (the loading
-// notice, the season and year pages' "Updating…" label, the muted held grid),
+// notice, the season and year pages' updating dot, the muted held grid),
 // so work that settles inside the delay leaves no trace on screen.
 export function useDelayedFlag(active: boolean, delayMs: number = LOADING_INDICATOR_DELAY_MS): boolean {
   const [elapsed, setElapsed] = useState(false)
