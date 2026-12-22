@@ -26,7 +26,7 @@ public class AnimeSearchIndexCacheTests
         db.AnimeMetadata.Add(new AnimeMetadata
         {
             Id = 1, Title = "Attack on Titan", EnglishTitle = "Attack on Titan",
-            PictureUrl = "https://mal/1.jpg", PopularityRank = 1, Studios = ["Wit Studio", "MAPPA"],
+            PictureUrl = "https://mal/1.jpg", PopularityRank = 1, Studios = ["Wit Studio", "MAPPA"], Rating = "r",
         });
         db.AnimeMetadata.Add(new AnimeMetadata { Id = 2, Title = "No Nullable Fields At All" });
         await db.SaveChangesAsync();
@@ -41,6 +41,7 @@ public class AnimeSearchIndexCacheTests
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
         Assert.Equal(["Wit Studio", "MAPPA"], actual.Single(a => a.Id == 1).Studios);
         Assert.Null(actual.Single(a => a.Id == 2).Studios);
+        Assert.Equal(["r", null], actual.OrderBy(a => a.Id).Select(a => a.Rating));
     }
 
     // --- The studio table (add-studio-pages design.md D9) ---

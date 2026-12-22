@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { getGuessTheAnimePool, getGuessTheAnimeState, startGuessTheAnime } from '../api/client.ts'
-import type { GuessTheAnimeGameDto, GuessTheAnimeRowDto, GuessTheAnimeStateDto } from '../api/types.ts'
+import type { GameSettings, GuessTheAnimeGameDto, GuessTheAnimeRowDto, GuessTheAnimeStateDto } from '../api/types.ts'
 import { GameLobby } from '../components/Games/GameLobby.tsx'
 import { GUESS_THE_ANIME } from '../components/Games/games.ts'
 import { GuessBoard } from '../components/Games/GuessBoard.tsx'
 import type { FinishedGuessGame, GuessOver } from '../components/Games/guessGame.ts'
-import { PosterPair } from '../components/Games/PosterPair.tsx'
+import { beginRead, guessProgress, landOnGame, recordProgress } from '../components/Games/gameTiles.ts'
+import { SetupPosters } from '../components/Games/SetupPosters.tsx'
 import {
   readStoredSettings,
   withinYears,
@@ -28,32 +29,39 @@ import './GuessTheAnimePage.css'
 // screen's settings. A game that has ended stays on the board until I leave it, and
 // nothing about it is kept on the server. The one place it is held is this history
 // entry's snapshot, so going to another page and coming Back, or Forward, finds it as
-// I left it (design.md D15); Back to start, Escape and Play again drop it.
-// The longest the page waits for its pictures; a slow one is drawn when it comes.
+// I left it (design.md D15); Back to start, Escape and Play again drop it. How far the
+// game has got is recorded for its Games tile as the server says it (gameTiles.ts).
+// The longest the page waits for a game's pictures; a slow one is drawn when it comes.
+// The setup screen waits for none.
 const PRELOAD_WAIT_MS = 1200
 
 // The settings this game last played with in this browser; each game keeps its own.
 const SETTINGS_KEY = 'bettermal.guessTheAnime.settings'
 
+async function startGame(settings: GameSettings): Promise<GuessTheAnimeGameDto> {
+  const game = await startGuessTheAnime(settings)
+  recordProgress('guessTheAnime', guessProgress(game))
+  return game
+}
+
 export function GuessTheAnimePage() {
   const { hideHentai } = useContentFilter()
   const { data, setData, reload, failed, retry } = usePageData<GuessTheAnimeStateDto>(
     `guess-the-anime:${hideHentai}`,
-    () =>
-      getGuessTheAnimeState({ hideHentai }).then(async (state) => {
-        // Only what the page will draw: the rows of a game in progress, so they
-        // appear with their pictures, or the setup screen's poster pair.
-        if (state.game) {
-          await preloadPictures(
-            state.game.rows.map((row) => row.pictureUrl),
-            'row',
-            PRELOAD_WAIT_MS,
-          )
-        } else {
-          await preloadPictures(state.pictures, 'tile', PRELOAD_WAIT_MS)
-        }
-        return state
-      }),
+    async () => {
+      const began = beginRead()
+      const state = await getGuessTheAnimeState({ hideHentai })
+      landOnGame(began, 'guessTheAnime', hideHentai, { progress: guessProgress(state.game), pictures: state.pictures })
+      // The rows of a game in progress appear with their pictures.
+      if (state.game) {
+        await preloadPictures(
+          state.game.rows.map((row) => row.pictureUrl),
+          'row',
+          PRELOAD_WAIT_MS,
+        )
+      }
+      return state
+    },
   )
 
   // Seeded from what was last played with in this browser, and from the history
@@ -84,7 +92,7 @@ export function GuessTheAnimePage() {
   // A new game with the settings this one was played with, which are the ones the
   // setup screen last played with. Throws on a refusal, which the board reports.
   async function handlePlayAgain() {
-    handleStarted(await startGuessTheAnime({ ...settings, hideHentai }), settings)
+    handleStarted(await startGame({ ...settings, hideHentai }), settings)
   }
 
   // A game has ended: the server holds none now, and this entry holds the one just played.
@@ -116,6 +124,7 @@ export function GuessTheAnimePage() {
           game={shown}
           finished={finished}
           onlyMyList={settings.list === 'OnlyMyList'}
+          onProgress={(progress) => recordProgress('guessTheAnime', progress)}
           onGuessed={handleGuessed}
           onFinished={handleFinished}
           onAdded={handleAdded}
@@ -127,12 +136,12 @@ export function GuessTheAnimePage() {
       {data !== null && shown === null && (
         <GameLobby
           game={GUESS_THE_ANIME}
-          art={<PosterPair pictures={data.pictures} size="lobby" badge={GUESS_THE_ANIME.badge} />}
+          art={<SetupPosters game={GUESS_THE_ANIME} />}
           years={data.years}
           settings={settings}
           onSettingsChange={setSettings}
           readPool={getGuessTheAnimePool}
-          start={startGuessTheAnime}
+          start={startGame}
           onStarted={handleStarted}
         />
       )}

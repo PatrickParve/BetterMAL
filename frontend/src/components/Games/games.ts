@@ -4,7 +4,11 @@
 // posters wear. The Games page draws a tile for each, with that game's own
 // progress and posters, and a game's own setup screen reads its name and text
 // from the same entry so the two can't disagree.
+export type GameId = 'higherOrLower' | 'guessTheAnime' | 'guessTheTheme' | 'timeline'
+
 export type GameListing = {
+  /** Names the game in what the browser holds for its tile (gameTiles.ts). */
+  id: GameId
   name: string
   text: string
   to: string
@@ -13,6 +17,7 @@ export type GameListing = {
 }
 
 export const HIGHER_OR_LOWER: GameListing = {
+  id: 'higherOrLower',
   name: 'Higher or Lower',
   text: 'Which anime has the higher MAL score? See how many you can get in a row.',
   to: '/games/higher-or-lower',
@@ -20,6 +25,7 @@ export const HIGHER_OR_LOWER: GameListing = {
 }
 
 export const GUESS_THE_ANIME: GameListing = {
+  id: 'guessTheAnime',
   name: 'Guess the Anime',
   text: 'Find the hidden anime in 10 guesses. Every guess shows how close you were.',
   to: '/games/guess-the-anime',
@@ -27,6 +33,7 @@ export const GUESS_THE_ANIME: GameListing = {
 }
 
 export const GUESS_THE_THEME: GameListing = {
+  id: 'guessTheTheme',
   name: 'Guess the Opening/Ending',
   text: 'Name the anime from a split second of its opening or ending. Every miss gives you a longer listen.',
   to: '/games/guess-the-theme',
@@ -34,8 +41,12 @@ export const GUESS_THE_THEME: GameListing = {
 }
 
 export const TIMELINE: GameListing = {
+  id: 'timeline',
   name: 'Timeline',
   text: 'Drag five anime into the order they first aired.',
   to: '/games/timeline',
   badge: 'clock',
 }
+
+// Every game, in the Games page's order.
+export const GAMES: GameListing[] = [HIGHER_OR_LOWER, GUESS_THE_ANIME, GUESS_THE_THEME, TIMELINE]

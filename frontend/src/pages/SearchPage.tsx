@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { getSearchPage, searchThemes } from '../api/client.ts'
-import type { AnimeBrowseItemDto, SeriesSearchResultDto, ThemeSearchResultDto } from '../api/types.ts'
+import { getSearchPage, searchStudios, searchThemes } from '../api/client.ts'
+import type {
+  AnimeBrowseItemDto,
+  SeriesSearchResultDto,
+  StudioSearchResultDto,
+  ThemeSearchResultDto,
+} from '../api/types.ts'
 import { AnimeCard, AnimeCardMeta, BrowseCardScore } from '../components/AnimeCard.tsx'
 import { ThemeResults } from '../components/AnimeThemes/ThemeResults.tsx'
 import { FilterMultiSelect } from '../components/FilterMultiSelect.tsx'
@@ -9,6 +14,8 @@ import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
 import { SearchPageBar } from '../components/SearchPageBar.tsx'
 import { SeriesBadge } from '../components/SeriesBadge.tsx'
+import { StudioResults } from '../components/StudioResults.tsx'
+import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
 import { useCompleteLastRow } from '../hooks/useCompleteLastRow.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
@@ -20,7 +27,8 @@ import './SearchPage.css'
 type SortKey = 'relevance' | 'popularity' | 'malScore' | 'alphabetical' | 'myScore'
 
 // What one read of the page holds, tagged with the mode that read it. The page keys its
-// read by mode and query (`search:<mode>:<q>`), so each mode's results are their own
+// read by mode and query (`search:<mode>:<q>`, and in Studios mode by Hide NSFW, which
+// decides the posters), so each mode's results are their own
 // restorable snapshot and a snapshot is only ever read back under the mode that made it.
 type SearchReadState =
   | {
@@ -37,6 +45,7 @@ type SearchReadState =
       ready: boolean
       songs: ThemeSearchResultDto[]
     }
+  | { mode: 'studios'; studios: StudioSearchResultDto[] }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'relevance', label: 'Relevance' },
@@ -58,10 +67,10 @@ const CHUNK_SIZE = 48
 // MAL search per chunk.
 const CANDIDATE_LIMIT = 60
 
-// The most songs the OP/ED results list: the server's own cap for the endpoint. A broad
-// query ("love" matches 315) shows the first 200, the way the anime results stop at
-// their 60 candidates.
-const THEME_RESULT_LIMIT = 200
+// The most songs the OP/ED results list, and the most studios: the server's own cap for
+// both endpoints. A broad query ("love" matches 315 songs) shows the first 200, the way the
+// anime results stop at their 60 candidates.
+const STORED_RESULT_LIMIT = 200
 
 function isSortKey(value: string | null): value is SortKey {
   return value !== null && SORT_OPTIONS.some((option) => option.value === value)
@@ -76,17 +85,19 @@ function isSortKey(value: string | null): value is SortKey {
 // including how much of the result set had been revealed.
 // A legacy `?page=N` link is simply ignored — the query itself still resolves.
 //
-// The page has two modes, held in the URL beside the query (`mode=op-ed`; none is
-// Anime) and switched by its own bar in the header (SearchPageBar). Anime is all of the
-// above. OP/ED lists the stored openings and endings matching the query as songs that
-// play in place (ThemeResults), up to 200 of them, with no Type filter, sort or series
-// cards, and its count counts songs. `sort` and `type` stay in the address in OP/ED mode,
-// unused, so switching back restores them.
+// The page has three modes, held in the URL beside the query (`mode=op-ed`,
+// `mode=studios`; none is Anime) and switched by its own bar in the header
+// (SearchPageBar). Anime is all of the above. OP/ED lists the stored openings and endings
+// matching the query as songs that play in place (ThemeResults), and Studios the stored
+// studios matching it as cards (StudioResults): up to 200 of either, with no Type filter,
+// sort or series cards, and a count of what is listed. `sort` and `type` stay in the
+// address in those two, unused, so switching back restores them.
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const q = searchParams.get('q') ?? ''
   const mode = parseSearchMode(searchParams.get('mode'))
+  const { hideHentai } = useContentFilter()
   const sortParam = searchParams.get('sort')
   const sort = isSortKey(sortParam) ? sortParam : 'relevance'
   const typeParam = searchParams.get('type')
@@ -100,19 +111,25 @@ export function SearchPage() {
   // Keyed on the mode and the query: a different query is a different history
   // snapshot, so restoring one restores its results regardless of which sort
   // was active when it was left (D5), and each mode's results for a query are
-  // their own snapshot. A sort change within the same query is handled below
+  // their own snapshot. So are Studios' under each Hide NSFW setting, so Back never brings
+  // posters the setting now hides. A sort change within the same query is handled below
   // via `reload`, not a second key.
   const { data, loading, failed, retry, reload } = usePageData<SearchReadState>(
-    `search:${mode}:${q}`,
+    mode === 'studios' ? `search:${mode}:${hideHentai}:${q}` : `search:${mode}:${q}`,
     (): Promise<SearchReadState> => {
       if (mode === 'op-ed') {
         return q.length === 0
           ? Promise.resolve({ mode, ready: true, songs: [] })
-          : searchThemes(q, THEME_RESULT_LIMIT).then((result) => ({
+          : searchThemes(q, STORED_RESULT_LIMIT).then((result) => ({
               mode,
               ready: result.ready,
               songs: result.results,
             }))
+      }
+      if (mode === 'studios') {
+        return q.length === 0
+          ? Promise.resolve({ mode, studios: [] })
+          : searchStudios(q, { limit: STORED_RESULT_LIMIT, hideHentai }).then((studios) => ({ mode, studios }))
       }
       return q.length === 0
         ? Promise.resolve({ mode, items: [], totalCount: 0, series: [], malSearchFailed: false })
@@ -125,15 +142,18 @@ export function SearchPage() {
           }))
     },
   )
-  // The read's own mode decides which half is used, so a snapshot can never be shown
-  // under the other mode's layout.
+  // The read's own mode decides which part is used, so a snapshot can never be shown
+  // under another mode's layout.
   const animeData = data?.mode === 'anime' ? data : null
   const themeData = data?.mode === 'op-ed' ? data : null
+  const studioData = data?.mode === 'studios' ? data : null
   const items = animeData?.items ?? []
   const totalCount = animeData?.totalCount ?? 0
   const series = animeData?.series ?? []
   const malSearchFailed = animeData?.malSearchFailed ?? false
-  const songCount = themeData?.songs.length ?? 0
+  // What the other two modes list, for the count in the header.
+  const storedCount = themeData?.songs.length ?? studioData?.studios.length ?? 0
+  const storedNoun = mode === 'op-ed' ? 'song' : 'studio'
   const [visibleCount, setVisibleCount] = useRestorableState('visibleCount', CHUNK_SIZE)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const reloadRef = useRef(reload)
@@ -224,10 +244,11 @@ export function SearchPage() {
             </>
           ) : (
             // The Type filter and the sort belong to the anime results; the count
-            // stays, and counts the songs listed.
-            songCount > 0 && (
+            // stays, and counts the songs or the studios listed.
+            storedCount > 0 && (
               <span className="search-page__count">
-                {songCount} {songCount === 1 ? 'song' : 'songs'}
+                {storedCount} {storedNoun}
+                {storedCount === 1 ? '' : 's'}
               </span>
             )
           )}
@@ -260,6 +281,15 @@ export function SearchPage() {
         ) : (
           // Keyed by the query: a new search replaces the list, which stops a playing song.
           <ThemeResults key={q} songs={themeData.songs} />
+        )
+      ) : mode === 'studios' ? (
+        studioData === null ? null : studioData.studios.length === 0 ? (
+          <p className="search-page__empty" role="status">
+            No studios found.
+          </p>
+        ) : (
+          // Keyed by the query: a new search starts from its first cards.
+          <StudioResults key={q} studios={studioData.studios} />
         )
       ) : items.length === 0 && series.length === 0 ? (
         // A failed-search empty result is explained by the notice above

@@ -1,13 +1,14 @@
 /* The switch and the field on one line, the field taking the room that is left. The bar
-   is compact, 420px at most: about 125px of switch and a field of about 287px. The page
-   (SearchPage.css) centres it in its header, between the title and the filters; at 360px it
-   has the whole content width, 310px, and the field about 177px. */
+   is compact, 480px at most: about 182px of switch and a field of about 290px. The page
+   (SearchPage.css) centres it in its header, between the title and the filters. In a window
+   560px wide or narrower the switch has a line of its own above the field: on one line at
+   360px the field would be 108px wide. */
 .search-page-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  max-width: 420px;
+  max-width: 480px;
 }
 
 /* The page's field is the navbar's (SearchBar.css) with its own sizes: no 360px cap, the
@@ -18,8 +19,8 @@
    placeholder or value ends in an ellipsis rather than being cut mid-letter. The text is
    15px, next to the switch's and the filters' 14px, where the navbar's field takes the
    page's 16 to 18px: in a 34px field that size looks oversized beside them, and it is what
-   lets the whole OP/ED placeholder ("Search songs, artists or anime…", about 213px) fit
-   the compact field on a desktop window. */
+   lets the whole OP/ED placeholder ("Search songs, artists or anime…", about 219px) fit
+   the compact field. */
 .search-bar.search-bar--page {
   flex: 1 1 0;
   min-width: 0;
@@ -36,8 +37,15 @@
   text-overflow: ellipsis;
 }
 
-/* The field alone is too narrow for a dropdown row to say anything before its ellipsis
-   (about 267px in the compact bar, 177px on a phone). The dropdown hangs from the whole
+/* Chrome keeps room for the field's clear button even while the field is empty, which cut
+   the OP/ED placeholder's last letters off. An empty field has nothing to clear, so the
+   button is out of the way while the placeholder shows. */
+.search-bar--page .search-bar__input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* The field alone is too narrow for a dropdown row to say much before its ellipsis (about
+   290px in the compact bar). The dropdown hangs from the whole
    bar instead, so it is as wide as the switch and the field together. Making the field
    static hands the dropdown's anchor to the bar, with no change to the field's own look. */
 .search-page-bar {
@@ -48,7 +56,25 @@
   position: static;
 }
 
-/* Two buttons joined into one control, the look of My List's Grouping switch
+/* Two lines, the switch above the field and both as wide as the bar, the switch's options
+   sharing its width evenly. The field keeps the control height, which the column would
+   otherwise shrink to its text. */
+@media (max-width: 560px) {
+  .search-page-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-bar.search-bar--page {
+    flex: none;
+  }
+
+  .search-mode-switch__option {
+    flex: 1 1 0;
+  }
+}
+
+/* The modes' buttons joined into one control, the look of My List's Grouping switch
    (.my-list-controls__segmented): a shared border with a rule between them, the chosen
    one filled with the accent tint. Hover tints the one that isn't chosen neutrally, so a
    hovered option never looks chosen, and the focus ring is drawn inside the control,
@@ -71,7 +97,7 @@
 .search-mode-switch__option {
   font: inherit;
   font-size: 14px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: none;
   border-left: 1px solid var(--border);
   background: var(--bg);

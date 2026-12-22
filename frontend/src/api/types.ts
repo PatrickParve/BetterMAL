@@ -490,13 +490,15 @@ export type TopAnimeItemDto = {
   // the editor's own fields.
   airingStatus: string | null
   episodesAired: number | null
+  // The editor offers no Rank action for a music video, CM or PV.
+  mediaType: string | null
 }
 
 export type TopAnimeRefreshResultDto = {
   outcome: 'fetched' | 'skipped' | 'failed'
 }
 
-// The Top anime page's ranking-list selector. Mirrors the backend's
+// MyAnimeList's rankings on the Top anime page. Mirrors the backend's
 // TopAnimeRankingType allow-list — ona and music are absent because MAL API
 // v2 rejects those ranking_type values with 400 (design.md D1).
 export type TopAnimeRankingType = 'all' | 'tv' | 'movie' | 'ova' | 'special' | 'bypopularity' | 'favorite'
@@ -510,6 +512,10 @@ export const TOP_ANIME_RANKING_TYPES: { value: TopAnimeRankingType; label: strin
   { value: 'bypopularity', label: 'Popularity' },
   { value: 'favorite', label: 'Favourite' },
 ]
+
+// The lists the Top anime page shows: MyAnimeList's rankings and my own. Kept
+// apart from TopAnimeRankingType, which is what may be asked of MyAnimeList.
+export type TopAnimeListType = TopAnimeRankingType | 'mine'
 
 export type ActivityChangeType =
   | 'Added'
@@ -1180,6 +1186,15 @@ export type ThemeSearchResultDto = {
 export type ThemeSearchResponseDto = {
   ready: boolean
   results: ThemeSearchResultDto[]
+}
+
+// One studio in the search page's Studios mode (studio-search): its name as
+// MyAnimeList credits it (the studio page's key), how many stored anime credit it,
+// and up to three pictures of its most popular ones.
+export type StudioSearchResultDto = {
+  name: string
+  animeCount: number
+  pictureUrls: string[]
 }
 
 export type SeriesDto = {

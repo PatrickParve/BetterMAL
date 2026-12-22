@@ -13,15 +13,16 @@ its own.
 - **Home**: what you're watching, what airs today, and this season at a glance.
 - **Airing calendar**: a week grid of when the shows on your list air, with
   per-episode dates from AniList.
-- **Seasons, years and Top Anime**: browse any season or year, or
-  MyAnimeList's rankings, and add anime to your list from there.
+- **Seasons, years and Top Anime**: browse any season or year, MyAnimeList's
+  rankings or your own, and add anime to your list from there.
 - **Series**: each franchise in watch order on a timeline, with how far behind
   you are and your scores next to MyAnimeList's.
-- **Studio pages**: open any studio from an anime, a series, your profile or
-  search for a page of its anime with yours marked: your favourites from it,
-  your mean score, ranks and time spent on it (each rank opening your top
-  studios with this one lit), what's airing now and coming next, the best of
-  it you haven't seen, its anime per year and the studios it works with most.
+- **Studio pages**: search for a studio by name, or open one from an anime, a
+  series or your profile, for a page of its anime with yours marked: your
+  favourites from it, your mean score, ranks and time spent on it (each rank
+  opening your top studios with this one lit), what's airing now and coming
+  next, the best of it you haven't seen, its anime per year and the studios it
+  works with most.
 - **My list**: grouped by status, with sorting and filters by score, type,
   genre, studio, source, era and more.
 - **Compare lists**: set someone else's list beside yours, from a BetterMAL list

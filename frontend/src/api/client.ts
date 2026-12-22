@@ -54,6 +54,7 @@ import type {
   SeriesTmdbPicturesDto,
   SetupStatusDto,
   StudioPageDto,
+  StudioSearchResultDto,
   StudioRankingDto,
   TasteSectionDto,
   ThemeSearchResponseDto,
@@ -283,11 +284,24 @@ export function searchThemes(query: string, limit: number, signal?: AbortSignal)
   return fetchJson<ThemeSearchResponseDto>(`/api/themes/search?q=${encodeURIComponent(query)}&limit=${limit}`, { signal })
 }
 
+// The search page's Studios mode (studio-search): stored studios whose name matches, best
+// first, 5 for the type-ahead and 200 for the results (the server clamps to 1-200). It
+// reads only what the app has stored. `hideHentai` passes over the posters of anime rated
+// Rx; it never leaves a studio out or changes a count.
+export function searchStudios(
+  query: string,
+  { limit, hideHentai, signal }: { limit: number; hideHentai: boolean; signal?: AbortSignal },
+): Promise<StudioSearchResultDto[]> {
+  const search = new URLSearchParams({ q: query, limit: String(limit), hideHentai: String(hideHentai) })
+  return fetchJson<StudioSearchResultDto[]>(`/api/studios/search?${search.toString()}`, { signal })
+}
+
 // updateEntry, deleteEntry, putTopAnimeOrder, moveFavouriteAdjacent and
-// saveThisOrThat each tell the rank badges the ranking may have moved, once the
-// save has succeeded (add-my-rank-badges design.md D6). Done here, in the client
-// layer, so every caller — the app-root overlays included — is covered with no
-// prop threading. A failed save changed nothing and tells no one.
+// saveThisOrThat each tell the rank badges and the Top anime page's My list that
+// the ranking may have moved, once the save has succeeded (add-my-rank-badges
+// design.md D6). Done here, in the client layer, so every caller — the app-root
+// overlays included — is covered with no prop threading. A failed save changed
+// nothing and tells no one.
 export async function updateEntry(animeId: number, request: UserAnimeEntryEditRequest): Promise<UserAnimeEntryDto> {
   const entry = await fetchJson<UserAnimeEntryDto>(`/api/anime/${animeId}/entry`, {
     method: 'PATCH',
@@ -425,6 +439,12 @@ export function getWrappedYears(): Promise<WrappedYearDto[]> {
 export function getTopAnime(type: TopAnimeRankingType): Promise<TopAnimeItemDto[]> {
   const query = type === 'all' ? '' : `?type=${encodeURIComponent(type)}`
   return fetchJson<TopAnimeItemDto[]>(`/api/top-anime${query}`)
+}
+
+// My own ranking, whole, for the Top anime page's My list. Read again after every
+// change to the ranking, so it never joins a read that began before the change.
+export function getMyTopAnime(): Promise<TopAnimeItemDto[]> {
+  return fetchJson<TopAnimeItemDto[]>('/api/top-anime/mine', undefined, false)
 }
 
 export function refreshTopAnime(type: TopAnimeRankingType): Promise<TopAnimeRefreshResultDto> {
@@ -1016,9 +1036,12 @@ export function endGuessTheAnime(runId: number): Promise<GuessTheAnimeEndDto> {
 // move carries the game's `move` number: a double press, or a tab behind the game,
 // fails on it with a 409 and the board reads the game again with no notice.
 // Searching has no call here: the field uses searchAnime.
+// The state is always read afresh, never shared with a read already in flight: that
+// one may have begun before the song now playing was drawn, and its posters could then
+// include the hidden anime's (add-my-top-anime-studio-search-and-instant-games design.md D5).
 export function getGuessTheThemeState(params: { hideHentai: boolean }): Promise<GuessTheThemeStateDto> {
   const query = new URLSearchParams({ hideHentai: String(params.hideHentai) })
-  return fetchJson<GuessTheThemeStateDto>(`/api/games/guess-the-theme?${query.toString()}`)
+  return fetchJson<GuessTheThemeStateDto>(`/api/games/guess-the-theme?${query.toString()}`, undefined, false)
 }
 
 // How many anime some settings leave; the other games' query plus which themes.

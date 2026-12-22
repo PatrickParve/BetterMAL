@@ -25,6 +25,8 @@ type TimelineBoardProps = {
   finished: FinishedTimelineGame | null
   /** Under Only my list every card is on my list, so none says so. */
   onlyMyList: boolean
+  /** The server holds the game no more: it was checked, or ended. */
+  onOver: () => void
   /** The game has been checked: the page keeps it in this history entry. */
   onChecked: (result: TimelineCheckDto) => void
   /** An anime was added to my list from its card. */
@@ -72,6 +74,7 @@ export function TimelineBoard({
   game,
   finished,
   onlyMyList,
+  onOver,
   onChecked,
   onAdded,
   onEnded,
@@ -265,6 +268,7 @@ export function TimelineBoard({
       })
       return
     }
+    onOver()
     if (!mountedRef.current) return
     clearArrangement(runId)
     onChecked(res)
@@ -288,6 +292,7 @@ export function TimelineBoard({
       }
     }
     clearArrangement(runId)
+    onOver()
     if (mountedRef.current) onEnded()
   }
 

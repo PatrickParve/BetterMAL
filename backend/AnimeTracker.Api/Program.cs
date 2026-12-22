@@ -185,6 +185,7 @@ builder.Services.AddSingleton<IBroadcastLocalTimeConverter, BroadcastLocalTimeCo
 // --- Search ---
 builder.Services.AddScoped<SeriesSearchLookup>();
 builder.Services.AddScoped<IAnimeSearchService, AnimeSearchService>();
+builder.Services.AddScoped<StudioSearchService>();
 
 // --- Series ranking (Top series) ---
 builder.Services.AddScoped<SeriesRankingLookup>();
@@ -318,6 +319,7 @@ builder.Services.AddScoped<ISeasonBrowseService, SeasonBrowseService>();
 // --- Library views (my list / top anime) ---
 builder.Services.AddScoped<IMyListService, MyListService>();
 builder.Services.AddScoped<ITopAnimeService, TopAnimeService>();
+builder.Services.AddScoped<IMyTopAnimeService, MyTopAnimeService>();
 
 // --- Anime ranking ---
 builder.Services.AddScoped<IAnimeRankingService, AnimeRankingService>();

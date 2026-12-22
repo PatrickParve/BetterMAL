@@ -32,6 +32,10 @@ type GuessTheThemeBoardProps = {
   startedHere: boolean
   /** Under Only my list every song's anime is on my list, so the reveal says nothing of it. */
   onlyMyList: boolean
+  /** A new song has been drawn, by Next song or by a replacement, the moment the server says so. */
+  onSongDrawn: (game: GuessTheThemeGameDto) => void
+  /** The server holds the game no more, though the board may still be waiting to show how it ended. */
+  onOver: () => void
   /** A move has landed: the page keeps its read current, so Back restores the game where it is. */
   onGame: (game: GuessTheThemeGameDto) => void
   /** The game has ended: the page keeps it in this history entry. */
@@ -136,6 +140,8 @@ export function GuessTheThemeBoard({
   finished,
   startedHere,
   onlyMyList,
+  onSongDrawn,
+  onOver,
   onGame,
   onFinished,
   onAdded,
@@ -288,6 +294,8 @@ export function GuessTheThemeBoard({
     const { id, round } = latest.current.game
     try {
       const res = await replaceGuessTheThemeSong(id, round)
+      if (res.game === null) onOver()
+      else onSongDrawn(res.game)
       if (!mountedRef.current) return
       if (res.outcome === 'Cleared' || res.game === null) {
         finish({ kind: 'Cleared', reveal: null })
@@ -383,6 +391,7 @@ export function GuessTheThemeBoard({
       if (mountedRef.current) moveFailed(error, "Your guess wasn't counted", "Your guess wasn't sent", typed)
       return
     }
+    if (res.game === null) onOver()
     if (!mountedRef.current) return
     await applyMove(res, from)
     if (!mountedRef.current) return
@@ -404,6 +413,7 @@ export function GuessTheThemeBoard({
       if (mountedRef.current) moveFailed(error, "Couldn't skip", "Couldn't skip")
       return
     }
+    if (res.game === null) onOver()
     if (!mountedRef.current) return
     await applyMove(res, from)
     if (!mountedRef.current) return
@@ -417,6 +427,7 @@ export function GuessTheThemeBoard({
     setBusy('next')
     try {
       const next = await nextGuessTheTheme(game.id, game.move)
+      onSongDrawn(next)
       if (!mountedRef.current) return
       autoPlayRef.current = true
       onGame(next)
@@ -436,6 +447,7 @@ export function GuessTheThemeBoard({
     setPlaying(false)
     try {
       const res = await endGuessTheTheme(game.id)
+      onOver()
       if (res.reveal !== null) await revealWhenReady(res.reveal)
       if (!mountedRef.current) return
       // During a round the answer comes with it; during a reveal it is already on screen.

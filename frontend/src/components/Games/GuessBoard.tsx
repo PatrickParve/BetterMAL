@@ -15,6 +15,7 @@ import { Confetti } from './Confetti.tsx'
 import { GuessRow, type GuessRowAnime } from './GuessRow.tsx'
 import { GuessSearch, type GuessSearchHandle, type GuessSearchPick } from './GuessSearch.tsx'
 import type { FinishedGuessGame, GuessOver } from './guessGame.ts'
+import type { TileProgress } from './gameTiles.ts'
 import { describeGuessRow } from './guessRowText.ts'
 import './GameButton.css'
 import './GuessBoard.css'
@@ -30,6 +31,8 @@ type GuessBoardProps = {
   finished: FinishedGuessGame | null
   /** Under Only my list every answer is on my list, so its row says nothing of it. */
   onlyMyList: boolean
+  /** How far the game has got, or null once it is over, the moment the server says so: the board may still be waiting to show the answer. */
+  onProgress: (progress: TileProgress | null) => void
   /** A guess landed: the page keeps its read current, so Back restores the rows. */
   onGuessed: (row: GuessTheAnimeRowDto) => void
   /** The game has ended: the page keeps it in this history entry. `rows` are every guess, the last one included. */
@@ -96,6 +99,7 @@ export function GuessBoard({
   game,
   finished,
   onlyMyList,
+  onProgress,
   onGuessed,
   onFinished,
   onAdded,
@@ -234,6 +238,7 @@ export function GuessBoard({
       searchRef.current?.restore(typed)
       return
     }
+    onProgress(res.end === null ? { guess: number + 1, of: game.maxGuesses } : null)
     if (!mountedRef.current) return
 
     // Its row lands in the read, so Back restores the board with it.
@@ -263,6 +268,7 @@ export function GuessBoard({
     setEnding(true)
     try {
       const res = await endGuessTheAnime(game.id)
+      onProgress(null)
       await preloadPictures([res.answer.row.pictureUrl], 'row', ANSWER_PICTURE_WAIT_MS)
       if (!mountedRef.current) return
       setEnding(false)

@@ -3,8 +3,9 @@ import { getHigherOrLowerPool, getHigherOrLowerState, startHigherOrLower } from 
 import type { GameSettings, HigherOrLowerGameDto, HigherOrLowerStateDto } from '../api/types.ts'
 import { GameLobby } from '../components/Games/GameLobby.tsx'
 import { HIGHER_OR_LOWER } from '../components/Games/games.ts'
+import { beginRead, landOnGame, recordProgress, streakProgress } from '../components/Games/gameTiles.ts'
 import { HigherLowerTable } from '../components/Games/HigherLowerTable.tsx'
-import { PosterPair } from '../components/Games/PosterPair.tsx'
+import { SetupPosters } from '../components/Games/SetupPosters.tsx'
 import {
   readStoredSettings,
   withinYears,
@@ -25,7 +26,10 @@ import './HigherLowerPage.css'
 // it needs to draw: the read (kept current as rounds advance, so Back restores
 // the round the game is on) and the setup screen's settings. A game that has
 // ended stays on the table until I leave it, and nothing about it is kept.
-// The longest the page waits for its pictures; a slow one is drawn when it comes.
+// How far the game has got is recorded for its Games tile as the server says it
+// (gameTiles.ts).
+// The longest the page waits for a round's pictures; a slow one is drawn when it
+// comes. The setup screen waits for none.
 const PRELOAD_WAIT_MS = 1200
 
 // The settings this game last played with in this browser; each game keeps its own.
@@ -36,6 +40,7 @@ const SETTINGS_KEY = 'bettermal.higherOrLower.settings'
 // beat later.
 async function startWithPictures(settings: GameSettings): Promise<HigherOrLowerGameDto> {
   const game = await startHigherOrLower(settings)
+  recordProgress('higherOrLower', streakProgress(game))
   await preloadPictures([game.left.pictureUrl, game.right.pictureUrl], 'card', PRELOAD_WAIT_MS)
   return game
 }
@@ -44,14 +49,13 @@ export function HigherLowerPage() {
   const { hideHentai } = useContentFilter()
   const { data, setData, reload, failed, retry } = usePageData<HigherOrLowerStateDto>(
     `higher-or-lower:${hideHentai}`,
-    () =>
-      getHigherOrLowerState({ hideHentai }).then(async (state) => {
-        // Only what the page will draw: the two cards of a game in progress, or the
-        // setup screen's poster pair.
-        if (state.game) await preloadPictures([state.game.left.pictureUrl, state.game.right.pictureUrl], 'card', PRELOAD_WAIT_MS)
-        else await preloadPictures(state.pictures, 'tile', PRELOAD_WAIT_MS)
-        return state
-      }),
+    async () => {
+      const began = beginRead()
+      const state = await getHigherOrLowerState({ hideHentai })
+      landOnGame(began, 'higherOrLower', hideHentai, { progress: streakProgress(state.game), pictures: state.pictures })
+      if (state.game) await preloadPictures([state.game.left.pictureUrl, state.game.right.pictureUrl], 'card', PRELOAD_WAIT_MS)
+      return state
+    },
   )
 
   // Seeded from what was last played with in this browser, and from the history
@@ -88,6 +92,7 @@ export function HigherLowerPage() {
           key={data.game.id}
           game={data.game}
           onlyMyList={settings.list === 'OnlyMyList'}
+          onProgress={(progress) => recordProgress('higherOrLower', progress)}
           onAdvanced={handleAdvanced}
           onLeave={handleLeave}
           onPlayAgain={handlePlayAgain}
@@ -97,7 +102,7 @@ export function HigherLowerPage() {
       {data !== null && data.game === null && (
         <GameLobby
           game={HIGHER_OR_LOWER}
-          art={<PosterPair pictures={data.pictures} size="lobby" badge={HIGHER_OR_LOWER.badge} />}
+          art={<SetupPosters game={HIGHER_OR_LOWER} />}
           years={data.years}
           settings={settings}
           onSettingsChange={setSettings}

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace AnimeTracker.Api.Controllers;
 
 [ApiController]
-public class TopAnimeController(ITopAnimeService topAnimeService) : ControllerBase
+public class TopAnimeController(ITopAnimeService topAnimeService, IMyTopAnimeService myTopAnimeService) : ControllerBase
 {
     /// <summary>A Top Anime ranking list (rank, my/MAL score, and whether each
     /// anime is already in my list), read from the cached snapshot only —
@@ -39,4 +39,12 @@ public class TopAnimeController(ITopAnimeService topAnimeService) : ControllerBa
         var result = await topAnimeService.RefreshAsync(rankingType, ct);
         return Ok(result);
     }
+
+    /// <summary>My own ranking, whole and in order, as rows of the same shape
+    /// the lists above have. A route of its own rather than a <c>type</c>,
+    /// because <see cref="TopAnimeRankingType"/> is what may be asked of
+    /// MyAnimeList and the refresh above shares it. Stored data only.</summary>
+    [HttpGet("api/top-anime/mine")]
+    public async Task<IActionResult> Mine(CancellationToken ct) =>
+        Ok(await myTopAnimeService.GetAsync(ct));
 }

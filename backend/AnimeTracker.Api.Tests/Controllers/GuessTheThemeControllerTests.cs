@@ -716,6 +716,8 @@ public class GuessTheThemeControllerTests
         var response = await host.Client.GetAsync("api/games/guess-the-theme/runs/12/clip?round=5");
 
         Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        // The song put in its place has the same address, and a browser keeps a 410 it isn't told not to.
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Equal("The song's file is no longer there.", await ErrorAsync(response));
     }
 

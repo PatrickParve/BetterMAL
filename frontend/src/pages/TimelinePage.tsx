@@ -3,6 +3,7 @@ import { ApiError, getTimelinePool, getTimelineState, startTimeline } from '../a
 import type { GameSettings, TimelineCheckDto, TimelineGameDto, TimelineStateDto } from '../api/types.ts'
 import { GameLobby } from '../components/Games/GameLobby.tsx'
 import { TIMELINE } from '../components/Games/games.ts'
+import { beginRead, landOnGame, playingProgress, recordProgress } from '../components/Games/gameTiles.ts'
 import {
   readStoredSettings,
   settingsKey,
@@ -10,7 +11,7 @@ import {
   writeStoredSettings,
   type GameLobbySettings,
 } from '../components/Games/gameSettings.ts'
-import { PosterPair } from '../components/Games/PosterPair.tsx'
+import { SetupPosters } from '../components/Games/SetupPosters.tsx'
 import { clearArrangement } from '../components/Games/timelineArrangement.ts'
 import { TimelineBoard } from '../components/Games/TimelineBoard.tsx'
 import type { FinishedTimelineGame } from '../components/Games/timelineGame.ts'
@@ -29,9 +30,11 @@ import './TimelinePage.css'
 // until I leave it, and nothing about it is kept on the server or in the browser's
 // storage: the one place it is held is this history entry's snapshot, so going to
 // another page and coming Back, or Forward, finds it as I left it (timeline-game "A
-// checked game can be returned to"); Back to start, Escape and Play again drop it.
+// checked game can be returned to"); Back to start, Escape and Play again drop it. Whether
+// a game is in progress is recorded for its Games tile as the server says it (gameTiles.ts).
 
-// The longest the page waits for its pictures; a slow one is drawn when it comes.
+// The longest the page waits for a game's pictures; a slow one is drawn when it comes. The
+// setup screen waits for none.
 const PRELOAD_WAIT_MS = 1200
 
 // The settings this game last played with in this browser; each game keeps its own.
@@ -51,15 +54,14 @@ function preloadCards(game: TimelineGameDto): Promise<void> {
 
 export function TimelinePage() {
   const { hideHentai } = useContentFilter()
-  const { data, setData, reload, failed, retry } = usePageData<TimelineStateDto>(`timeline:${hideHentai}`, () =>
-    getTimelineState({ hideHentai }).then(async (state) => {
-      // Only what the page will draw: the five cards of a game in progress, so they
-      // appear with their pictures, or the setup screen's poster pair.
-      if (state.game) await preloadCards(state.game)
-      else await preloadPictures(state.pictures, 'tile', PRELOAD_WAIT_MS)
-      return state
-    }),
-  )
+  const { data, setData, reload, failed, retry } = usePageData<TimelineStateDto>(`timeline:${hideHentai}`, async () => {
+    const began = beginRead()
+    const state = await getTimelineState({ hideHentai })
+    landOnGame(began, 'timeline', hideHentai, { progress: playingProgress(state.game), pictures: state.pictures })
+    // The five cards of a game in progress appear with their pictures.
+    if (state.game) await preloadCards(state.game)
+    return state
+  })
 
   // Seeded from what was last played with in this browser, and from the history
   // entry's snapshot on Back, so the settings survive the board and back.
@@ -81,6 +83,7 @@ export function TimelinePage() {
   // swaps in: from the setup screen's Play and from Play again alike.
   async function startGame(forSettings: GameSettings): Promise<TimelineGameDto> {
     const game = await startTimeline(forSettings)
+    recordProgress('timeline', playingProgress(game))
     await preloadCards(game)
     return game
   }
@@ -135,6 +138,7 @@ export function TimelinePage() {
           game={finished === null ? data.game : null}
           finished={finished}
           onlyMyList={settings.list === 'OnlyMyList'}
+          onOver={() => recordProgress('timeline', null)}
           onChecked={handleChecked}
           onAdded={handleAdded}
           onEnded={handleLeave}
@@ -146,7 +150,7 @@ export function TimelinePage() {
       {data !== null && shownId === null && (
         <GameLobby
           game={TIMELINE}
-          art={<PosterPair pictures={data.pictures} size="lobby" badge={TIMELINE.badge} />}
+          art={<SetupPosters game={TIMELINE} />}
           years={data.years}
           settings={settings}
           onSettingsChange={setSettings}

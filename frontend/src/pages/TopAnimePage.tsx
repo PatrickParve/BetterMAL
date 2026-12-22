@@ -1,7 +1,13 @@
 import { useEffect, useReducer, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ApiError, getTopAnime, refreshTopAnime, updateEntry } from '../api/client.ts'
-import { TOP_ANIME_RANKING_TYPES, type TopAnimeItemDto, type TopAnimeRankingType } from '../api/types.ts'
+import { ApiError, getMyTopAnime, getTopAnime, refreshTopAnime, updateEntry } from '../api/client.ts'
+import { useRankingChanged } from '../api/rankingChanges.ts'
+import {
+  TOP_ANIME_RANKING_TYPES,
+  type TopAnimeItemDto,
+  type TopAnimeListType,
+  type TopAnimeRankingType,
+} from '../api/types.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
 import { Pagination } from '../components/Pagination.tsx'
@@ -17,12 +23,22 @@ import './TopAnimePage.css'
 
 const PAGE_SIZE = 50
 
-const VALID_RANKING_TYPES = new Set<string>(TOP_ANIME_RANKING_TYPES.map((t) => t.value))
+// The selector's buttons: MyAnimeList's rankings, then my own. `name` is what a
+// screen reader says where the label alone is too short to mean anything.
+const LISTS: { value: TopAnimeListType; label: string; name?: string }[] = [
+  ...TOP_ANIME_RANKING_TYPES,
+  { value: 'mine', label: 'My', name: 'My top anime' },
+]
 
-function isRankingType(value: string | null): value is TopAnimeRankingType {
-  return value !== null && VALID_RANKING_TYPES.has(value)
+const VALID_LIST_TYPES = new Set<string>(LISTS.map((list) => list.value))
+
+function isListType(value: string | null): value is TopAnimeListType {
+  return value !== null && VALID_LIST_TYPES.has(value)
 }
 
+// What follows is how MyAnimeList's lists load. My own shares their cache and
+// nothing else (see readMyList below).
+//
 // A given ranking list (up to 500 rows) is identical regardless of which page
 // is being viewed — `page` only slices it client-side — so each list is
 // cached at module scope and read at most once per app session, rather than
@@ -55,7 +71,7 @@ function isRankingType(value: string | null): value is TopAnimeRankingType {
 // with a success's, so selecting the list again, Try again, or the server
 // coming back requests it afresh instead of every caller getting the same
 // rejected promise for the rest of the session.
-const cachedItemsByType = new Map<TopAnimeRankingType, TopAnimeItemDto[]>()
+const cachedItemsByType = new Map<TopAnimeListType, TopAnimeItemDto[]>()
 const inFlightLoadByType = new Map<TopAnimeRankingType, Promise<TopAnimeItemDto[]>>()
 
 // The types whose first fetch from MyAnimeList is being waited on right now.
@@ -79,7 +95,8 @@ class FirstFetchFailed extends Error {
 // background refresh's re-read can otherwise race an edit's own write and
 // revert it (design D4). Holds the same value setEntry below already
 // computes per anime, so this is a record of what it did, not new state to
-// keep in sync.
+// keep in sync. Not applied to my own list: that one is read after every save,
+// so an older edit kept here could only undo a newer one.
 const sessionEditsByAnimeId = new Map<number, TopAnimeItemDto['entry']>()
 
 // Mounted instances register here so a background refresh landing while
@@ -118,7 +135,7 @@ function refreshInBackground(type: TopAnimeRankingType) {
 // state) so that even across an unmount/remount — leaving Top Anime and
 // coming back to a list not yet cached — the page has something to show
 // muted while the new list loads, rather than blanking to a loading line.
-let lastShownType: TopAnimeRankingType | null = null
+let lastShownType: TopAnimeListType | null = null
 
 // Waits for a never-fetched list's first fetch, then reads it again. The type
 // is marked as fetching for exactly the length of the wait. Only a non-empty
@@ -166,9 +183,32 @@ function loadTopAnimeOnce(type: TopAnimeRankingType): Promise<TopAnimeItemDto[]>
   return inFlight
 }
 
-type Display = { type: TopAnimeRankingType; items: TopAnimeItemDto[] }
+// My own ranking changes with every score and reorder, so unlike the lists above
+// it is read on every arrival and after every such change, and the cached copy
+// only fills the screen until the answer lands (design D7 of
+// add-my-top-anime-studio-search-and-instant-games). It is never fetched from
+// MyAnimeList, and an empty answer is an answer: nothing is ranked.
+//
+// Only the newest read counts. An older one still on its way began before the
+// latest save, so its rows would put the old score or order back for a moment, and
+// its failure says nothing about the read that replaced it.
+let newestMyRead = 0
 
-function initialFallback(type: TopAnimeRankingType): Display | null {
+async function readMyList(): Promise<void> {
+  const read = ++newestMyRead
+  try {
+    const rows = await getMyTopAnime()
+    if (read !== newestMyRead) return
+    cachedItemsByType.set('mine', rows)
+    notifyCacheUpdate()
+  } catch (error) {
+    if (read === newestMyRead) throw error
+  }
+}
+
+type Display = { type: TopAnimeListType; items: TopAnimeItemDto[] }
+
+function initialFallback(type: TopAnimeListType): Display | null {
   const cached = cachedItemsByType.get(type)
   if (cached) return { type, items: cached }
   if (lastShownType) {
@@ -178,17 +218,18 @@ function initialFallback(type: TopAnimeRankingType): Display | null {
   return null
 }
 
-// Top anime page: MAL's rankings (not just my list) — one of seven
-// selectable lists (see the selector row below), All by default. Only the
-// flat-row tier (rank 11+) carries a list-action button, conditional — Add
+// Top anime page: one of eight selectable lists (see the selector row below),
+// seven of MAL's rankings (not just my list) and my own, All by default. Only
+// the flat-row tier (rank 11+) carries a list-action button, conditional — Add
 // when the anime isn't in my list yet (adds it as Plan to watch and flips in
 // place to Edit), Edit otherwise — which opens the same overlay used
-// everywhere else in the app. Each list covers up to 500 rows, paginated
-// client-side at 50/page. `page` and `type` live in the URL (`?type=…&page=N`)
-// rather than as plain component state, so each page or list change is a real
-// history entry — the browser's back/forward buttons, keyboard shortcuts, and
-// trackpad swipe gesture step through the ranking's own pages and lists
-// instead of leaving the page entirely on the first back.
+// everywhere else in the app. MAL's lists cover up to 500 rows and mine every
+// anime I have ranked, paginated client-side at 50/page. `page` and `type` live
+// in the URL (`?type=…&page=N`) rather than as plain component state, so each
+// page or list change is a real history entry — the browser's back/forward
+// buttons, keyboard shortcuts, and trackpad swipe gesture step through the
+// ranking's own pages and lists instead of leaving the page entirely on the
+// first back.
 export function TopAnimePage() {
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -206,10 +247,10 @@ export function TopAnimePage() {
   }, [])
 
   const typeParam = searchParams.get('type')
-  const selectedType: TopAnimeRankingType = isRankingType(typeParam) ? typeParam : 'all'
+  const selectedType: TopAnimeListType = isListType(typeParam) ? typeParam : 'all'
 
   const pageParam = Number(searchParams.get('page'))
-  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1
+  const requestedPage = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1
 
   // The cached-hit path is resolved synchronously from the module cache on
   // every render (not via an effect), so switching to an already-loaded list
@@ -227,7 +268,7 @@ export function TopAnimePage() {
   // the moment another list is selected, adjusted during render like
   // usePageData's key change so returning to the list never paints its old
   // failure for a frame before the new load starts.
-  const [loadFailure, setLoadFailure] = useState<{ type: TopAnimeRankingType; kind: 'read' | 'fetch' } | null>(null)
+  const [loadFailure, setLoadFailure] = useState<{ type: TopAnimeListType; kind: 'read' | 'fetch' } | null>(null)
   const [renderedType, setRenderedType] = useState(selectedType)
   if (selectedType !== renderedType) {
     setRenderedType(selectedType)
@@ -235,7 +276,8 @@ export function TopAnimePage() {
   }
   const failureKind = loadFailure?.type === selectedType && !cachedForSelected ? loadFailure.kind : null
   const failed = failureKind !== null
-  const fetchingFirst = fetchingFirstTypes.has(selectedType)
+  const fetchingFirst = selectedType !== 'mine' && fetchingFirstTypes.has(selectedType)
+  const nothingRanked = selectedType === 'mine' && cachedForSelected?.length === 0
 
   const display: Display | null = cachedForSelected ? { type: selectedType, items: cachedForSelected } : fallback
   const loading = display === null && !failed
@@ -246,7 +288,8 @@ export function TopAnimePage() {
   const items = failed ? [] : (display?.items ?? [])
 
   // Bumped by Try again and by the reconnect retry to run the load effect
-  // below again for the same list.
+  // below again for the same list, and by a change to my ranking while my own
+  // list is the one selected.
   const [loadAttempt, setLoadAttempt] = useState(0)
   function runLoadAgain() {
     setLoadFailure(null)
@@ -266,11 +309,34 @@ export function TopAnimePage() {
     rearmReconnectRetry()
   }, [selectedType, rearmReconnectRetry])
 
+  useRankingChanged(() => {
+    if (selectedType === 'mine') runLoadAgain()
+  })
+
+  // My list: read whether or not it is already on screen. The answer reaches the
+  // page through the cache, and a failure shows only when there is no list to
+  // keep (`failureKind` above).
+  useEffect(() => {
+    if (selectedType !== 'mine') return
+    let cancelled = false
+    readMyList().catch(() => {
+      if (!cancelled) setLoadFailure({ type: 'mine', kind: 'read' })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedType, loadAttempt])
+
   useEffect(() => {
     if (cachedForSelected) {
-      lastShownType = selectedType
+      // What the next uncached list keeps on screen, muted, while it loads. An
+      // empty My list has nothing to keep.
+      const shown = cachedForSelected.length > 0
+      lastShownType = shown ? selectedType : null
+      setFallback(shown ? { type: selectedType, items: cachedForSelected } : null)
       return
     }
+    if (selectedType === 'mine') return
 
     // Not cached yet — leave whatever is currently on screen (the previous
     // list, muted) in place rather than blanking to a loading line, per D7.
@@ -316,6 +382,8 @@ export function TopAnimePage() {
   }
 
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  // My list can get shorter while I'm on its last page.
+  const page = Math.min(requestedPage, totalPages)
   const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
   // Ranks 1-3 and 4-10 only ever occur on page 1 (page size is 50), so
   // slicing by rank alone naturally scopes the showcase/card sections to
@@ -359,7 +427,7 @@ export function TopAnimePage() {
   // entry, no reload. Otherwise pushes a history entry — same mechanism as
   // goToPage above — and resets to page 1, since a page number from one list
   // has no relationship to the same page number of another.
-  function selectType(type: TopAnimeRankingType) {
+  function selectType(type: TopAnimeListType) {
     if (type === selectedType) return
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev)
@@ -378,9 +446,7 @@ export function TopAnimePage() {
       totalEpisodes: item.totalEpisodes,
       airingStatus: item.airingStatus,
       episodesAired: item.episodesAired,
-      // TopAnimeItemDto (MAL's own ranking lists, unrelated to the
-      // anime-ranking capability) doesn't carry a media type yet.
-      mediaType: null,
+      mediaType: item.mediaType,
       entry: item.entry,
       onSaved: (saved) => setEntry(item.animeId, saved),
       onDeleted: () => setEntry(item.animeId, null),
@@ -414,7 +480,7 @@ export function TopAnimePage() {
 
       <div className="top-anime-page__controls">
         <div className="top-anime-page__selector" role="group" aria-label="Ranking list">
-          {TOP_ANIME_RANKING_TYPES.map(({ value, label }) => (
+          {LISTS.map(({ value, label, name }) => (
             <button
               key={value}
               type="button"
@@ -423,6 +489,7 @@ export function TopAnimePage() {
                   ? 'top-anime-page__selector-button top-anime-page__selector-button--active'
                   : 'top-anime-page__selector-button'
               }
+              aria-label={name}
               aria-pressed={value === selectedType}
               onClick={() => selectType(value)}
             >
@@ -445,6 +512,8 @@ export function TopAnimePage() {
         <LoadingNotice className="top-anime-page__loading">
           {fetchingFirst ? 'Fetching this ranking from MyAnimeList…' : 'Loading…'}
         </LoadingNotice>
+      ) : nothingRanked ? (
+        <p className="top-anime-page__empty">Score some anime to build your top list.</p>
       ) : (
         <div
           className={muted ? 'top-anime-page__content top-anime-page__content--muted' : 'top-anime-page__content'}

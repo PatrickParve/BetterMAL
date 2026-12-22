@@ -1086,6 +1086,28 @@ public class AnimeSearchServiceTests
         Assert.Equal("Anim Works", StudioRow(await service.SearchAsync("anim", limit: 5, includeLive: false, includeStudios: true)).Name);
     }
 
+    [Theory]
+    [InlineData("studio")]
+    [InlineData("deen")]
+    [InlineData("a1")]
+    [InlineData("\"bones\"")]
+    public async Task SearchAsync_TheSuggestedStudioIsTheFirstOfTheStudiosResults(string query)
+    {
+        using var db = CreateDb();
+        var index = new List<AnimeTitleProjection>
+        {
+            Credited(1, "One", "Studio Deen", "A-1 Pictures"),
+            Credited(2, "Two", "Studio Pierrot", "Bones Film"),
+            Credited(3, "Three", "Studio Pierrot", "Bones"),
+            Credited(4, "Four", "Deen Works", "Bones Film"),
+        };
+
+        var suggested = StudioRow(await CreateService(db, localIndex: index).SearchAsync(query, limit: 5, includeLive: false, includeStudios: true));
+        var first = (await new StudioSearchService(new FakeAnimeSearchIndex(index)).SearchAsync(query, limit: 200, hideHentai: true))[0];
+
+        Assert.Equal((first.Name, first.AnimeCount), (suggested.Name!, suggested.AnimeCount!.Value));
+    }
+
     [Fact]
     public async Task SearchAsync_ANameNothingStoredCreditsIsNeverSuggested()
     {

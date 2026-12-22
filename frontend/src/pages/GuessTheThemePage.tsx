@@ -9,8 +9,9 @@ import {
   writeStoredSettings,
   type GameLobbySettings,
 } from '../components/Games/gameSettings.ts'
+import { beginRead, landOnGame, playingProgress, recordProgress, recordSongDrawn, songOf } from '../components/Games/gameTiles.ts'
 import { GuessTheThemeBoard } from '../components/Games/GuessTheThemeBoard.tsx'
-import { PosterPair } from '../components/Games/PosterPair.tsx'
+import { SetupPosters } from '../components/Games/SetupPosters.tsx'
 import * as themeAudio from '../components/Games/themeAudio.ts'
 import { requestClip } from '../components/Games/themeClips.ts'
 import { ThemeChoiceField } from '../components/Games/ThemeChoiceField.tsx'
@@ -36,9 +37,11 @@ import './GuessTheThemePage.css'
 // settings. A game that has ended stays on the board until I leave it, and nothing
 // about it is kept on the server: the one place it is held is this history entry's
 // snapshot, so going to another page and coming Back, or Forward, finds it as I left
-// it; Back to start, Escape and Play again drop it.
+// it; Back to start, Escape and Play again drop it. Whether a game is in progress is
+// recorded for its Games tile as the server says it (gameTiles.ts).
 
-// The longest the page waits for its pictures; a slow one is drawn when it comes.
+// The longest the page waits for a game's pictures; a slow one is drawn when it comes. The
+// setup screen waits for none.
 const PRELOAD_WAIT_MS = 1200
 // The longest Play waits for the first song before opening the board anyway, which
 // then waits for it with a control that says so.
@@ -53,28 +56,37 @@ const PREPARE_DELAY_MS = 400
 // The settings this game last played with in this browser; each game keeps its own.
 const SETTINGS_KEY = 'bettermal.guessTheTheme.settings'
 
+// Reads the game's state for this page, and lets its tile know what it says.
+async function readState(hideHentai: boolean): Promise<GuessTheThemeStateDto> {
+  const began = beginRead()
+  const state = await getGuessTheThemeState({ hideHentai })
+  landOnGame(began, 'guessTheTheme', hideHentai, {
+    progress: playingProgress(state.game),
+    pictures: state.pictures,
+    song: songOf(state.game),
+  })
+  return state
+}
+
 export function GuessTheThemePage() {
   const { hideHentai } = useContentFilter()
   const { data, setData, reload, failed, retry } = usePageData<GuessTheThemeStateDto>(
     `guess-the-theme:${hideHentai}`,
-    () =>
-      getGuessTheThemeState({ hideHentai }).then(async (state) => {
-        // Only what the page will draw: the pictures of a game in progress, so they
-        // appear with the board, or the setup screen's poster pair.
-        if (state.game) {
-          await Promise.all([
-            preloadPictures(
-              state.game.guessed.map((card) => card.pictureUrl),
-              'row',
-              PRELOAD_WAIT_MS,
-            ),
-            preloadPictures([state.game.reveal?.pictureUrl], 'tile', PRELOAD_WAIT_MS),
-          ])
-        } else {
-          await preloadPictures(state.pictures, 'tile', PRELOAD_WAIT_MS)
-        }
-        return state
-      }),
+    async () => {
+      const state = await readState(hideHentai)
+      // The pictures of a game in progress appear with the board.
+      if (state.game) {
+        await Promise.all([
+          preloadPictures(
+            state.game.guessed.map((card) => card.pictureUrl),
+            'row',
+            PRELOAD_WAIT_MS,
+          ),
+          preloadPictures([state.game.reveal?.pictureUrl], 'tile', PRELOAD_WAIT_MS),
+        ])
+      }
+      return state
+    },
   )
 
   // Seeded from what was last played with in this browser, and from the history
@@ -121,12 +133,22 @@ export function GuessTheThemePage() {
     return () => window.clearInterval(timer)
   }, [waitingForSongs, reload])
 
+  // A song has been drawn, so the posters held for the tile and the setup screen may be of
+  // the anime it hides: they go at once, and the state is read once more for new ones, which
+  // the server picks with that anime left out. A read that fails costs nothing, since the
+  // next page to show the pair brings its own.
+  function handleSongDrawn(game: GuessTheThemeGameDto) {
+    recordSongDrawn(game)
+    readState(hideHentai).catch(() => undefined)
+  }
+
   // Starts a game, from the setup screen's Play or the board's Play again. The press has
   // let the page make sound by now. The first song is loaded before the board opens, so
   // its first length can play by itself as the board appears.
   async function startGame(forSettings: GameSettings): Promise<GuessTheThemeGameDto> {
     window.clearTimeout(prepareTimer.current)
     const game = await startGuessTheTheme({ ...forSettings, themes })
+    handleSongDrawn(game)
     await Promise.race([
       requestClip(game.id, game.round).catch(() => undefined),
       new Promise<void>((resolve) => window.setTimeout(resolve, FIRST_CLIP_WAIT_MS)),
@@ -183,6 +205,8 @@ export function GuessTheThemePage() {
           finished={finished}
           startedHere={startedId === shown.id}
           onlyMyList={settings.list === 'OnlyMyList'}
+          onSongDrawn={handleSongDrawn}
+          onOver={() => recordProgress('guessTheTheme', null)}
           onGame={handleGame}
           onFinished={handleFinished}
           onAdded={handleAdded}
@@ -195,7 +219,7 @@ export function GuessTheThemePage() {
       {data !== null && shown === null && (
         <GameLobby
           game={GUESS_THE_THEME}
-          art={<PosterPair pictures={data.pictures} size="lobby" badge={GUESS_THE_THEME.badge} />}
+          art={<SetupPosters game={GUESS_THE_THEME} />}
           years={data.years}
           settings={settings}
           onSettingsChange={setSettings}

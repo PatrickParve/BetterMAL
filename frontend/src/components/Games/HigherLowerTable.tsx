@@ -5,6 +5,7 @@ import { useActionFailure } from '../../context/ActionFailureContext.tsx'
 import { pickDisplayTitle } from '../../utils/anime.ts'
 import { preloadPictures } from '../../utils/preloadPictures.ts'
 import { Confetti } from './Confetti.tsx'
+import { streakProgress, type TileProgress } from './gameTiles.ts'
 import { HigherLowerCard, type HigherLowerCardMotion } from './HigherLowerCard.tsx'
 import {
   CORRECT_HOLD_MS,
@@ -26,6 +27,8 @@ type HigherLowerTableProps = {
   game: HigherOrLowerGameDto
   /** Under Only my list every card would carry the In my list mark, so none does. */
   onlyMyList: boolean
+  /** How far the game has got, or null once it is over, the moment the server says so. The table shows a verdict for a while before it moves on, and keeps a lost game until I leave it. */
+  onProgress: (progress: TileProgress | null) => void
   /** The next round is on the table: the page keeps its read current. */
   onAdvanced: (game: HigherOrLowerGameDto) => void
   /** Back to the setup screen, from End game or from a game that has ended. */
@@ -79,7 +82,7 @@ function verdictAnnouncement(game: HigherOrLowerGameDto, res: HigherOrLowerPickD
 // is told: lock on a pick, send it, count the scores up, show the verdict, hold,
 // then swap the cards or end. Every timer is cleared on unmount, and the server
 // has already moved on, so leaving mid-reveal loses nothing.
-export function HigherLowerTable({ game, onlyMyList, onAdvanced, onLeave, onPlayAgain, onStale }: HigherLowerTableProps) {
+export function HigherLowerTable({ game, onlyMyList, onProgress, onAdvanced, onLeave, onPlayAgain, onStale }: HigherLowerTableProps) {
   const reportFailure = useActionFailure()
 
   const [phase, setPhase] = useState<Phase>('choosing')
@@ -144,6 +147,7 @@ export function HigherLowerTable({ game, onlyMyList, onAdvanced, onLeave, onPlay
       else reportFailure({ title: "Couldn't send your pick", reason: err instanceof ApiError ? err.reason : null })
       return
     }
+    onProgress(streakProgress(res.next))
     if (!mountedRef.current) return
 
     // The new poster downloads and decodes while the verdict is up, so the swap
@@ -196,6 +200,7 @@ export function HigherLowerTable({ game, onlyMyList, onAdvanced, onLeave, onPlay
     setEnding(true)
     try {
       await endHigherOrLower(game.id)
+      onProgress(null)
       onLeave()
     } catch (err) {
       if (!mountedRef.current) return

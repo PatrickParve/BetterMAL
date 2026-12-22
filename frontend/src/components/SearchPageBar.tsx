@@ -1,34 +1,46 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import type { ThemeSearchResultDto } from '../api/types.ts'
+import { searchStudios, searchThemes } from '../api/client.ts'
+import type { StudioSearchResultDto, ThemeSearchResultDto } from '../api/types.ts'
 import { useAnimeSearch } from '../hooks/useAnimeSearch.ts'
-import { useThemeSearch } from '../hooks/useThemeSearch.ts'
+import { useStoredSearch, type StoredSearch } from '../hooks/useStoredSearch.ts'
 import { pickDisplayTitle, studioPageHref } from '../utils/anime.ts'
 import { parseSearchMode, searchResultsUrl, withSearchMode, type SearchMode } from '../utils/searchMode.ts'
 import { themeKey, themeSuggestionLine } from './AnimeThemes/themeFlags.ts'
 import { AnimeSuggestionRows } from './AnimeSuggestionRows.tsx'
 import { RowPicture } from './RowPicture.tsx'
 import { SearchField } from './SearchField.tsx'
+import { StudioSuggestionRow } from './StudioSuggestionRow.tsx'
 import './SearchPageBar.css'
 
 const MODES: { value: SearchMode; label: string }[] = [
   { value: 'anime', label: 'Anime' },
   { value: 'op-ed', label: 'OP/ED' },
+  { value: 'studios', label: 'Studios' },
 ]
 
 const PLACEHOLDERS: Record<SearchMode, string> = {
   anime: 'Search anime…',
   'op-ed': 'Search songs, artists or anime…',
+  studios: 'Search studios…',
 }
 
 const LABELS: Record<SearchMode, string> = {
   anime: 'Search anime',
   'op-ed': 'Search openings and endings',
+  studios: 'Search studios',
 }
 
+// What the two stored-data type-aheads ask. A dropdown shows no posters, so which ones a
+// studio would bring doesn't matter here.
+const suggestSongs: StoredSearch<ThemeSearchResultDto> = (query, limit, signal) =>
+  searchThemes(query, limit, signal).then((response) => response.results)
+const suggestStudios: StoredSearch<StudioSearchResultDto> = (query, limit, signal) =>
+  searchStudios(query, { limit, hideHentai: true, signal })
+
 // The search page's own bar (navigation-and-search "The search page has its own search
-// bar", improve-search-page design.md D3, D4, D5, D10): a two-way switch between Anime and
-// OP/ED, and the shared SearchField beside it.
+// bar", improve-search-page design.md D3, D4, D5, D10): a switch between Anime, OP/ED and
+// Studios, and the shared SearchField with it.
 //
 // The mode and the submitted query live in the address (`?q=…&mode=op-ed`; no mode is
 // Anime), so a reload, a link and Back restore both, and the bar always follows the
@@ -36,13 +48,13 @@ const LABELS: Record<SearchMode, string> = {
 // submitting an Anime search) the field takes the address's query and every dropdown
 // closes, since a navigation, like a response arriving, never opens one. Switching mode
 // writes `mode` to the address as a push, as the sort select does, so Back returns to the
-// other mode, and keeps the text in the field; the page then shows the submitted query's
+// mode before it, and keeps the text in the field; the page then shows the submitted query's
 // results in the new mode with no further Enter. Only typing in the field or focusing it
 // opens a dropdown.
 //
-// Both type-aheads are mounted, and only the active mode's is given the field's text:
-// the other holds an empty query and so nothing to show. Switching can therefore never put
-// one mode's suggestions under the other's field, and dismiss reaches both, so a mode that
+// Every mode's type-ahead is mounted, and only the active one is given the field's text:
+// the others hold an empty query and so nothing to show. Switching can therefore never put
+// one mode's suggestions under another's field, and dismiss reaches them all, so a mode that
 // was left can't be left open.
 export function SearchPageBar() {
   const navigate = useNavigate()
@@ -53,12 +65,14 @@ export function SearchPageBar() {
 
   const [query, setQuery] = useState(urlQuery)
   const animeSearch = useAnimeSearch(mode === 'anime' ? query : '', { studios: true })
-  const themeSearch = useThemeSearch(mode === 'op-ed' ? query : '')
+  const themeSearch = useStoredSearch(mode === 'op-ed' ? query : '', suggestSongs)
+  const studioSearch = useStoredSearch(mode === 'studios' ? query : '', suggestStudios)
   const optionRefs = useRef<Partial<Record<SearchMode, HTMLButtonElement | null>>>({})
 
   function dismissAll() {
     animeSearch.dismiss()
     themeSearch.dismiss()
+    studioSearch.dismiss()
   }
 
   // Follows the address. Adjusted while rendering, like usePageData's key, so the field
@@ -76,7 +90,8 @@ export function SearchPageBar() {
     setSearchParams((previous) => withSearchMode(previous, next))
   }
 
-  // Arrow keys move between the two and select as they go, as a radio group does.
+  // Arrow keys move between the modes, round the end too, and select as they go, as a radio
+  // group does.
   function handleModeKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return
@@ -118,7 +133,7 @@ export function SearchPageBar() {
     navigate(`/anime/${result.animeId}`, { state: { themeId: result.theme.id } })
   }
 
-  const active = mode === 'anime' ? animeSearch : themeSearch
+  const active = { anime: animeSearch, 'op-ed': themeSearch, studios: studioSearch }[mode]
 
   return (
     <div className="search-page-bar">
@@ -159,8 +174,12 @@ export function SearchPageBar() {
             onPickSeries={goToSeries}
             onPickStudio={goToStudio}
           />
-        ) : (
+        ) : mode === 'op-ed' ? (
           <ThemeSuggestionRows results={themeSearch.results} onPick={goToSong} />
+        ) : (
+          studioSearch.results.map((studio) => (
+            <StudioSuggestionRow key={studio.name} name={studio.name} animeCount={studio.animeCount} onPick={goToStudio} />
+          ))
         )}
       </SearchField>
     </div>

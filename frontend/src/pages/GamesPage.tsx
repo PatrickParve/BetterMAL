@@ -1,64 +1,125 @@
+import { useEffect, useRef } from 'react'
 import { getGuessTheAnimeState, getGuessTheThemeState, getHigherOrLowerState, getTimelineState } from '../api/client.ts'
-import type { GuessTheAnimeStateDto, GuessTheThemeStateDto, HigherOrLowerStateDto, TimelineStateDto } from '../api/types.ts'
-import { GUESS_THE_ANIME, GUESS_THE_THEME, HIGHER_OR_LOWER, TIMELINE } from '../components/Games/games.ts'
+import { GAMES, type GameId } from '../components/Games/games.ts'
 import { GameTile } from '../components/Games/GameTile.tsx'
+import {
+  beginRead,
+  guessProgress,
+  isCurrent,
+  landOnGamesPage,
+  pairsForVisit,
+  playingProgress,
+  showPair,
+  songOf,
+  streakProgress,
+  useTiles,
+  type TilePair,
+  type TilePairs,
+} from '../components/Games/gameTiles.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
-import { LoadingNotice } from '../components/LoadingNotice.tsx'
 import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
-import { preloadPictures } from '../utils/preloadPictures.ts'
+import { useRestorableState } from '../hooks/useRestorableState.ts'
 import './GamesPage.css'
 
-// The games available, one tile each (games-page). Only games that exist are
-// drawn, with no placeholder for one still to come. Each game's own state holds
-// its Continue progress and the two posters for its tile, so the page reads them all
-// at once inside its one `usePageData` and needs no route of its own
-// (add-guess-the-anime design.md D3: a read takes about 12ms, so the four in a
-// `Promise.all` cost nothing over one). It is keyed on Hide NSFW, which shapes
-// the posters. The read waits a moment for the eight posters to download, so the
-// tiles appear with their pictures instead of drawing them in a beat later; a
-// failed read fails the page, which shows the shared notice.
-// The longest the page waits for its pictures; a slow one is drawn when it comes.
-const PRELOAD_WAIT_MS = 1200
-
-type GamesData = {
-  higherOrLower: HigherOrLowerStateDto
-  guessTheAnime: GuessTheAnimeStateDto
-  guessTheTheme: GuessTheThemeStateDto
-  timeline: TimelineStateDto
-}
-
+// The games available, one tile each (games-page). Only games that exist are drawn, with
+// no placeholder for one still to come. The tiles come from the code, so they are there in
+// the page's first frame, and what this browser holds from before fills them in: how far
+// each game has got, and the posters the last visit downloaded for this one (gameTiles.ts).
+// Nothing here waits for the server or for a picture, so there is no loading line.
+//
+// Each game's own state holds its progress and two posters, so the page reads the four at
+// once inside its one `usePageData` and needs no route of its own (add-guess-the-anime
+// design.md D3: a read takes about 12ms, so the four in a `Promise.all` cost nothing over
+// one). It is keyed on Hide NSFW, which shapes the posters. The read corrects the progress
+// where it stands, and its posters are downloaded for the next visit: the ones on screen
+// don't change while the page is open.
 export function GamesPage() {
   const { hideHentai } = useContentFilter()
-  const { data, failed, retry } = usePageData<GamesData>(`games:${hideHentai}`, async () => {
+  const tiles = useTiles()
+
+  // This visit's posters, kept with the history entry so Back finds the ones I left.
+  // Pressing Games while on Games is a new entry for a page that never closed, so it
+  // carries on with the same ones.
+  const open = useRef<TilePairs | null>(null)
+  const [pairs, setPairs] = useRestorableState<TilePairs>(`pairs:${hideHentai}`, open.current ?? pairsForVisit(hideHentai))
+  open.current = pairs
+  useEffect(() => setPairs((current) => current), [setPairs])
+
+  // A song drawn on another device is heard of when this page's read lands. The posters
+  // the visit opened with stay through that, though every later visit has new ones.
+  const heardOf = useRef<{ from: number; to: number } | null>(null)
+
+  const { data, failed, retry, reload } = usePageData<TilePairs>(`games:${hideHentai}`, async () => {
+    const began = beginRead()
     const [higherOrLower, guessTheAnime, guessTheTheme, timeline] = await Promise.all([
       getHigherOrLowerState({ hideHentai }),
       getGuessTheAnimeState({ hideHentai }),
       getGuessTheThemeState({ hideHentai }),
       getTimelineState({ hideHentai }),
     ])
-    await preloadPictures(
-      [...higherOrLower.pictures, ...guessTheAnime.pictures, ...guessTheTheme.pictures, ...timeline.pictures],
-      'tile',
-      PRELOAD_WAIT_MS,
-    )
-    return { higherOrLower, guessTheAnime, guessTheTheme, timeline }
+    const themePair = landOnGamesPage(began, 'guessTheTheme', hideHentai, {
+      progress: playingProgress(guessTheTheme.game),
+      pictures: guessTheTheme.pictures,
+      song: songOf(guessTheTheme.game),
+    })
+    if (themePair !== null && themePair.drops !== began.drops) heardOf.current = { from: began.drops, to: themePair.drops }
+    return {
+      higherOrLower: landOnGamesPage(began, 'higherOrLower', hideHentai, {
+        progress: streakProgress(higherOrLower.game),
+        pictures: higherOrLower.pictures,
+      }),
+      guessTheAnime: landOnGamesPage(began, 'guessTheAnime', hideHentai, {
+        progress: guessProgress(guessTheAnime.game),
+        pictures: guessTheAnime.pictures,
+      }),
+      guessTheTheme: themePair,
+      timeline: landOnGamesPage(began, 'timeline', hideHentai, {
+        progress: playingProgress(timeline.game),
+        pictures: timeline.pictures,
+      }),
+    }
   })
 
-  const streak =
-    data?.higherOrLower.game == null ? null : (
-      <>
-        Streak <b>{data.higherOrLower.game.streak.toLocaleString('en-US')}</b>
-      </>
-    )
+  function pairOnScreen(game: GameId, from: TilePairs): TilePair | null {
+    const pair = from[game]
+    if (pair === null || isCurrent(game, pair)) return pair
+    return heardOf.current?.to === tiles.drops && heardOf.current.from === pair.drops ? pair : null
+  }
 
-  // The guess a game in progress is on: one past the rows made.
-  const guess =
-    data?.guessTheAnime.game == null ? null : (
-      <>
-        Guess <b>{data.guessTheAnime.game.rows.length + 1}</b> of {data.guessTheAnime.game.maxGuesses}
-      </>
-    )
+  // Where the browser held no posters, as on its first visit, the read's own are drawn and
+  // fill in as they arrive.
+  useEffect(() => {
+    if (data === null) return
+    setPairs((current) => {
+      const missing = GAMES.filter(({ id }) => {
+        const picked = data[id]
+        return pairOnScreen(id, current) === null && picked !== null && isCurrent(id, picked)
+      })
+      return missing.length === 0 ? current : { ...current, ...Object.fromEntries(missing.map(({ id }) => [id, data[id]])) }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, tiles.drops, setPairs])
+
+  // The setup screens show the pair their tile shows.
+  useEffect(() => {
+    for (const { id } of GAMES) {
+      const pair = pairs[id]
+      if (pair !== null) showPair(id, hideHentai, pair)
+    }
+  }, [pairs, hideHentai])
+
+  // A song drawn in this browser while the page is open (Play pressed just before coming
+  // here, or in another tab) takes Guess the Opening/Ending's posters off it, and new ones
+  // are read.
+  const drops = useRef(tiles.drops)
+  useEffect(() => {
+    if (drops.current === tiles.drops) return
+    drops.current = tiles.drops
+    if (heardOf.current?.to !== tiles.drops) void reload()
+  }, [tiles.drops, reload])
+
+  const nothingToShow = GAMES.every(({ id }) => pairOnScreen(id, pairs) === null && tiles.progress[id] === undefined)
 
   return (
     <div className="games-page">
@@ -66,23 +127,17 @@ export function GamesPage() {
         <h1 className="games-page__title">Games</h1>
       </div>
 
-      {data && (
-        <div className="games-page__grid">
-          <GameTile game={HIGHER_OR_LOWER} pictures={data.higherOrLower.pictures} progress={streak} />
-          <GameTile game={GUESS_THE_ANIME} pictures={data.guessTheAnime.pictures} progress={guess} />
-          {/* Keeps no count of any kind: a game in progress is Continue and nothing beside it. */}
+      <div className="games-page__grid">
+        {GAMES.map((game) => (
           <GameTile
-            game={GUESS_THE_THEME}
-            pictures={data.guessTheTheme.pictures}
-            progress={data.guessTheTheme.game === null ? null : true}
+            key={game.id}
+            game={game}
+            pictures={pairOnScreen(game.id, pairs)?.pictures ?? []}
+            progress={tiles.progress[game.id] ?? null}
           />
-          {/* One check per game, so there is no count to show either. */}
-          <GameTile game={TIMELINE} pictures={data.timeline.pictures} progress={data.timeline.game === null ? null : true} />
-        </div>
-      )}
-      {failed && <LoadFailedNotice what="the games" onRetry={retry} />}
-
-      <LoadingNotice active={data === null && !failed} className="games-page__loading" />
+        ))}
+      </div>
+      {failed && nothingToShow && <LoadFailedNotice what="your games in progress" onRetry={retry} />}
     </div>
   )
 }

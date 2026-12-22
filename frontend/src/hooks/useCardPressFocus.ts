@@ -33,6 +33,8 @@ const HIGHLIGHTED_SURFACES = [
   // Scoped to the results so the themes boxes of the anime and series pages, which have no
   // hover of their own, are not listed.
   '.theme-results .theme-row',
+  // Its Studios results: each card is one link, lit by :focus-visible.
+  '.studio-card',
   // A studio page's strip tiles, Works often with chips, the figures that lead somewhere
   // and its favourites (add-studio-pages), lit by :focus-visible as the ranking rows are;
   // a drag ends with the pressed tile focused, and the places keep the focus behind the

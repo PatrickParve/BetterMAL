@@ -123,12 +123,16 @@ public class GuessTheThemeController(
     /// <summary>The first part of a round's audio, and nothing else: the host's file name, its
     /// `Content-Disposition` and its cookies name the show or mean nothing here, so no upstream header
     /// is copied. It comes from what has been read ahead, or waits for the read still under way.
-    /// <c>audio/ogg</c>, told not to be stored. 404 for a song the game doesn't hold, 410 when
+    /// <c>audio/ogg</c>. No answer may be stored, a failed one included. 404 for a song the game doesn't hold, 410 when
     /// AnimeThemes no longer has the file, 502 when it didn't answer. Writes nothing, so it is a
     /// GET.</summary>
     [HttpGet("api/games/guess-the-theme/runs/{id:int}/clip")]
     public async Task<IActionResult> Clip(int id, [FromQuery] int round, CancellationToken ct = default)
     {
+        // On every answer: a browser keeps a 410 for good unless told not to, and the song put in the
+        // place of one that has gone is asked for at this same address.
+        Response.Headers.CacheControl = "no-store";
+
         string source;
         try
         {
@@ -153,7 +157,6 @@ public class GuessTheThemeController(
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
 
-        Response.Headers.CacheControl = "no-store";
         return File(clip, "audio/ogg");
     }
 

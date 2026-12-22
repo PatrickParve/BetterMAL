@@ -2,7 +2,6 @@ using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
-using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Infrastructure;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Scheduling;
@@ -37,16 +36,10 @@ public class TopAnimeService(
             rows.Select(r => r.Anime).ToList(), DateTimeOffset.UtcNow, ct);
 
         return rows
-            .Select(r => new TopAnimeItemDto(
+            .Select(r => TopAnimeItemDto.From(
                 r.Rank,
-                r.AnimeId,
-                r.Anime.Title,
-                r.Anime.EnglishTitle,
-                r.Anime.PictureUrl,
-                r.Anime.TotalEpisodes,
-                r.Anime.MalScore,
-                r.Anime.UserEntry is null ? null : UserAnimeEntryDto.FromEntity(r.Anime.UserEntry),
-                r.Anime.AiringStatus,
+                r.Anime,
+                r.Anime.UserEntry,
                 airedSoFarByAnimeId.TryGetValue(r.AnimeId, out var aired) ? aired : null))
             .ToList();
     }
