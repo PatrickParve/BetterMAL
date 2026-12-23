@@ -38,6 +38,13 @@ internal sealed class FakeTmdbArtworkService : ITmdbArtworkService
     public Task<IReadOnlyList<string>> GetSeriesOptionUrlsAsync(int seriesId, CancellationToken ct = default) =>
         throw new NotImplementedException();
 
+    public Task<Dictionary<int, StoredTmdbPictures>> GetStoredPicturesAsync(
+        IReadOnlyCollection<int> animeIds, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     public Task<int> RefreshSeriesAsync(int seriesId, int budget, bool force, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
+    public Task<int> FetchNeverFetchedAsync(IReadOnlyList<TmdbSetKey> keys, int budget, CancellationToken ct = default) =>
         throw new NotImplementedException();
 }

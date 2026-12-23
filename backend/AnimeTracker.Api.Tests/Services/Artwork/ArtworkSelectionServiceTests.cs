@@ -28,8 +28,8 @@ public class ArtworkSelectionServiceTests
     private static ArtworkSelectionService CreateService(
         AnimeTrackerDbContext db, FakeAnimeSearchIndex? searchIndex = null, FakeTmdbClient? tmdbClient = null) =>
         new(db, searchIndex ?? new FakeAnimeSearchIndex(),
-            new TmdbArtworkService(db, tmdbClient ?? new FakeTmdbClient(), new RefreshGate(), Options.Create(new TmdbOptions { ApiKey = "test-key" }),
-                TestIdMappings.Resolver(db)));
+            new TmdbArtworkService(db, tmdbClient ?? new FakeTmdbClient(), new TmdbRequestPacer(), new RefreshGate(),
+                Options.Create(new TmdbOptions { ApiKey = "test-key" }), TestIdMappings.Resolver(db)));
 
     [Fact]
     public async Task SetAnimePictureAsync_UrlOutsideOptionSetIsRejected()

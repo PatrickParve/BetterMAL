@@ -227,6 +227,8 @@ builder.Services.AddHttpClient<ITmdbClient, TmdbClient>(client =>
     client.BaseAddress = new Uri("https://api.themoviedb.org/3/");
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+// A singleton, so that all requests to TMDB keep to one pace.
+builder.Services.AddSingleton<TmdbRequestPacer>();
 builder.Services.AddScoped<ITmdbArtworkService, TmdbArtworkService>();
 
 // TMDB's terms cap how long its data may be cached (design.md D20): sets not
@@ -341,6 +343,9 @@ builder.Services.AddScoped<IRecapAvailabilityService, RecapAvailabilityService>(
 builder.Services.AddScoped<RecapPeriodReader>();
 builder.Services.AddScoped<IWrappedService, WrappedService>();
 builder.Services.AddScoped<IWrappedYearsService, WrappedYearsService>();
+// What the new Wrapped tells (spec `wrapped-story`), beside the one above until the new scenes
+// replace it. Only its own follow-up asks TMDB for the pictures it has none of.
+builder.Services.AddScoped<IWrappedStoryService, WrappedStoryService>();
 
 // --- Games ---
 // Random.Shared is safe to use from every request at once; the services take a

@@ -387,4 +387,48 @@ public class SeasonRepositoryTests
         Assert.True(await repository.HasListingAsync(Year2020));
         Assert.False(await repository.HasListingAsync([(2021, "winter"), (2021, "spring"), (2021, "summer"), (2021, "fall")]));
     }
+
+    // --- The season each anime belongs to (redesign-wrapped-data tasks.md 1.2) ---
+
+    [Fact]
+    public async Task AnAnimesSeasonIsItsEarliestListingBySeasonOrder()
+    {
+        using var db = CreateDb();
+        foreach (var id in Enumerable.Range(1, 6))
+            Seed(db, id, $"Anime {id}");
+        List(db, 1, 2024, "winter"); // moved by MyAnimeList: its old listing not fetched again yet
+        List(db, 1, 2023, "fall");
+        List(db, 2, 2023, "winter"); // one year: winter is the earliest, though fall comes first by name
+        List(db, 2, 2023, "fall");
+        List(db, 3, 2023, "summer"); // and spring before summer, which its name also says
+        List(db, 3, 2023, "spring");
+        List(db, 4, 2023, "summer"); // summer before fall, which its name doesn't
+        List(db, 4, 2023, "fall");
+        List(db, 5, 2022, "spring"); // in one list
+        await db.SaveChangesAsync();   // 6 is in none
+
+        var seasons = await new SeasonRepository(db).GetSeasonsOfAsync([1, 2, 3, 4, 5, 6]);
+
+        Assert.Equal((2023, "fall"), seasons[1]);
+        Assert.Equal((2023, "winter"), seasons[2]);
+        Assert.Equal((2023, "spring"), seasons[3]);
+        Assert.Equal((2023, "summer"), seasons[4]);
+        Assert.Equal((2022, "spring"), seasons[5]);
+        Assert.DoesNotContain(6, seasons.Keys);
+    }
+
+    [Fact]
+    public async Task OnlyTheAskedAnimesSeasonsAreGiven()
+    {
+        using var db = CreateDb();
+        Seed(db, 1, "Asked");
+        Seed(db, 2, "Not asked");
+        List(db, 1, 2023, "fall");
+        List(db, 2, 2023, "fall");
+        await db.SaveChangesAsync();
+        var repository = new SeasonRepository(db);
+
+        Assert.Equal([1], (await repository.GetSeasonsOfAsync([1])).Keys);
+        Assert.Empty(await repository.GetSeasonsOfAsync([]));
+    }
 }

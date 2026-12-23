@@ -16,6 +16,7 @@ using AnimeTracker.Api.Services.Series;
 using AnimeTracker.Api.Services.Sync;
 using AnimeTracker.Api.Services.Wrapped;
 using AnimeTracker.Api.Tests.Data.Repositories;
+using AnimeTracker.Api.Tests.Services.Tmdb;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -223,6 +224,28 @@ public class ListViewReadParityTests
                 new RecapPeriodReader(repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), localTime),
                 new SeriesRankingLookup(db), new AnimeThemesReads(db), localTime);
             return await service.GetWrappedAsync(currentYear);
+        });
+
+        Assert.True(lean.Result.AnimeCount > 0);
+        AssertParity(lean, full);
+    }
+
+    // And the year's story (redesign-wrapped-data), which reads my whole list for its
+    // seasons and its pictures too.
+    [Fact]
+    public async Task WrappedStoryReadIsUnaffectedByTheLeanProjection()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var currentYear = DateOnly.FromDateTime(now.UtcDateTime).Year;
+
+        var (lean, full) = await RunBothAsync(now, async (db, repo, _, _) =>
+        {
+            var localTime = new FakeBroadcastLocalTimeConverter();
+            var service = new WrappedStoryService(
+                new RecapPeriodReader(repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), localTime),
+                new ActivityLogRepository(db), new SeasonRepository(db), new AnimeMetadataRepository(db), new SeriesRankingLookup(db),
+                TmdbTestData.ArtworkService(db, new FakeTmdbClient()), new AnimeThemesReads(db), localTime);
+            return await service.GetStoryAsync(currentYear, hideScores: false);
         });
 
         Assert.True(lean.Result.AnimeCount > 0);

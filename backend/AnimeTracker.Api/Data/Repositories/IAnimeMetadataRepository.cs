@@ -20,6 +20,16 @@ public interface IAnimeMetadataRepository
     /// fields a search results card renders (design.md D7), for the results
     /// page's fallback when the live MAL search fails.</summary>
     Task<List<AnimeSearchFallbackProjection>> GetSearchFallbackIndexAsync(CancellationToken ct = default);
+
+    /// <summary>Every picture MyAnimeList publishes of each of the given anime, in its order.
+    /// An anime they were never fetched for is absent. For a year's Wrapped
+    /// (redesign-wrapped-data design.md D3): the list's own read leaves them out, since no
+    /// page that shows the whole list uses them.</summary>
+    async Task<Dictionary<int, List<string>>> GetPictureUrlsAsync(
+        IReadOnlyCollection<int> animeIds, CancellationToken ct = default) =>
+        (await GetAllAsync(ct))
+            .Where(a => animeIds.Contains(a.Id) && a.PictureUrls is not null)
+            .ToDictionary(a => a.Id, a => a.PictureUrls!);
 }
 
 /// <summary><see cref="Studios"/> is the stored list as it is (null when never given). It is a

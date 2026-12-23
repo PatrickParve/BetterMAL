@@ -178,4 +178,112 @@ public class ActivityLogRepositoryTests
 
         Assert.Equal([first.Id, second.Id, third.Id], rows.Select(r => r.Id));
     }
+
+    // --- When the log began, and what it says of rewatches (redesign-wrapped-data tasks.md 1.1) ---
+
+    private static readonly DateTimeOffset InThePeriod = new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset AfterThePeriod = new(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
+
+    // Every kind of row the log can hold, for two anime that are asked for (1, 2) and one
+    // that isn't (3), stored in no order. The rows that say an anime is being rewatched
+    // are 4, 6, 9, 11 and 12.
+    private static List<ActivityLog> RewatchLog()
+    {
+        static ActivityLog Row(int id, int animeId, DateTimeOffset at, ActivityChangeType type, string? detail) =>
+            new() { Id = id, AnimeId = animeId, Timestamp = at, ChangeType = type, ChangeDetail = detail };
+        return
+        [
+            Row(12, 1, AfterThePeriod, ActivityChangeType.RewatchCountChanged, "Rewatch count 6"),
+            Row(11, 2, AfterThePeriod.AddDays(-1), ActivityChangeType.StatusChanged, "Completed -> Rewatching"),
+            Row(1, 1, InThePeriod.AddDays(-5), ActivityChangeType.Added, "Added as Rewatching"),
+            Row(2, 1, InThePeriod.AddDays(-4), ActivityChangeType.ScoreChanged, "Score 9"),
+            Row(3, 1, InThePeriod.AddDays(-3), ActivityChangeType.EpisodeIncremented, "Episode 12"),
+            Row(9, 1, InThePeriod, ActivityChangeType.StatusChanged, "OnHold -> Rewatching"), // the second of one instant
+            Row(4, 1, InThePeriod, ActivityChangeType.RewatchCountChanged, "Rewatch count 5"), // the first of it
+            Row(5, 3, InThePeriod.AddHours(1), ActivityChangeType.StatusChanged, "Completed -> Rewatching"),
+            Row(7, 3, InThePeriod.AddHours(1), ActivityChangeType.RewatchCountChanged, "Rewatch count 1"),
+            Row(6, 2, InThePeriod.AddHours(-1), ActivityChangeType.StatusChanged, "Completed -> Rewatching"),
+            Row(8, 2, InThePeriod.AddHours(2), ActivityChangeType.StatusChanged, "Rewatching -> Completed"),
+            Row(10, 2, InThePeriod.AddHours(3), ActivityChangeType.StatusChanged, "Completed -> Watching"),
+            Row(13, 2, InThePeriod.AddHours(4), ActivityChangeType.Completed, "Completed"),
+            Row(14, 2, InThePeriod.AddHours(5), ActivityChangeType.StatusChanged, null),
+            Row(15, 2, InThePeriod.AddHours(6), ActivityChangeType.StartDateChanged, "Start date 2026-08-01"),
+            Row(16, 2, InThePeriod.AddHours(7), ActivityChangeType.FinishDateChanged, "Finish date 2026-08-01"),
+            Row(17, 2, InThePeriod.AddHours(8), ActivityChangeType.Removed, "Removed from list"),
+        ];
+    }
+
+    private static async Task<AnimeTrackerDbContext> SeedRewatchLogAsync()
+    {
+        var db = CreateDb();
+        db.AnimeMetadata.AddRange(Enumerable.Range(1, 3).Select(id => new AnimeMetadata { Id = id, Title = $"Anime {id}" }));
+        db.ActivityLogs.AddRange(RewatchLog());
+        await db.SaveChangesAsync();
+        return db;
+    }
+
+    [Fact]
+    public async Task AnEmptyLogHasNoFirstTimestamp()
+    {
+        using var db = CreateDb();
+
+        Assert.Null(await new ActivityLogRepository(db).GetFirstTimestampAsync());
+    }
+
+    [Fact]
+    public async Task TheFirstTimestampIsTheEarliestRecordsWhateverItsKind()
+    {
+        using var db = await SeedRewatchLogAsync();
+
+        Assert.Equal(InThePeriod.AddDays(-5), await new ActivityLogRepository(db).GetFirstTimestampAsync()); // an Added row
+    }
+
+    [Fact]
+    public async Task RewatchRecordsAreTheAskedAnimesMovesToRewatchingAndCountsOldestFirst()
+    {
+        using var db = await SeedRewatchLogAsync();
+
+        var rows = await new ActivityLogRepository(db).GetRewatchRecordsAsync([1, 2]);
+
+        // 4 before 9: rows of one instant come in the order they were stored. 11 and 12 are
+        // from after the 2026 period. Nothing of anime 3, and no other kind of row.
+        Assert.Equal([6, 4, 9, 11, 12], rows.Select(r => r.Id));
+        Assert.Equal(
+            ["Completed -> Rewatching", "Rewatch count 5", "OnHold -> Rewatching", "Completed -> Rewatching", "Rewatch count 6"],
+            rows.Select(r => r.ChangeDetail));
+    }
+
+    [Fact]
+    public async Task AskingForNoAnimeGivesNoRewatchRecord()
+    {
+        using var db = await SeedRewatchLogAsync();
+
+        Assert.Empty(await new ActivityLogRepository(db).GetRewatchRecordsAsync([]));
+    }
+
+    [Fact]
+    public async Task ADoubleThatHandsOutTheWholeLogAnswersBothReadsAsTheRepositoryDoes()
+    {
+        // The interface's default implementations, which the test doubles use.
+        using var db = await SeedRewatchLogAsync();
+        var repository = new ActivityLogRepository(db);
+        IActivityLogRepository wholeLog = new WholeLogOnly(RewatchLog().OrderBy(l => l.Timestamp).ThenBy(l => l.Id).ToList());
+
+        Assert.Equal(await repository.GetFirstTimestampAsync(), await wholeLog.GetFirstTimestampAsync());
+        Assert.Equal(
+            (await repository.GetRewatchRecordsAsync([1, 2])).Select(r => r.Id),
+            (await wholeLog.GetRewatchRecordsAsync([1, 2])).Select(r => r.Id));
+        Assert.Null(await ((IActivityLogRepository)new WholeLogOnly([])).GetFirstTimestampAsync());
+    }
+
+    private sealed class WholeLogOnly(List<ActivityLog> oldestFirst) : IActivityLogRepository
+    {
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => Task.FromResult(oldestFirst);
+        public Task<List<ActivityLog>> GetRecentAsync(int count, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) =>
+            throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
+            throw new NotImplementedException();
+    }
 }

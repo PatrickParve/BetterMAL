@@ -55,6 +55,7 @@ public class TransferImportRunnerTests
         // What ArtworkSelectionService needs to check a TMDB choice: the real
         // TMDB artwork service over the same database, with a fake client.
         services.AddSingleton<ITmdbClient>(new FakeTmdbClient());
+        services.AddSingleton<TmdbRequestPacer>();
         services.AddSingleton<RefreshGate>();
         services.AddSingleton(Options.Create(new TmdbOptions()));
         services.AddSingleton<ICustomIdMappings>(new FakeCustomIdMappings());
@@ -71,7 +72,8 @@ public class TransferImportRunnerTests
         FakeMetadataRefreshService metadata, FakeSeriesService series, FakePictureRefreshService pictures,
         ITmdbArtworkService? tmdb = null, IInterceptor? applyInterceptor = null)
     {
-        tmdb ??= new TmdbArtworkService(db, new FakeTmdbClient(), new RefreshGate(), Options.Create(new TmdbOptions()), TestIdMappings.Resolver(db));
+        tmdb ??= new TmdbArtworkService(
+            db, new FakeTmdbClient(), new TmdbRequestPacer(), new RefreshGate(), Options.Create(new TmdbOptions()), TestIdMappings.Resolver(db));
         return new(db, CreateScopeFactory(dbName, applyInterceptor), metadata, series,
             new ArtworkSelectionService(db, new FakeAnimeSearchIndex(), tmdb),
             pictures, tmdb, new TopAnimeSelectionRepository(db), new RefreshGate());

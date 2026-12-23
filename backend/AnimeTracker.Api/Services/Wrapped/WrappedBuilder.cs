@@ -39,16 +39,11 @@ public static class WrappedBuilder
     /// <summary>A rewatch is a rewatched favourite when scored this high or higher.</summary>
     public const int RewatchedFavouriteMinimumScore = 8;
 
-    /// <summary>The Longest streak slide needs a streak of this many days or more.</summary>
-    public const int LongestStreakMinimumDays = 2;
-
     /// <summary>The Longest streak slide shows this many of the streak's anime.</summary>
     public const int LongestStreakAnimeCount = 3;
 
     /// <summary>The genre slides' genres, in slide order, as MyAnimeList names them.</summary>
     public static readonly IReadOnlyList<string> FavouriteGenres = ["Romance", "Action", "Isekai", "Fantasy", "Drama"];
-
-    private const string RewatchStartSuffix = "-> Rewatching";
 
     public static WrappedDto Build(
         RecapPeriodData data, SeriesRankingIndex seriesIndex, IBroadcastLocalTimeConverter localTimeConverter)
@@ -62,15 +57,15 @@ public static class WrappedBuilder
         // design.md D6/D7: each anime's time in the period, by the very figure the
         // recap's stat block sums, so Hours watched, the opening's pictures and the top
         // series all read one number.
-        var periodTime = included.ToDictionary(e => e.AnimeId, e => PeriodTimeOf(e, data));
+        var periodTime = included.ToDictionary(e => e.AnimeId, e => WrappedPeriodFigures.PeriodTimeOf(e, data));
 
         // Hours watched and the hot takes: the recap's stat block over the period. The
         // Wrapped has no Currently watching figure, so no aired set is passed.
         var stats = RecapStatsBuilder.Build(included, data.WholeList, [], data.WatchLog, data.Filter);
 
         // design.md D4: the picks are the scored first watches, in my ranking's order.
-        var rewatchStartIds = RewatchStartIds(data.LogRows);
-        var picks = InRankOrder(
+        var rewatchStartIds = WrappedPeriodFigures.RewatchStartIds(data.LogRows);
+        var picks = WrappedPeriodFigures.InRankOrder(
                 included.Where(e => e.MyScore is not null && IsFirstWatch(e, period, rewatchStartIds)), snapshot)
             .ToList();
 
@@ -86,7 +81,10 @@ public static class WrappedBuilder
             stats.TimeSpentSeconds > 0
                 ? new WrappedHoursDto(stats.TimeSpentSeconds, stats.EpisodesWatched, stats.MoviesWatched)
                 : null,
-            TopSeries(included, periodTime, seriesIndex),
+            WrappedPeriodFigures.TopSeries(included, periodTime, seriesIndex) is { } series
+                ? new WrappedTopSeriesDto(
+                    series.Title, series.EnglishTitle, series.PictureUrl, series.Seconds, series.Episodes, series.AnimeIds)
+                : null,
             BusiestDay(watchingDays, includedById),
             LongestStreak(watchingDays, includedById, snapshot),
             // Most-watched order, whole: an unscored studio or genre can lead it.
@@ -121,24 +119,6 @@ public static class WrappedBuilder
         return entry.Status != WatchStatus.Rewatching && !rewatchStartIds.Contains(entry.AnimeId);
     }
 
-    /// <summary>The anime the given log rows move to Rewatching. "Rewatching -> Completed"
-    /// is never logged, so the start of a rewatch is its only dated signal.</summary>
-    public static HashSet<int> RewatchStartIds(IEnumerable<ActivityLog> logRows) =>
-        logRows
-            .Where(row => row.ChangeType == ActivityChangeType.StatusChanged
-                && row.ChangeDetail?.EndsWith(RewatchStartSuffix, StringComparison.Ordinal) == true)
-            .Select(row => row.AnimeId)
-            .ToHashSet();
-
-    // The period's seconds and episodes of one anime, both from the one figure. A film is
-    // one episode a viewing, so it counts in a series' episodes as in its time (the
-    // user's word, 2026-12-13); only Hours watched lists films apart.
-    private static (long Seconds, int Episodes) PeriodTimeOf(UserAnimeEntry entry, RecapPeriodData data)
-    {
-        var figure = RecapStatsBuilder.EntryEpisodeFigure(entry, data.Filter, data.WatchLog);
-        return ((long)figure * WatchMath.EpisodeSeconds(entry.Anime), figure);
-    }
-
     // design.md D7: by time, not rank, so the opening never names the #1 before its reveal.
     private static List<WrappedAnimeDto> OpeningPictures(
         List<UserAnimeEntry> included, Dictionary<int, (long Seconds, int Episodes)> periodTime,
@@ -151,33 +131,6 @@ public static class WrappedBuilder
             .Take(OpeningPictureCount)
             .Select(e => ToAnime(e, snapshot))
             .ToList();
-
-    private sealed record SeriesCandidate(
-        int Id, string Title, string? EnglishTitle, string? PictureUrl, long Seconds, int Episodes, List<int> AnimeIds);
-
-    // design.md D6: every stored series whose main line has period time, plus every anime
-    // of the period with no stored series as a series of its own. The most time wins, and
-    // equal times go to the title.
-    private static WrappedTopSeriesDto? TopSeries(
-        List<UserAnimeEntry> included, Dictionary<int, (long Seconds, int Episodes)> periodTime,
-        SeriesRankingIndex seriesIndex)
-    {
-        var stored = seriesIndex
-            .PeriodTimeSeries(animeId => periodTime.GetValueOrDefault(animeId))
-            .Select(s => new SeriesCandidate(s.SeriesId, s.Title, s.EnglishTitle, s.PictureUrl, s.Seconds, s.Episodes, s.AnimeIds));
-        var alone = included
-            .Where(e => !seriesIndex.HasSeries(e.AnimeId) && periodTime[e.AnimeId].Seconds > 0)
-            .Select(e => new SeriesCandidate(
-                e.AnimeId, e.Anime.Title, e.Anime.EnglishTitle, e.Anime.PictureUrl,
-                periodTime[e.AnimeId].Seconds, periodTime[e.AnimeId].Episodes, [e.AnimeId]));
-
-        return stored.Concat(alone)
-            .OrderByDescending(c => c.Seconds)
-            .ThenBy(c => c.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(c => c.Id)
-            .Select(c => new WrappedTopSeriesDto(c.Title, c.EnglishTitle, c.PictureUrl, c.Seconds, c.Episodes, c.AnimeIds))
-            .FirstOrDefault();
-    }
 
     // The watching days' first top day, with every one of its anime, in the day's order.
     private static WrappedBusiestDayDto? BusiestDay(
@@ -202,7 +155,7 @@ public static class WrappedBuilder
     private static WrappedStreakDto? LongestStreak(
         RecapWatchingDaysDto? watchingDays, Dictionary<int, UserAnimeEntry> includedById, AnimeRankingSnapshot snapshot)
     {
-        if (watchingDays is null || watchingDays.LongestStreak.Days < LongestStreakMinimumDays)
+        if (watchingDays is null || watchingDays.LongestStreak.Days < WrappedPeriodFigures.LongestStreakMinimumDays)
             return null;
 
         var streak = watchingDays.LongestStreak;
@@ -260,19 +213,11 @@ public static class WrappedBuilder
     // completed in it, so a move to Rewatching with nothing watched is not a rewatch.
     private static List<WrappedAnimeDto> RewatchedFavourites(
         List<UserAnimeEntry> included, HashSet<int> rewatchStartIds, AnimeRankingSnapshot snapshot) =>
-        InRankOrder(
+        WrappedPeriodFigures.InRankOrder(
                 included.Where(e => rewatchStartIds.Contains(e.AnimeId) && e.MyScore >= RewatchedFavouriteMinimumScore),
                 snapshot)
             .Select(e => ToAnime(e, snapshot))
             .ToList();
-
-    // My ranking's order: a higher score first, my hand order within a score, then the
-    // title as the last resort for an anime the ranking does not place.
-    private static IEnumerable<UserAnimeEntry> InRankOrder(IEnumerable<UserAnimeEntry> entries, AnimeRankingSnapshot snapshot) =>
-        entries
-            .OrderBy(e => GroupRanking.RankKey(snapshot, e.AnimeId))
-            .ThenBy(e => e.Anime.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.AnimeId);
 
     private static WrappedAnimeDto ToAnime(UserAnimeEntry entry, AnimeRankingSnapshot snapshot) =>
         new(entry.AnimeId, entry.Anime.Title, entry.Anime.EnglishTitle, entry.Anime.PictureUrl,

@@ -58,4 +58,19 @@ public class ActivityLogRepository(AnimeTrackerDbContext db) : IActivityLogRepos
             // See the comment on the same ordering, reversed, in GetRecentAsync.
             .ThenBy(l => l.Id)
             .ToListAsync(ct);
+
+    // Nullable, so an empty log gives null instead of failing.
+    public Task<DateTimeOffset?> GetFirstTimestampAsync(CancellationToken ct = default) =>
+        db.ActivityLogs.AsNoTracking().MinAsync(l => (DateTimeOffset?)l.Timestamp, ct);
+
+    public Task<List<ActivityLog>> GetRewatchRecordsAsync(IReadOnlyCollection<int> animeIds, CancellationToken ct = default) =>
+        db.ActivityLogs.AsNoTracking()
+            .Where(l => animeIds.Contains(l.AnimeId)
+                && (l.ChangeType == ActivityChangeType.RewatchCountChanged
+                    || (l.ChangeType == ActivityChangeType.StatusChanged
+                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith("-> Rewatching"))))
+            .OrderBy(l => l.Timestamp)
+            // See the comment on the same ordering, reversed, in GetRecentAsync.
+            .ThenBy(l => l.Id)
+            .ToListAsync(ct);
 }

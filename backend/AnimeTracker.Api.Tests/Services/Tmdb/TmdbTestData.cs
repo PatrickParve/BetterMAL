@@ -22,12 +22,13 @@ internal static class TmdbTestData
     public static readonly TimeSpan Fresh = TimeSpan.FromDays(1);
 
     // custom: the entries of the custom id mapping (design.md D19), none unless
-    // a test is about them.
+    // a test is about them. pacer: the pace of the requests, on a clock that
+    // skips its waits unless a test is about it.
     public static TmdbArtworkService ArtworkService(
         AnimeTrackerDbContext db, FakeTmdbClient client, string apiKey = "test-key", RefreshGate? gate = null,
-        ICustomIdMappings? custom = null) =>
-        new(db, client, gate ?? new RefreshGate(), Microsoft.Extensions.Options.Options.Create(new TmdbOptions { ApiKey = apiKey }),
-            TestIdMappings.Resolver(db, custom));
+        ICustomIdMappings? custom = null, TmdbRequestPacer? pacer = null) =>
+        new(db, client, pacer ?? new TmdbRequestPacer(new SkippingClock()), gate ?? new RefreshGate(),
+            Microsoft.Extensions.Options.Options.Create(new TmdbOptions { ApiKey = apiKey }), TestIdMappings.Resolver(db, custom));
 
     public static async Task SeedAsync(DbContextOptions<AnimeTrackerDbContext> options, Action<AnimeTrackerDbContext> seed)
     {

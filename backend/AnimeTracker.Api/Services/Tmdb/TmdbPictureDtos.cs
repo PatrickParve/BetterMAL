@@ -42,3 +42,16 @@ public record AnimeTmdbPicturesDto(bool Configured, bool HasMapping, List<TmdbSc
 /// the franchise's sets are due — never fetched, or last fetched more than 30
 /// days ago — and 0 while no API key is configured.</summary>
 public record SeriesTmdbPicturesDto(bool Configured, bool HasMapping, List<TmdbLanguageGroupDto> Languages, int PendingCount);
+
+/// <summary>What is stored of one anime's TMDB pictures, for a year's Wrapped
+/// (redesign-wrapped-data design.md D3). Not a DTO of its own: the Wrapped's story
+/// drops and cuts from both lists, and each names a file once, at its first place.
+/// <c>Show</c> is where its landscapes come from: "tv/1234", or "movie/1234", its
+/// first film, when it has no show. <c>Posters</c> are its season's, then its films',
+/// then its show's, each in TMDB's order (D8). <c>Backdrops</c> come best first (D9):
+/// without text, then ja, then en; among these the ones wide enough for a big screen
+/// first; then its films' before its show's; then TMDB's order. <c>NeverFetched</c>
+/// is its sets nothing is stored of, in fetch order, and empty while no API key is
+/// configured, as a series' <c>PendingCount</c> is 0: there is nothing to fetch.</summary>
+public record StoredTmdbPictures(
+    string Show, List<TmdbPictureDto> Posters, List<TmdbPictureDto> Backdrops, List<TmdbSetKey> NeverFetched);

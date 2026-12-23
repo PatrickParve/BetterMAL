@@ -20,7 +20,17 @@ public static class ActivityDetail
 
     public static string Score(int? score) => score is { } value ? $"Score {value}" : "Score cleared";
 
-    public static string RewatchCount(int rewatchCount) => $"Rewatch count {rewatchCount}";
+    private const string RewatchCountPrefix = "Rewatch count ";
+
+    public static string RewatchCount(int rewatchCount) => $"{RewatchCountPrefix}{rewatchCount}";
+
+    /// <summary>The count a <see cref="RewatchCount"/> detail gives, or null when the detail
+    /// is any other.</summary>
+    public static int? ParseRewatchCount(string? detail) =>
+        detail?.StartsWith(RewatchCountPrefix, StringComparison.Ordinal) == true
+        && int.TryParse(detail[RewatchCountPrefix.Length..], out var rewatchCount)
+            ? rewatchCount
+            : null;
 
     public static string StartDate(DateOnly? date) => date is { } value ? $"Start date {value:yyyy-MM-dd}" : "Start date cleared";
 

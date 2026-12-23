@@ -66,6 +66,22 @@ public class SeasonRepository(AnimeTrackerDbContext db) : ISeasonRepository
         return new SeasonHorizonInputs(resultPoints, latest);
     }
 
+    public async Task<Dictionary<int, (int Year, string Season)>> GetSeasonsOfAsync(
+        IReadOnlyCollection<int> animeIds, CancellationToken ct = default)
+    {
+        var listings = await db.SeasonAnimeListings.AsNoTracking()
+            .Where(l => animeIds.Contains(l.AnimeId))
+            .Select(l => new { l.AnimeId, l.Year, l.Season })
+            .ToListAsync(ct);
+
+        // The earliest is found here and not in SQL, for the reason GetHorizonInputsAsync
+        // gives: the season order is SeasonCalendar's, and by name fall comes before winter.
+        return listings
+            .GroupBy(l => l.AnimeId)
+            .Select(g => g.MinBy(l => SeasonCalendar.GetSeasonPointIndex(l.Year, l.Season))!)
+            .ToDictionary(l => l.AnimeId, l => (l.Year, l.Season));
+    }
+
     public Task<List<SeasonAnimeItem>> GetListingAsync(
         int year, string season, bool hideHentai, CancellationToken ct = default) =>
         GetListingAsync([(year, season)], hideHentai, ct);

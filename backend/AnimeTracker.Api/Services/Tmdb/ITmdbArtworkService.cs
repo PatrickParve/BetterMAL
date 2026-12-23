@@ -47,6 +47,15 @@ public interface ITmdbArtworkService
     /// validating a series choice against.</summary>
     Task<IReadOnlyList<string>> GetSeriesOptionUrlsAsync(int seriesId, CancellationToken ct = default);
 
+    /// <summary>The stored pictures of many anime at once, for a year's Wrapped
+    /// (redesign-wrapped-data design.md D3), in the orders <see
+    /// cref="StoredTmdbPictures"/> gives. Cache only: a set is used however old it is.
+    /// An anime with no TMDB id is absent, and the number of queries doesn't depend on
+    /// how many anime are asked for. Says nothing about my list: that is the caller's
+    /// business.</summary>
+    Task<Dictionary<int, StoredTmdbPictures>> GetStoredPicturesAsync(
+        IReadOnlyCollection<int> animeIds, CancellationToken ct = default);
+
     /// <summary>Fetches the anime's due sets from TMDB, or every one of them
     /// when <paramref name="force"/> is set ("Refresh data" and
     /// device-transfer, design.md D14, D15). A no-op when no key is configured
@@ -62,4 +71,14 @@ public interface ITmdbArtworkService
     /// due, which the next visit picks up. Not limited to my list. A no-op,
     /// returning 0, when no key is configured.</summary>
     Task<int> RefreshSeriesAsync(int seriesId, int budget, bool force, CancellationToken ct = default);
+
+    /// <summary>Fetches up to <paramref name="budget"/> of the sets given, which a year's
+    /// Wrapped could use and which were never fetched (<see
+    /// cref="StoredTmdbPictures.NeverFetched"/>), in their order (redesign-wrapped-data
+    /// design.md D10). Several requests are under way at once, at the pace <see
+    /// cref="TmdbRequestPacer"/> keeps, and <see
+    /// cref="TmdbArtworkService.FailuresBeforeGivingUp"/> failures in a row end it. Returns how
+    /// many of the sets still were never fetched. A no-op, returning 0, when no key is
+    /// configured.</summary>
+    Task<int> FetchNeverFetchedAsync(IReadOnlyList<TmdbSetKey> keys, int budget, CancellationToken ct = default);
 }

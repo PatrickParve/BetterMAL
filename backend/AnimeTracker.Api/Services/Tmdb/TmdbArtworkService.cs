@@ -16,6 +16,7 @@ namespace AnimeTracker.Api.Services.Tmdb;
 public class TmdbArtworkService(
     AnimeTrackerDbContext db,
     ITmdbClient client,
+    TmdbRequestPacer pacer,
     RefreshGate refreshGate,
     IOptions<TmdbOptions> options,
     IAnimeIdMappingResolver idMappings) : ITmdbArtworkService
@@ -33,9 +34,26 @@ public class TmdbArtworkService(
     /// visits (design.md D10).</summary>
     public const int SeriesFetchBudget = 20;
 
+    /// <summary>The most sets a Wrapped's follow-up fetches (redesign-wrapped-data design.md
+    /// D10): enough for a year of about 350 anime in one go, in ten seconds.</summary>
+    public const int WrappedFetchBudget = 300;
+
+    /// <summary>A Wrapped's follow-up ends after this many failures in a row, so a wrong key or
+    /// a dead line doesn't cost hundreds of requests.</summary>
+    public const int FailuresBeforeGivingUp = 5;
+
+    /// <summary>A backdrop at least this wide can fill a big screen. A Wrapped's landscapes
+    /// put those before narrower ones, however well rated these are (redesign-wrapped-data
+    /// design.md D9).</summary>
+    public const int WideBackdropWidth = 1800;
+
     // The fixed orders every group is built in (design.md D11).
     private static readonly string?[] LanguageOrder = [null, "ja", "en"];
     private static readonly TmdbImageKind[] KindOrder = [TmdbImageKind.Poster, TmdbImageKind.Backdrop];
+
+    // The fetches of one scope share its DbContext, which does one thing at a time. A Wrapped's
+    // requests overlap, so what reads and writes the database around them takes turns.
+    private readonly SemaphoreSlim _databaseTurn = new(1, 1);
 
     // --- Read side: cache only, no network ---
 
@@ -77,6 +95,19 @@ public class TmdbArtworkService(
         .Select(picture => picture.Url)
         .ToList();
 
+    public async Task<Dictionary<int, StoredTmdbPictures>> GetStoredPicturesAsync(
+        IReadOnlyCollection<int> animeIds, CancellationToken ct = default)
+    {
+        var scopesByAnime = (await idMappings.FindManyAsync(animeIds, ct))
+            .Where(mapping => HasTmdbId(mapping.Value))
+            .ToDictionary(mapping => mapping.Key, mapping => TmdbAnimeScopes.For(mapping.Value));
+
+        // The sets of every anime at once: one query per store, however many anime.
+        var keys = scopesByAnime.Values.SelectMany(scopes => scopes.Keys).Distinct().ToList();
+        var sets = await LoadSetsAsync(keys, includeImages: true, ct);
+        return scopesByAnime.ToDictionary(anime => anime.Key, anime => StoredPicturesOf(anime.Value, sets));
+    }
+
     // --- Fetch side ---
 
     public async Task RefreshAnimeAsync(int animeId, bool force, CancellationToken ct = default)
@@ -103,6 +134,35 @@ public class TmdbArtworkService(
         return due.Count - toFetch.Count;
     }
 
+    public async Task<int> FetchNeverFetchedAsync(
+        IReadOnlyList<TmdbSetKey> keys, int budget, CancellationToken ct = default)
+    {
+        if (!options.Value.IsConfigured)
+            return 0;
+
+        var remaining = keys.Count;
+        var failuresInARow = 0;
+
+        // Read one key at a time, as a request's turn comes, so it ends when TMDB stops answering.
+        var whileTmdbAnswers = keys.Take(budget).TakeWhile(_ => Volatile.Read(ref failuresInARow) < FailuresBeforeGivingUp);
+        await Parallel.ForEachAsync(
+            whileTmdbAnswers,
+            new ParallelOptions { MaxDegreeOfParallelism = TmdbRequestPacer.MostUnderWay, CancellationToken = ct },
+            async (key, token) =>
+            {
+                if (await FetchAsync(key, force: false, token))
+                {
+                    Interlocked.Decrement(ref remaining);
+                    Volatile.Write(ref failuresInARow, 0);
+                }
+                else
+                {
+                    Interlocked.Increment(ref failuresInARow);
+                }
+            });
+        return remaining;
+    }
+
     private async Task FetchAllAsync(IEnumerable<TmdbSetKey> keys, bool force, CancellationToken ct)
     {
         foreach (var key in keys)
@@ -116,42 +176,58 @@ public class TmdbArtworkService(
     /// came back. Dueness is checked again inside the lock, so a page that
     /// queued behind another fetch of this same set finds it fresh and makes no
     /// request of its own (spec: "Two pages, one request"). A forced fetch
-    /// skips that check: it asks for the set whatever its age.</summary>
-    private async Task FetchAsync(TmdbSetKey key, bool force, CancellationToken ct)
+    /// skips that check: it asks for the set whatever its age. Returns whether
+    /// TMDB has answered for the set, now or while this waited: false when the
+    /// request failed.</summary>
+    private async Task<bool> FetchAsync(TmdbSetKey key, bool force, CancellationToken ct)
     {
         using (await refreshGate.LockAsync(key.GateKey, ct))
         {
             if (!force && !await IsDueAsync(key, ct))
-                return;
+                return true;
 
-            var result = key.Scope switch
-            {
-                TmdbScope.Series => await client.GetTvImagesAsync(key.Id, ct),
-                TmdbScope.Season => await client.GetSeasonImagesAsync(key.Id, key.SeasonNumber, ct),
-                _ => await client.GetMovieImagesAsync(key.Id, ct),
-            };
+            var result = await pacer.RunAsync(
+                () => key.Scope switch
+                {
+                    TmdbScope.Series => client.GetTvImagesAsync(key.Id, ct),
+                    TmdbScope.Season => client.GetSeasonImagesAsync(key.Id, key.SeasonNumber, ct),
+                    _ => client.GetMovieImagesAsync(key.Id, ct),
+                },
+                ct);
 
             switch (result)
             {
                 case TmdbImagesResult.Images images:
                     await StoreAsync(key, ToStoredImages(images), ct);
-                    break;
+                    return true;
 
                 // TMDB does not know the id: an answer, so the set is recorded
                 // as fetched and empty and is not asked for again for 30 days.
                 case TmdbImagesResult.NotFound:
                     await StoreAsync(key, [], ct);
-                    break;
+                    return true;
 
                 // Failed: the client has logged why. The set is left as it
                 // was, whether never fetched or still holding its previous
                 // images, so a later visit retries it.
+                default:
+                    return false;
             }
         }
     }
 
-    private async Task<bool> IsDueAsync(TmdbSetKey key, CancellationToken ct) =>
-        DueKeys([key], await LoadSetsAsync([key], includeImages: false, ct)).Count > 0;
+    private async Task<bool> IsDueAsync(TmdbSetKey key, CancellationToken ct)
+    {
+        await _databaseTurn.WaitAsync(ct);
+        try
+        {
+            return DueKeys([key], await LoadSetsAsync([key], includeImages: false, ct)).Count > 0;
+        }
+        finally
+        {
+            _databaseTurn.Release();
+        }
+    }
 
     // --- Writing a set ---
 
@@ -189,6 +265,7 @@ public class TmdbArtworkService(
     /// set.</summary>
     private async Task StoreAsync(TmdbSetKey key, IReadOnlyList<StoredImage> images, CancellationToken ct)
     {
+        await _databaseTurn.WaitAsync(ct);
         var now = DateTimeOffset.UtcNow;
         try
         {
@@ -237,6 +314,7 @@ public class TmdbArtworkService(
             // retry. Only TMDB's own entities are detached: the context is
             // shared with whatever page or action asked for the fetch.
             DetachCachedEntities();
+            _databaseTurn.Release();
         }
     }
 
@@ -424,6 +502,40 @@ public class TmdbArtworkService(
         }
 
         return groups;
+    }
+
+    /// <summary>One anime's stored pictures in the orders <see cref="StoredTmdbPictures"/>
+    /// gives. Its scopes name at least one TMDB id.</summary>
+    private StoredTmdbPictures StoredPicturesOf(
+        TmdbAnimeScopes scopes, IReadOnlyDictionary<TmdbSetKey, CachedSet> sets)
+    {
+        List<TmdbSetKey> filmsThenShow = [.. scopes.Movie];
+        if (scopes.Series is { } show)
+            filmsThenShow.Add(show);
+        List<TmdbSetKey> seasonFirst = scopes.Season is { } season ? [season, .. filmsThenShow] : filmsThenShow;
+
+        IEnumerable<TmdbImageBase> Stored(IEnumerable<TmdbSetKey> keys, TmdbImageKind kind) => keys
+            .Where(sets.ContainsKey)
+            .SelectMany(key => sets[key].Images.Where(image => image.Kind == kind).OrderBy(image => image.Position));
+
+        // A show's poster is often its season's too: the file is given once, where it
+        // comes first.
+        static List<TmdbPictureDto> Pictures(IEnumerable<TmdbImageBase> images) => images
+            .DistinctBy(image => image.FilePath)
+            .Select(image => new TmdbPictureDto(TmdbImageUrl.Original(image.FilePath), image.Kind, image.Width, image.Height))
+            .ToList();
+
+        // Sorting keeps the order of equals: the films' before the show's, and TMDB's own
+        // inside a set.
+        var bestFirst = Stored(filmsThenShow, TmdbImageKind.Backdrop)
+            .OrderBy(image => Array.IndexOf(LanguageOrder, image.Language))
+            .ThenBy(image => image.Width < WideBackdropWidth);
+
+        return new StoredTmdbPictures(
+            scopes.Series is { } tv ? $"tv/{tv.Id}" : $"movie/{scopes.Movie[0].Id}",
+            Pictures(Stored(seasonFirst, TmdbImageKind.Poster)),
+            Pictures(bestFirst),
+            options.Value.IsConfigured ? scopes.Keys.Where(key => !sets.ContainsKey(key)).ToList() : []);
     }
 
     /// <summary>A series' franchise keys (design.md D8), and whether any member

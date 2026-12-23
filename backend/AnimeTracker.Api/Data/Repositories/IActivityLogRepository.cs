@@ -43,4 +43,26 @@ public interface IActivityLogRepository
     /// internal order (device-transfer). No <c>Include</c>: the export reads
     /// anime ids only, never anime metadata.</summary>
     Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default);
+
+    /// <summary>When the log began: the instant of its earliest record of any kind, or
+    /// null while it holds none. A year's Wrapped gives a month's episodes, and an anime's
+    /// rewatch count, only for a time the log covers (redesign-wrapped-data design.md
+    /// D3). The default implementation reads the whole log, so a test double need not
+    /// restate it; any implementation backed by a database MUST override it.</summary>
+    async Task<DateTimeOffset?> GetFirstTimestampAsync(CancellationToken ct = default) =>
+        (await GetAllOldestFirstAsync(ct)).FirstOrDefault()?.Timestamp;
+
+    /// <summary>What the log says of these anime being rewatched, oldest first (Timestamp,
+    /// then Id): every move to Rewatching and every <see
+    /// cref="ActivityChangeType.RewatchCountChanged"/> row. No end date, because a past
+    /// year's Wrapped has to see whether an anime was rewatched again after its period
+    /// (redesign-wrapped-data design.md D3/D6). The default implementation is as <see
+    /// cref="GetFirstTimestampAsync"/>'s.</summary>
+    async Task<List<ActivityLog>> GetRewatchRecordsAsync(IReadOnlyCollection<int> animeIds, CancellationToken ct = default) =>
+        (await GetAllOldestFirstAsync(ct))
+            .Where(l => animeIds.Contains(l.AnimeId)
+                && (l.ChangeType == ActivityChangeType.RewatchCountChanged
+                    || (l.ChangeType == ActivityChangeType.StatusChanged
+                        && l.ChangeDetail?.EndsWith("-> Rewatching", StringComparison.Ordinal) == true)))
+            .ToList();
 }

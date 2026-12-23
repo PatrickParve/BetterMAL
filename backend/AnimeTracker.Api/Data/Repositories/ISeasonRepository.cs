@@ -62,6 +62,11 @@ public interface ISeasonRepository
     /// has any SeasonAnimeListing row at all (null if nothing is cached
     /// yet).</summary>
     Task<SeasonHorizonInputs> GetHorizonInputsAsync(IReadOnlyCollection<(int Year, string Season)> points, CancellationToken ct = default);
+
+    /// <summary>The season MyAnimeList files each of these anime under, as the stored
+    /// listings hold it (redesign-wrapped-data design.md D3). An anime in several is given
+    /// its earliest one, and an anime in none is absent.</summary>
+    Task<Dictionary<int, (int Year, string Season)>> GetSeasonsOfAsync(IReadOnlyCollection<int> animeIds, CancellationToken ct = default);
 }
 
 public record SeasonHorizonPoint(int Year, string Season, DateTimeOffset? LastFetchedAt, bool HasListings);

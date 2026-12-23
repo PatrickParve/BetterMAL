@@ -5,7 +5,9 @@ using AnimeTracker.Api.Services.AnimeThemes;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Series;
+using AnimeTracker.Api.Services.Tmdb;
 using AnimeTracker.Api.Services.Wrapped;
+using AnimeTracker.Api.Tests.Services.Tmdb;
 using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Tests.Services.Wrapped;
@@ -90,6 +92,16 @@ internal static class WrappedKit
         ChangeDetail = detail,
     };
 
+    /// <summary>The row a rewatch count leaves when it is set. Watching a rewatch to its end
+    /// raises the count too, but leaves none.</summary>
+    public static ActivityLog CountSet(int animeId, DateTimeOffset at, int rewatchCount) => new()
+    {
+        AnimeId = animeId,
+        Timestamp = at,
+        ChangeType = ActivityChangeType.RewatchCountChanged,
+        ChangeDetail = $"Rewatch count {rewatchCount}",
+    };
+
     public static Task<RecapPeriodData> ReadAsync(
         int year, List<UserAnimeEntry> entries, List<ActivityLog>? logRows = null, List<int>? storedOrder = null) =>
         new RecapPeriodReader(
@@ -102,6 +114,32 @@ internal static class WrappedKit
         SeriesRankingIndex? series = null, int year = 2026) =>
         WrappedBuilder.Build(
             await ReadAsync(year, entries, logRows, storedOrder), series ?? SeriesRankingIndex.Empty, AppTime);
+
+    /// <summary>The facts of the 2026 story of the given list. The log began with the first
+    /// of its rows, unless told otherwise.</summary>
+    public static async Task<WrappedStoryFacts> FactsAsync(
+        List<UserAnimeEntry> entries, List<ActivityLog>? logRows = null, List<int>? storedOrder = null,
+        SeriesRankingIndex? series = null, int year = 2026, DateTimeOffset? logStart = null) =>
+        WrappedStoryFacts.Build(
+            await ReadAsync(year, entries, logRows, storedOrder), series ?? SeriesRankingIndex.Empty, AppTime,
+            logStart ?? logRows?.Min(row => (DateTimeOffset?)row.Timestamp));
+
+    /// <summary>What the 2026 story of the given list picks. The log began with the first of
+    /// its rows, unless told otherwise, no stored season list holds an anime and none has a
+    /// song.</summary>
+    public static async Task<WrappedStoryPicks> PicksAsync(
+        List<UserAnimeEntry> entries, List<ActivityLog>? logRows = null, List<int>? storedOrder = null,
+        SeriesRankingIndex? series = null, int year = 2026, DateTimeOffset? logStart = null,
+        Dictionary<int, (int Year, string Season)>? filedSeasons = null, int[]? animeWithSongs = null, bool hideScores = true)
+    {
+        IActivityLogRepository log = new ListLog(logRows ?? []);
+        var data = await ReadAsync(year, entries, logRows, storedOrder);
+        logStart ??= await log.GetFirstTimestampAsync();
+        return WrappedStoryPicks.Build(
+            data, WrappedStoryFacts.Build(data, series ?? SeriesRankingIndex.Empty, AppTime, logStart), filedSeasons ?? [],
+            await log.GetRewatchRecordsAsync(WrappedStoryFacts.FinishedIn(data).Select(e => e.AnimeId).ToList()),
+            logStart, (animeWithSongs ?? []).ToHashSet(), hideScores, AppTime);
+    }
 
     /// <summary>One stored series member, as <see cref="SeriesRankingLookup"/> projects it.
     /// Only what the period's series time reads is meaningful: the series, the anime, the
@@ -133,6 +171,33 @@ internal static class WrappedKit
         await db.SaveChangesAsync();
     }
 
+    /// <summary>A list whose 2026 story has every part. Anime 1 is its top show.</summary>
+    public static async Task SeedAYearAsync(AnimeTrackerDbContext db)
+    {
+        await SeedAsync(
+            db,
+            [
+                Entry(Anime(1, genres: ["Action"], studios: ["Bones"], malScore: 8.6), 10, WatchStatus.Completed, new DateOnly(2026, 2, 1), rewatchCount: 2),
+                Finished(Anime(2, genres: ["Action", "Drama"], studios: ["Bones"], airedFrom: new DateOnly(2026, 4, 9), malScore: 8.4), 9),
+                Finished(Anime(3, genres: ["Romance"], malScore: 8.3), 9),
+                Finished(Anime(4, genres: ["Action"], malScore: 8.5), 8),
+                Finished(Anime(5, mediaType: "movie", totalEpisodes: 1, malScore: 8.2), 8),
+                Finished(Anime(6, totalEpisodes: 60, malScore: 7.2), 7),
+                Finished(Anime(7, genres: ["Action"], malScore: 8.9), 3),
+                Finished(Anime(8, genres: ["Action"], malScore: 7.5), 7, new DateOnly(2026, 1, 15)),
+                Entry(Anime(9, malScore: 8.0), 8, WatchStatus.Completed, new DateOnly(2020, 2, 1)),
+                Entry(Anime(10, airedFrom: new DateOnly(2026, 1, 8), malScore: 7.8), 8, WatchStatus.Completed, new DateOnly(2027, 2, 1)),
+                Entry(Anime(11, malScore: 7.1), 7, WatchStatus.Completed, new DateOnly(2019, 2, 1)),
+            ],
+            [
+                Episodes(2, On(2026, 8, 1), 0, 9), Episodes(3, On(2026, 8, 1), 0, 2),
+                Episodes(2, On(2026, 8, 2), 9, 12),
+                StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1), 0, 2),
+            ]);
+        TmdbTestData.AddSeries(db, seriesId: 6, mainLine: [6]);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>The Wrapped's read as Program.cs wires it, over the real repositories,
     /// series lookup and catalogue reader, in the app's time zone.</summary>
     public static WrappedService ServiceOver(AnimeTrackerDbContext db) => new(
@@ -140,6 +205,24 @@ internal static class WrappedKit
             new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), AppTime),
         new SeriesRankingLookup(db),
         new AnimeThemesReads(db),
+        AppTime);
+
+    /// <summary>A story's read over the real repositories, series lookup, catalogue reader and
+    /// artwork service, whose TMDB client fails when it is asked for anything, unless a test
+    /// gives an artwork service of its own.</summary>
+    public static WrappedStoryService StoryServiceOver(
+        AnimeTrackerDbContext db, IAnimeThemesReads? themes = null, ITmdbArtworkService? artwork = null) => new(
+        new RecapPeriodReader(
+            new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), AppTime),
+        new ActivityLogRepository(db),
+        new SeasonRepository(db),
+        new AnimeMetadataRepository(db),
+        new SeriesRankingLookup(db),
+        artwork ?? TmdbTestData.ArtworkService(db, new FakeTmdbClient
+        {
+            BeforeAnswer = key => throw new InvalidOperationException($"TMDB was asked for {key}"),
+        }),
+        themes ?? new AnimeThemesReads(db),
         AppTime);
 
     /// <summary>My list, as the repository hands it out.</summary>
@@ -173,7 +256,8 @@ internal static class WrappedKit
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) =>
             throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
+            Task.FromResult(rows.OrderBy(l => l.Timestamp).ToList());
     }
 
     /// <summary>My stored hand order.</summary>
