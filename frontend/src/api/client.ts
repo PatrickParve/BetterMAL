@@ -73,7 +73,7 @@ import type {
   TransferImportStatusDto,
   UserAnimeEntryDto,
   UserAnimeEntryEditRequest,
-  WrappedDto,
+  WrappedStoryDto,
   WrappedYearDto,
   YearPageDto,
   YearRefreshResultDto,
@@ -425,10 +425,18 @@ export function getRecapAvailability(): Promise<RecapAvailabilityDto> {
   return fetchJson<RecapAvailabilityDto>('/api/recap/availability')
 }
 
-// A year's Wrapped (add-year-wrapped design.md D2), worked out from my list as it stands
-// when it is read. The server refuses a year outside the recap's own range with a 400.
-export function getWrapped(year: number): Promise<WrappedDto> {
-  return fetchJson<WrappedDto>(`/api/wrapped/${year}`)
+// What a year's Wrapped tells (redesign-wrapped-data design.md D1), from my list as it stands and
+// stored data alone. The server refuses a year outside the recap's own range, or whose Wrapped isn't
+// available yet, with a 400. `afterPictures` is for the read that follows `fetchWrappedPictures`: it
+// must see what that stored, so it never joins a read that began before it.
+export function getWrappedStory(year: number, hideScores: boolean, afterPictures = false): Promise<WrappedStoryDto> {
+  return fetchJson<WrappedStoryDto>(`/api/wrapped/${year}/story?hideScores=${hideScores}`, undefined, !afterPictures)
+}
+
+// Fetches the TMDB pictures a year's Wrapped could use that were never fetched, and answers how
+// many remain. Cancelling it stops the fetching and keeps what was stored by then.
+export function fetchWrappedPictures(year: number, hideScores: boolean, signal: AbortSignal): Promise<{ remaining: number }> {
+  return fetchJson<{ remaining: number }>(`/api/wrapped/${year}/pictures?hideScores=${hideScores}`, { method: 'POST', signal })
 }
 
 // The years that have a Wrapped, oldest first, each with its anime count (design D3).

@@ -1,0 +1,60 @@
+/* The look of every way into a Wrapped (redesign-wrapped-scenes design.md D15), the same in both themes.
+   It alone cuts the sky to its corners: with the sky cut as well, Chrome works twice as hard for it. */
+.wrapped-link {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  align-items: center;
+  overflow: hidden;
+  background: #05060c;
+  color: #f1eadb;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.wrapped-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* The words and the ring. Neither is seen before the words can be written, since the ring goes by their
+   width. */
+.wrapped-link > :not(.wrapped-sky) {
+  opacity: 0;
+  transition: opacity 0.4s linear;
+}
+
+.wrapped-link--written > :not(.wrapped-sky) {
+  opacity: 1;
+}
+
+.wrapped-link__ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1.5px solid;
+  border-radius: 50%;
+  color: #ff5530;
+}
+
+.wrapped-link > .wrapped-sky {
+  transition: filter 0.12s ease;
+}
+
+.wrapped-link:hover > .wrapped-sky,
+.wrapped-link:focus-visible > .wrapped-sky {
+  filter: brightness(1.3);
+}
+
+.wrapped-link:hover > .wrapped-link__ring,
+.wrapped-link:focus-visible > .wrapped-link__ring {
+  background: rgba(255, 85, 48, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-link > .wrapped-sky,
+  .wrapped-link > :not(.wrapped-sky) {
+    transition: none;
+  }
+}

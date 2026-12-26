@@ -2263,81 +2263,71 @@ export type TimelineCheckDto = {
   cards: TimelineCheckedCardDto[]
 }
 
-// A year's Wrapped (add-year-wrapped design.md D2): mirrors the backend's WrappedDto,
-// whose JSON names backend/AnimeTracker.Api.Tests/Controllers/WrappedControllerTests
-// pins. Every slide's facts arrive already picked: a null or empty field is a slide with
-// nothing to show. `start` and `end` are ISO days (the Wrapped period, 20 December of the
-// year before through 19 December).
-export type WrappedAnimeDto = {
-  animeId: number
-  title: string
-  englishTitle: string | null
-  pictureUrl: string | null
-  mediaType: string | null
-  myScore: number | null
-  // Its place in my whole ranking; null where the ranking does not place it.
-  myRank: number | null
+// One year that has a Wrapped, with the number of anime its period holds.
+export type WrappedYearDto = {
+  year: number
+  count: number
 }
 
-// Films count in the time and not in `episodes`.
-export type WrappedHoursDto = {
-  timeSpentSeconds: number
-  episodes: number
-  films: number
-}
-
-// `episodes` counts a film as one episode. `animeIds` are the series' anime with time in
-// the period, most first: the anime its songs come from.
-export type WrappedTopSeriesDto = {
-  title: string
-  englishTitle: string | null
-  pictureUrl: string | null
-  timeSpentSeconds: number
-  episodes: number
-  animeIds: number[]
-}
-
-export type WrappedDayAnimeDto = {
-  animeId: number
-  title: string
-  englishTitle: string | null
-  pictureUrl: string | null
-  episodes: number
-}
-
-// Every anime of the biggest day, in the day's order; the slide lists the first three.
-export type WrappedBusiestDayDto = {
-  date: string
-  episodes: number
-  anime: WrappedDayAnimeDto[]
-}
-
-export type WrappedStreakDto = {
-  days: number
+// What a year's Wrapped tells, apart from how it looks (redesign-wrapped-data design.md D2):
+// mirrors the backend's WrappedStoryDto, whose JSON names
+// backend/AnimeTracker.Api.Tests/Controllers/WrappedControllerTests pins. `anime` holds every
+// anime of the period and every one a part names, each once, and the parts name theirs by id
+// alone. A part whose own rule finds nothing is null or empty, never there with a zero.
+// Every count is the true one, while the anime beside it leave out the year's top show,
+// which only `topShow` and `topFive` name. Days are ISO days.
+export type WrappedStoryDto = {
+  year: number
   start: string
   end: string
-  episodes: number
-  anime: WrappedAnimeDto[]
+  animeCount: number
+  anime: WrappedStoryAnimeDto[]
+  // Most time first.
+  byTime: { animeId: number; seconds: number }[]
+  // Films count in the time and not in the episodes.
+  hours: { seconds: number; episodes: number; films: number } | null
+  months: WrappedStoryMonthsDto | null
+  topSeries: WrappedStorySeriesDto | null
+  watchingDays: WrappedStoryWatchingDaysDto | null
+  busiestDay: WrappedStoryBusiestDayDto | null
+  streak: WrappedStoryStreakDto | null
+  // `animeIds` stand in an order that gives nothing away; `frontIds` may stand before them.
+  genre: { name: string; count: number; animeIds: number[]; frontIds: number[] } | null
+  studio: { name: string; count: number; animeIds: number[] } | null
+  take: { animeId: number; myScore: number; malScore: number } | null
+  // Winter to fall.
+  seasons: { season: RecapSeasonName; animeId: number }[]
+  genreFavourites: { genres: string[]; animeId: number }[]
+  rewatched: { count: number; anime: { animeId: number; times: number | null }[] } | null
+  movie: { animeId: number } | null
+  topShow: { animeId: number; won: WrappedStoryWonDto } | null
+  topFive: number[]
+  // How many TMDB picture sets it could use that were never fetched: `fetchWrappedPictures`
+  // gets them, and the story read again has them.
+  picturesToFetch: number
 }
 
-// `season` is lowercase, as the recap names a season.
-export type WrappedSeasonFavouriteDto = {
-  year: number
-  season: RecapSeasonName
-  anime: WrappedAnimeDto
-}
-
-// `others` are the genre's next two picks, there for the slide's songs.
-export type WrappedGenreFavouriteDto = {
-  genre: string
-  anime: WrappedAnimeDto
-  others: WrappedAnimeDto[]
-}
-
-// A stored opening or ending with audio, played by the browser from AnimeThemes' audio
-// host. `themeId` is AnimeThemes' own id, which names the song within its anime.
-export type WrappedSongDto = {
+// `rank` is null for an anime I never scored. `isAnswer` marks one that answers a part of the
+// story, so that where it only decorates it can be shown in one of its `otherPictures`.
+// `show` is where its landscapes come from, the same for every season of one show.
+// `landscapes` come best first, each as TMDB's full-size file. `songs` are its openings, then
+// its endings.
+export type WrappedStoryAnimeDto = {
   animeId: number
+  title: string
+  englishTitle: string | null
+  pictureUrl: string | null
+  myScore: number | null
+  rank: number | null
+  isAnswer: boolean
+  otherPictures: string[]
+  show: string | null
+  landscapes: { url: string; width: number }[]
+  songs: WrappedStorySongDto[]
+}
+
+// Played by the browser straight from AnimeThemes' audio host.
+export type WrappedStorySongDto = {
   themeId: number
   kind: AnimeThemeKind
   label: string
@@ -2346,39 +2336,61 @@ export type WrappedSongDto = {
   audioUrl: string
 }
 
-export type WrappedSongGroupDto = {
-  animeId: number
-  songs: WrappedSongDto[]
+// The thirteen months the period touches, December to December. `biggestEpisodes` is null
+// where the activity log doesn't cover the biggest one. A year with one finished anime has no
+// `last`.
+export type WrappedStoryMonthsDto = {
+  months: { year: number; month: number; animeIds: number[] }[]
+  biggestIndex: number
+  biggestEpisodes: number | null
+  first: { animeId: number; date: string } | null
+  last: { animeId: number; date: string } | null
 }
 
-export type WrappedDto = {
-  year: number
+// `namesakeId` is the anime the series is named after, or the one with the most time.
+export type WrappedStorySeriesDto = {
+  title: string
+  englishTitle: string | null
+  seconds: number
+  episodes: number
+  count: number
+  animeIds: number[]
+  namesakeId: number
+}
+
+// `isoWeekday` is the busiest one, 1 (Monday) to 7 (Sunday).
+export type WrappedStoryWatchingDaysDto = {
+  count: number
+  episodes: number
+  perDay: number
+  isoWeekday: number
+  weekdayEpisodes: number
+  days: { date: string; episodes: number }[]
+}
+
+export type WrappedStoryBusiestDayDto = {
+  date: string
+  episodes: number
+  minutes: number
+  count: number
+  anime: { animeId: number; episodes: number; minutes: number }[]
+}
+
+export type WrappedStoryStreakDto = {
   start: string
   end: string
-  animeCount: number
-  openingPictures: WrappedAnimeDto[]
-  hours: WrappedHoursDto | null
-  topSeries: WrappedTopSeriesDto | null
-  busiestDay: WrappedBusiestDayDto | null
-  longestStreak: WrappedStreakDto | null
-  favouriteGenre: TasteGenreDto | null
-  topStudio: TasteStudioDto | null
-  // All of the period's, in the recap's order: only the client knows which MyAnimeList
-  // scores it may show.
-  hotTakes: RecapHotTakeDto[]
-  topShow: WrappedAnimeDto | null
-  seasonFavourites: WrappedSeasonFavouriteDto[]
-  favouriteMovie: WrappedAnimeDto | null
-  genreFavourites: WrappedGenreFavouriteDto[]
-  rewatchedFavourites: WrappedAnimeDto[]
-  topFive: WrappedAnimeDto[]
-  // Every song of every anime a slide may draw its music from; empty until the songs
-  // catalogue has finished a refresh.
-  songs: WrappedSongGroupDto[]
+  episodes: number
+  days: { date: string; episodes: number }[]
+  animeIds: number[]
+  binge: { date: string; animeId: number; episodes: number } | null
 }
 
-// One year that has a Wrapped, with the number of anime its period holds.
-export type WrappedYearDto = {
-  year: number
-  count: number
+// What else the top show won, named here because no part told before it may.
+export type WrappedStoryWonDto = {
+  movie: boolean
+  genres: string[]
+  season: RecapSeasonName | null
+  take: boolean
+  series: boolean
+  times: number | null
 }

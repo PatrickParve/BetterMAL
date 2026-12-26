@@ -790,8 +790,13 @@ const TMDB_ORIGINAL_URL_PREFIX = 'https://image.tmdb.org/t/p/original/'
 // A surface that can't load the fitted rendition falls back to the URL it was
 // given (useDisplayPicture), so TMDB dropping a width never leaves a picture missing.
 export function displayPictureUrl(url: string, tier: PictureTier): string {
+  return tmdbRendition(url, TMDB_TIER_WIDTH[tier])
+}
+
+// A TMDB picture at another of its widths; any other URL as it was.
+export function tmdbRendition(url: string, width: string): string {
   if (!url.startsWith(TMDB_ORIGINAL_URL_PREFIX)) return url
-  return `https://image.tmdb.org/t/p/${TMDB_TIER_WIDTH[tier]}/${url.slice(TMDB_ORIGINAL_URL_PREFIX.length)}`
+  return `https://image.tmdb.org/t/p/${width}/${url.slice(TMDB_ORIGINAL_URL_PREFIX.length)}`
 }
 
 // One IMDb link per mapped id (anime-detail "External MyAnimeList link from
@@ -859,7 +864,7 @@ export function sourceLabel(source: string): string {
 // An ISO day ("2026-09-15") as "15 Sep 2026". Written out rather than left to
 // toLocaleDateString, whose short September is "Sep" in one locale and "Sept" in
 // another, so the recap's Biggest day reads the same on every machine.
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 export function formatIsoDay(isoDay: string): string {
   const [year, month, day] = isoDay.split('-').map(Number)
@@ -939,7 +944,7 @@ export function formatIsoDayShortWeekday(isoDay: string): string {
 }
 
 // An ISO day as "Tuesday 15 September 2026" (the calendar's accessible names).
-const LONG_MONTHS = [
+export const LONG_MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
 ]
 

@@ -53,7 +53,7 @@ import { useScoreVisibility } from '../context/ScoreVisibilityContext.tsx'
 import { usePageData } from '../hooks/usePageData.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
-import { WrappedBanner } from '../components/Wrapped/WrappedEntry.tsx'
+import { WrappedBar } from '../components/WrappedEntry/WrappedBar.tsx'
 import { useStripScroll } from '../hooks/useStripScroll.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import { formatRewatchTime, formatTimestamp, pickDisplayTitle, sourceLabel } from '../utils/anime.ts'
@@ -530,7 +530,7 @@ export function ProfilePage() {
       </div>
 
       {/* From 20 to 31 December, the year's Wrapped (year-wrapped), drawn with the page. */}
-      <WrappedBanner />
+      <WrappedBar />
 
       <section className="profile-box">
         <h2>Episode progress</h2>

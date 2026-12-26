@@ -1,0 +1,51 @@
+/* The black a Wrapped starts from, and the failed-read notice on it. They come with the app, not
+   with the stage, so they are there when the stage itself can't be loaded. */
+.wrapped-black {
+  position: fixed;
+  inset: 0;
+  background: #05060c;
+}
+
+.wrapped-notice {
+  --text-h: #f1eadb;
+  --text: rgba(241, 234, 219, 0.82);
+  --bg: rgba(241, 234, 219, 0.1);
+  --border: rgba(241, 234, 219, 0.4);
+  --accent: #f1eadb;
+  --accent-border: #f1eadb;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* On a phone: that it plays elsewhere, and the way home. */
+.wrapped-elsewhere {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  text-align: center;
+  color: #f1eadb;
+}
+
+.wrapped-elsewhere p {
+  margin: 0;
+  font-size: 18px;
+  text-wrap: balance;
+}
+
+.wrapped-elsewhere a {
+  padding: 11px 22px;
+  border: 1px solid rgba(241, 234, 219, 0.4);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.wrapped-elsewhere a:hover {
+  border-color: #f1eadb;
+}

@@ -5,6 +5,10 @@ using AnimeTracker.Api.Services.Scheduling;
 
 namespace AnimeTracker.Api.Services.Wrapped;
 
+/// <summary>One year that has a Wrapped (<c>GET /api/wrapped/years</c>), with the number
+/// of anime its period holds.</summary>
+public record WrappedYearDto(int Year, int Count);
+
 public interface IWrappedYearsService
 {
     /// <summary>Every year that has a Wrapped, oldest first, with its anime count.</summary>
@@ -16,7 +20,7 @@ public interface IWrappedYearsService
 /// list and the whole log, the log's rows bucketed by the Wrapped year their local date
 /// falls in, and each candidate year resolved through <see cref="RecapEntrySelector"/>
 /// with that year's Wrapped period. So a year's count is what <c>GET
-/// /api/wrapped/{year}</c> counts, and a year whose period holds no entry is absent.</summary>
+/// /api/wrapped/{year}/story</c> counts, and a year whose period holds no entry is absent.</summary>
 public class WrappedYearsService(
     IUserAnimeEntryRepository entryRepository,
     IActivityLogRepository activityLogRepository,

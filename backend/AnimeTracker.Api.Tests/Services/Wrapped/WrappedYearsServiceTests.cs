@@ -7,7 +7,7 @@ using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
 namespace AnimeTracker.Api.Tests.Services.Wrapped;
 
 // WrappedYearsService (add-year-wrapped design.md D3, tasks.md 2.7): every year that has a
-// Wrapped, oldest first, each counted as GET /api/wrapped/{year} counts it, the log's rows
+// Wrapped, oldest first, each counted as GET /api/wrapped/{year}/story counts it, the log's rows
 // bucketed by the Wrapped their local date falls in (Helsinki's).
 public class WrappedYearsServiceTests
 {
@@ -95,20 +95,20 @@ public class WrappedYearsServiceTests
     }
 
     [Fact]
-    public async Task EachYearsCountIsTheWrappedReadsAnimeCountOnASeededWorld()
+    public async Task EachYearsCountIsItsStorysAnimeCountOnASeededWorld()
     {
         using var db = RecapWorld.CreateDb();
         await RecapWorld.SeedAsync(db);
         var years = await new WrappedYearsService(new UserAnimeEntryRepository(db), new ActivityLogRepository(db), AppTime)
             .GetYearsAsync();
-        var service = ServiceOver(db);
+        var stories = StoryServiceOver(db);
 
         var counts = new List<WrappedYearDto>();
         for (var year = 2015; year <= 2028; year++)
         {
-            var wrapped = await service.GetWrappedAsync(year);
-            if (wrapped.AnimeCount > 0)
-                counts.Add(new WrappedYearDto(year, wrapped.AnimeCount));
+            var story = await stories.GetStoryAsync(year, hideScores: true);
+            if (story.AnimeCount > 0)
+                counts.Add(new WrappedYearDto(year, story.AnimeCount));
         }
 
         Assert.Equal(counts, years);

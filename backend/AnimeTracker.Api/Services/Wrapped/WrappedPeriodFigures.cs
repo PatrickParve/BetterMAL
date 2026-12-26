@@ -11,11 +11,12 @@ namespace AnimeTracker.Api.Services.Wrapped;
 /// film as one, as its time does. <c>AnimeIds</c> are its anime with time in the period,
 /// most first.</summary>
 internal sealed record WrappedSeriesTime(
-    int Id, string Title, string? EnglishTitle, string? PictureUrl, long Seconds, int Episodes, List<int> AnimeIds);
+    int Id, string Title, string? EnglishTitle, long Seconds, int Episodes, List<int> AnimeIds);
 
-/// <summary>What <see cref="WrappedBuilder"/> and a year's story both work out of a period by
-/// the same rules (redesign-wrapped-data design.md D4), so the two can't count an anime's
-/// time or name a top series differently. Pure, like them.</summary>
+/// <summary>What the parts of a year's story share in working out a period
+/// (redesign-wrapped-data design.md D4): an anime's time, the top series, my ranking's order
+/// and which rewatches began. Pure, like <see cref="WrappedStoryFacts"/> and <see
+/// cref="WrappedStoryPicks"/>.</summary>
 internal static class WrappedPeriodFigures
 {
     /// <summary>A longest streak is told from this many days on.</summary>
@@ -42,11 +43,11 @@ internal static class WrappedPeriodFigures
     {
         var stored = seriesIndex
             .PeriodTimeSeries(animeId => periodTime.GetValueOrDefault(animeId))
-            .Select(s => new WrappedSeriesTime(s.SeriesId, s.Title, s.EnglishTitle, s.PictureUrl, s.Seconds, s.Episodes, s.AnimeIds));
+            .Select(s => new WrappedSeriesTime(s.SeriesId, s.Title, s.EnglishTitle, s.Seconds, s.Episodes, s.AnimeIds));
         var alone = included
             .Where(e => !seriesIndex.HasSeries(e.AnimeId) && periodTime[e.AnimeId].Seconds > 0)
             .Select(e => new WrappedSeriesTime(
-                e.AnimeId, e.Anime.Title, e.Anime.EnglishTitle, e.Anime.PictureUrl,
+                e.AnimeId, e.Anime.Title, e.Anime.EnglishTitle,
                 periodTime[e.AnimeId].Seconds, periodTime[e.AnimeId].Episodes, [e.AnimeId]));
 
         return stored.Concat(alone)

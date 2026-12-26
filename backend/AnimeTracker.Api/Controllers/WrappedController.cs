@@ -7,7 +7,6 @@ namespace AnimeTracker.Api.Controllers;
 
 [ApiController]
 public class WrappedController(
-    IWrappedService wrappedService,
     IWrappedStoryService storyService,
     IWrappedYearsService yearsService,
     IBroadcastLocalTimeConverter localTimeConverter,
@@ -18,16 +17,10 @@ public class WrappedController(
     // The app's own local date, the one the Wrapped's period follows, not the server's UTC date.
     private DateOnly LocalToday => localTimeConverter.GetLocalDate(_clock.GetUtcNow());
 
-    /// <summary>A year's Wrapped (add-year-wrapped design.md D2): every slide's facts and
-    /// songs over 20 December of the year before through 19 December. A year whose Wrapped may
-    /// not be opened is refused (<see cref="Refusal"/>).</summary>
-    [HttpGet("api/wrapped/{year:int}")]
-    public async Task<IActionResult> Get(int year, CancellationToken ct) =>
-        Refusal(year) ?? Ok(await wrappedService.GetWrappedAsync(year, ct));
-
     /// <summary>What a year's Wrapped tells (redesign-wrapped-data design.md D1): its facts,
-    /// favourites, pictures and songs over the same period, for the same years. From stored
-    /// data alone, so it never waits on another service. <paramref name="hideScores"/> is the
+    /// favourites, pictures and songs over 20 December of the year before through 19 December.
+    /// From stored data alone, so it never waits on another service. A year whose Wrapped may
+    /// not be opened is refused (<see cref="Refusal"/>). <paramref name="hideScores"/> is the
     /// app's own score-visibility setting, and hides when left out, as that does.</summary>
     [HttpGet("api/wrapped/{year:int}/story")]
     public async Task<IActionResult> GetStory(

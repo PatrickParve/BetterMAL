@@ -341,10 +341,9 @@ builder.Services.AddScoped<IRecapAvailabilityService, RecapAvailabilityService>(
 // Stored data alone: the songs come from the stored AnimeThemes catalogue, and the browser
 // plays them straight from AnimeThemes.
 builder.Services.AddScoped<RecapPeriodReader>();
-builder.Services.AddScoped<IWrappedService, WrappedService>();
 builder.Services.AddScoped<IWrappedYearsService, WrappedYearsService>();
-// What the new Wrapped tells (spec `wrapped-story`), beside the one above until the new scenes
-// replace it. Only its own follow-up asks TMDB for the pictures it has none of.
+// What a Wrapped tells (spec `wrapped-story`). Only its own follow-up asks TMDB for the pictures
+// it has none of.
 builder.Services.AddScoped<IWrappedStoryService, WrappedStoryService>();
 
 // --- Games ---

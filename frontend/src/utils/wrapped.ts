@@ -5,32 +5,6 @@
 // (currentSeasonTarget).
 import { isAddressableYear } from './browseRange.ts'
 
-// A slide's fixed slug (design D13): the one thing that names it, whatever title the slide
-// wears. The array is the slides' order, from the Opening to the Summary.
-export const WRAPPED_SLIDE_KEYS = [
-  'opening',
-  'hours-watched',
-  'top-series',
-  'busiest-day',
-  'longest-streak',
-  'favourite-genre',
-  'top-studio',
-  'hottest-take',
-  'top-show',
-  'season-favourites',
-  'favourite-movie',
-  'favourite-romance',
-  'favourite-action',
-  'favourite-isekai',
-  'favourite-fantasy',
-  'favourite-drama',
-  'rewatched-favourites',
-  'top-5',
-  'summary',
-] as const
-
-export type WrappedSlideKey = (typeof WRAPPED_SLIDE_KEYS)[number]
-
 // Whether the current calendar year's Wrapped may be offered: from 20 December, the day
 // after its period ends, through the year's last day. The device's own calendar decides.
 export function wrappedWindowOpen(today: Date): boolean {
@@ -71,13 +45,12 @@ export function guardWrappedYear(yearText: string | undefined, today: Date): Wra
   return { year: null, redirect: wrappedRecapPath(text) }
 }
 
-// "2026 Wrapped": the name of a year's Wrapped, which every control that opens it carries
-// and the player takes as its accessible name.
+// "2026 Wrapped": the name of a year's Wrapped, which its page and the buttons that open it carry.
 export function wrappedName(year: number): string {
   return `${year} Wrapped`
 }
 
-// What every slide carries at its foot.
+// How it is signed: on its start screen, at the foot of every scene, and on the bar that leads to it.
 export function wrappedSignature(year: number): string {
   return `BetterMAL · ${wrappedName(year)}`
 }

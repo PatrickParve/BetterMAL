@@ -13,13 +13,12 @@ using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
 
 namespace AnimeTracker.Api.Tests.Controllers;
 
-// WrappedController (add-year-wrapped design.md D2/D3, tasks.md 2.6/2.7;
-// make-wrapped-a-full-screen-page design.md D2, tasks.md 1.2): GET /api/wrapped/{year} refuses a
-// year outside the recap's own range, earliest year to the current one, and a year whose
-// Wrapped isn't available yet, before reaching the service, and GET /api/wrapped/years leaves
-// such a year out. The story and the fetch of its pictures (redesign-wrapped-data design.md
-// D1/D10, tasks.md 5.1/5.2) refuse the same years. Every test runs on a clock of its own, so
-// none answers differently on 20 December. The JSON the client's types follow is pinned here.
+// WrappedController (redesign-wrapped-data design.md D1/D10, tasks.md 5.1/5.2; add-year-wrapped
+// design.md D3; make-wrapped-a-full-screen-page design.md D2, tasks.md 1.2): a year's story and
+// the fetch of its pictures refuse a year outside the recap's own range, earliest year to the
+// current one, and a year whose Wrapped isn't available yet, before reaching the service, and
+// GET /api/wrapped/years leaves such a year out. Every test runs on a clock of its own, so none
+// answers differently on 20 December. The JSON the client's types follow is pinned here.
 public class WrappedControllerTests
 {
     // The API's own JSON settings (Program.cs): web defaults, enums by name.
@@ -32,60 +31,8 @@ public class WrappedControllerTests
     private static readonly DateTimeOffset Dec24 = new(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
 
     private static WrappedController ControllerAt(
-        DateTimeOffset utcNow, IWrappedService? service = null, IWrappedYearsService? years = null, IWrappedStoryService? stories = null) =>
-        new(service ?? new RecordingWrappedService(), stories ?? new RecordingStoryService(), years ?? new RecordingYearsService(),
-            AppTime, new SettableClock(utcNow));
-
-    [Fact]
-    public async Task Get_AYearBeforeTheRecapsEarliestIsRefusedWithoutReachingTheService()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(Dec24, service);
-
-        var result = await controller.Get(1916, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Empty(service.Years);
-    }
-
-    [Fact]
-    public async Task Get_AYearPastTheCurrentOneIsRefusedWithoutReachingTheService()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(Dec24, service);
-
-        var result = await controller.Get(2028, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Empty(service.Years);
-    }
-
-    [Fact]
-    public async Task Get_AYearBeyondTheCalendarIsRefusedRatherThanFailing()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(Dec24, service);
-
-        var result = await controller.Get(99999, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Empty(service.Years);
-    }
-
-    [Fact]
-    public async Task Get_TheEarliestYearAndTheCurrentOneAreRead()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(Dec24, service);
-
-        var earliest = await controller.Get(1917, CancellationToken.None);
-        var current = await controller.Get(2026, CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(earliest);
-        var ok = Assert.IsType<OkObjectResult>(current);
-        Assert.Equal(2026, Assert.IsType<WrappedDto>(ok.Value).Year);
-        Assert.Equal([1917, 2026], service.Years);
-    }
+        DateTimeOffset utcNow, IWrappedYearsService? years = null, IWrappedStoryService? stories = null) =>
+        new(stories ?? new RecordingStoryService(), years ?? new RecordingYearsService(), AppTime, new SettableClock(utcNow));
 
     [Fact]
     public async Task GetYears_ReturnsTheServiceResult()
@@ -104,73 +51,6 @@ public class WrappedControllerTests
 
     // 21:59 UTC on 19 December is 23:59 in Helsinki, the app's local time: one minute left.
     private static readonly DateTimeOffset LastMinuteBeforeTheTwentieth = new(2026, 12, 19, 21, 59, 0, TimeSpan.Zero);
-
-    [Fact]
-    public async Task Get_TheCurrentYearIsRefusedWithoutReachingTheServiceUntilTheTwentieth()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(LastMinuteBeforeTheTwentieth, service);
-
-        var result = await controller.Get(2026, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Empty(service.Years);
-    }
-
-    [Fact]
-    public async Task Get_TheCurrentYearIsReadFromTheMinuteTheAppsLocalDateTurnsTheTwentieth()
-    {
-        // 22:00 UTC is 00:00 on the 20th in Helsinki, while UTC still says the 19th.
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(LastMinuteBeforeTheTwentieth.AddMinutes(1), service);
-
-        var result = await controller.Get(2026, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result);
-        Assert.Equal(2026, Assert.IsType<WrappedDto>(ok.Value).Year);
-        Assert.Equal([2026], service.Years);
-    }
-
-    [Theory]
-    [InlineData(2026, 1, 1, 12)]
-    [InlineData(2026, 12, 17, 12)]
-    [InlineData(2026, 12, 19, 21)]
-    public async Task Get_AnEarlierYearIsReadOnAnyDate(int year, int month, int day, int hour)
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(new DateTimeOffset(year, month, day, hour, 0, 0, TimeSpan.Zero), service);
-
-        var result = await controller.Get(2025, CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(result);
-        Assert.Equal([2025], service.Years);
-    }
-
-    [Fact]
-    public async Task Get_TheCurrentYearStaysAvailableAfterNewYear()
-    {
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(new DateTimeOffset(2027, 1, 5, 12, 0, 0, TimeSpan.Zero), service);
-
-        var result = await controller.Get(2026, CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(result);
-        Assert.Equal([2026], service.Years);
-    }
-
-    [Fact]
-    public async Task Get_NextYearIsRefusedEvenWhenTheRecapsRangeAlreadyHoldsIt()
-    {
-        // On 31 December the recap's range runs a day ahead and includes 2027, but its Wrapped
-        // has not been lived yet.
-        var service = new RecordingWrappedService();
-        var controller = ControllerAt(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero), service);
-
-        var result = await controller.Get(2027, CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Empty(service.Years);
-    }
 
     [Fact]
     public async Task GetYears_LeavesOutAnUnfinishedYear()
@@ -213,7 +93,6 @@ public class WrappedControllerTests
         // The app registers no TimeProvider, so the controller's optional one falls back to
         // the system clock, as UpdateCheckService's does.
         var services = new ServiceCollection();
-        services.AddSingleton<IWrappedService>(new RecordingWrappedService());
         services.AddSingleton<IWrappedStoryService>(new RecordingStoryService());
         services.AddSingleton<IWrappedYearsService>(new RecordingYearsService());
         services.AddSingleton(AppTime);
@@ -234,10 +113,8 @@ public class WrappedControllerTests
     {
         var stories = new RecordingStoryService();
         var controller = ControllerAt(Dec24, stories: stories);
+        var refusal = $"{year} is outside the Wrapped's range (1917 to 2026).";
 
-        var refusal = Error(await controller.Get(year, CancellationToken.None));
-
-        // In the words the Wrapped itself is refused in.
         Assert.Equal(refusal, Error(await controller.GetStory(year)));
         Assert.Equal(refusal, Error(await controller.FetchPictures(year)));
         Assert.Empty(stories.Told);
@@ -245,13 +122,25 @@ public class WrappedControllerTests
     }
 
     [Fact]
-    public async Task TheCurrentYearsStoryAndItsPicturesAreRefusedUntilTheMinuteTheAppsLocalDateTurnsTheTwentieth()
+    public async Task TheEarliestYearsStoryAndTheCurrentOnesAreTold()
     {
         var stories = new RecordingStoryService();
-        var before = ControllerAt(LastMinuteBeforeTheTwentieth, stories: stories);
-        var after = ControllerAt(LastMinuteBeforeTheTwentieth.AddMinutes(1), stories: stories);
+        var controller = ControllerAt(Dec24, stories: stories);
 
-        var refusal = Error(await before.Get(2026, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await controller.GetStory(1917));
+        Assert.IsType<OkObjectResult>(await controller.GetStory(2026));
+
+        Assert.Equal([1917, 2026], stories.Told.Select(story => story.Year));
+    }
+
+    [Fact]
+    public async Task TheCurrentYearsStoryAndItsPicturesAreRefusedUntilTheMinuteTheAppsLocalDateTurnsTheTwentieth()
+    {
+        const string refusal = "The 2026 Wrapped isn't available yet.";
+        var stories = new RecordingStoryService();
+        var before = ControllerAt(LastMinuteBeforeTheTwentieth, stories: stories);
+        // 22:00 UTC is 00:00 on the 20th in Helsinki, while UTC still says the 19th.
+        var after = ControllerAt(LastMinuteBeforeTheTwentieth.AddMinutes(1), stories: stories);
 
         Assert.Equal(refusal, Error(await before.GetStory(2026)));
         Assert.Equal(refusal, Error(await before.FetchPictures(2026)));
@@ -261,6 +150,37 @@ public class WrappedControllerTests
         var story = Assert.IsType<OkObjectResult>(await after.GetStory(2026));
         Assert.Equal(2026, Assert.IsType<WrappedStoryDto>(story.Value).Year);
         Assert.IsType<OkObjectResult>(await after.FetchPictures(2026));
+    }
+
+    [Theory]
+    [InlineData(2026, 1, 1, 12)]
+    [InlineData(2026, 12, 17, 12)]
+    [InlineData(2026, 12, 19, 21)]
+    public async Task AnEarlierYearsStoryIsToldOnAnyDate(int year, int month, int day, int hour)
+    {
+        var controller = ControllerAt(new DateTimeOffset(year, month, day, hour, 0, 0, TimeSpan.Zero));
+
+        Assert.IsType<OkObjectResult>(await controller.GetStory(2025));
+    }
+
+    [Fact]
+    public async Task AYearsStoryIsStillToldAfterNewYear()
+    {
+        var controller = ControllerAt(new DateTimeOffset(2027, 1, 5, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.IsType<OkObjectResult>(await controller.GetStory(2026));
+    }
+
+    [Fact]
+    public async Task NextYearsStoryIsRefusedEvenWhenTheRecapsRangeAlreadyHoldsIt()
+    {
+        // On 31 December the recap's range runs a day ahead and includes 2027, but its Wrapped
+        // has not been lived yet.
+        var stories = new RecordingStoryService();
+        var controller = ControllerAt(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero), stories: stories);
+
+        Assert.Equal("The 2027 Wrapped isn't available yet.", Error(await controller.GetStory(2027)));
+        Assert.Empty(stories.Told);
     }
 
     [Fact]
@@ -367,66 +287,6 @@ public class WrappedControllerTests
     }
 
     [Fact]
-    public async Task Get_AnswersWithTheWrappedsJsonFieldNamesSongsIncluded()
-    {
-        using var db = CreateDb();
-        StoredThemes.MarkSynced(db);
-        db.AnimeThemes.Add(StoredThemes.Row(1, 10, AnimeThemeKind.Opening, 1, songTitle: "unravel", artists: ["TK from Ling Tosite Sigure"]));
-        await SeedAsync(db,
-            [
-                Finished(Anime(1, "Alpha Show", englishTitle: "Alpha", airedFrom: new DateOnly(2026, 1, 8),
-                    genres: ["Romance", "Action"], studios: ["MAPPA"]), 10, new DateOnly(2026, 1, 20)),
-                Finished(Anime(2, "Beta Film", mediaType: "movie", totalEpisodes: 1, durationSeconds: 7200,
-                    airedFrom: new DateOnly(2026, 4, 1), genres: ["Drama"], studios: ["MAPPA"]), 9, new DateOnly(2026, 4, 10)),
-                Entry(Anime(3, "Gamma Rewatch"), 9, WatchStatus.Rewatching, new DateOnly(2019, 1, 1), episodesWatched: 2),
-            ],
-            [
-                Episodes(1, On(2026, 1, 19), 0, 6),
-                Episodes(1, On(2026, 1, 20), 6, 12),
-                StatusChange(3, On(2026, 6, 1), "Completed -> Rewatching"),
-                Episodes(3, On(2026, 6, 2), 0, 2),
-            ]);
-        var controller = ControllerAt(Dec24, ServiceOver(db));
-
-        var result = await controller.Get(2026, CancellationToken.None);
-
-        var wrapped = Assert.IsType<WrappedDto>(Assert.IsType<OkObjectResult>(result).Value);
-        using var json = JsonDocument.Parse(JsonSerializer.Serialize(wrapped, ApiJson));
-        var root = json.RootElement;
-        Assert.Equal(
-            ["year", "start", "end", "animeCount", "openingPictures", "hours", "topSeries", "busiestDay", "longestStreak",
-             "favouriteGenre", "topStudio", "hotTakes", "topShow", "seasonFavourites", "favouriteMovie", "genreFavourites",
-             "rewatchedFavourites", "topFive", "songs"],
-            Names(root));
-        Assert.Equal(("2025-12-20", "2026-12-19"), (root.GetProperty("start").GetString(), root.GetProperty("end").GetString()));
-
-        string[] anime = ["animeId", "title", "englishTitle", "pictureUrl", "mediaType", "myScore", "myRank"];
-        Assert.Equal(anime, Names(root.GetProperty("topShow")));
-        Assert.Equal(anime, Names(root.GetProperty("favouriteMovie")));
-        Assert.Equal(anime, Names(root.GetProperty("openingPictures")[0]));
-        Assert.Equal(anime, Names(root.GetProperty("rewatchedFavourites")[0]));
-        Assert.Equal(anime, Names(root.GetProperty("topFive")[0]));
-        Assert.Equal(["timeSpentSeconds", "episodes", "films"], Names(root.GetProperty("hours")));
-        Assert.Equal(["title", "englishTitle", "pictureUrl", "timeSpentSeconds", "episodes", "animeIds"], Names(root.GetProperty("topSeries")));
-        Assert.Equal(["date", "episodes", "anime"], Names(root.GetProperty("busiestDay")));
-        Assert.Equal(["animeId", "title", "englishTitle", "pictureUrl", "episodes"], Names(root.GetProperty("busiestDay").GetProperty("anime")[0]));
-        Assert.Equal(["days", "start", "end", "episodes", "anime"], Names(root.GetProperty("longestStreak")));
-        Assert.Equal(anime, Names(root.GetProperty("longestStreak").GetProperty("anime")[0]));
-        Assert.Equal(["year", "season", "anime"], Names(root.GetProperty("seasonFavourites")[0]));
-        Assert.Equal(["genre", "anime", "others"], Names(root.GetProperty("genreFavourites")[0]));
-        Assert.Contains("posters", Names(root.GetProperty("favouriteGenre")));
-        Assert.Contains("posters", Names(root.GetProperty("topStudio")));
-
-        var group = root.GetProperty("songs")[0];
-        Assert.Equal(["animeId", "songs"], Names(group));
-        var song = group.GetProperty("songs")[0];
-        Assert.Equal(["animeId", "themeId", "kind", "label", "songTitle", "artists", "audioUrl"], Names(song));
-        Assert.Equal("Opening", song.GetProperty("kind").GetString());
-        Assert.Equal("unravel", song.GetProperty("songTitle").GetString());
-        Assert.Equal("https://a.animethemes.moe/T10.ogg", song.GetProperty("audioUrl").GetString());
-    }
-
-    [Fact]
     public async Task GetYears_AnswersAnArrayOfYearAndCount()
     {
         var controller = ControllerAt(Dec24);
@@ -443,21 +303,8 @@ public class WrappedControllerTests
     private static JsonDocument Json(IActionResult answer) =>
         JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(answer).Value, ApiJson));
 
-    private static string Error(IActionResult refusal) =>
-        JsonSerializer.Serialize(Assert.IsType<BadRequestObjectResult>(refusal).Value, ApiJson);
-
-    private sealed class RecordingWrappedService : IWrappedService
-    {
-        public List<int> Years { get; } = [];
-
-        public Task<WrappedDto> GetWrappedAsync(int year, CancellationToken ct = default)
-        {
-            Years.Add(year);
-            return Task.FromResult(new WrappedDto(
-                year, new DateOnly(year - 1, 12, 20), new DateOnly(year, 12, 19), 0, [], null, null, null, null, null, null,
-                [], null, [], null, [], [], [], []));
-        }
-    }
+    private static string? Error(IActionResult refusal) =>
+        JsonSerializer.SerializeToElement(Assert.IsType<BadRequestObjectResult>(refusal).Value, ApiJson).GetProperty("error").GetString();
 
     // Each year it was asked for, with whether the scores were to be hidden.
     private sealed class RecordingStoryService : IWrappedStoryService

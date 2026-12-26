@@ -12,10 +12,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Tests.Services.Wrapped;
 
-/// <summary>Builders for the Wrapped's tests (add-year-wrapped tasks.md 2.1-2.7). A
-/// Wrapped is read through the real <see cref="RecapPeriodReader"/> over list-backed
-/// repositories and the app's own time zone, then built, so every test goes through the
-/// same selection the endpoint does.</summary>
+/// <summary>Builders for the Wrapped's tests. A period is read through the real
+/// <see cref="RecapPeriodReader"/> over list-backed repositories and the app's own time zone
+/// before anything is worked out of it, so every test goes through the same selection the
+/// endpoint does.</summary>
 internal static class WrappedKit
 {
     /// <summary>The app's time zone, Helsinki: UTC+2 in winter.</summary>
@@ -108,13 +108,6 @@ internal static class WrappedKit
                 new ListEntries(entries), new ListLog(logRows ?? []), new ListOrder(storedOrder ?? []), AppTime)
             .ReadAsync(RecapPeriod.Wrapped(year), RecapTimeFilter.Watched);
 
-    /// <summary>The 2026 Wrapped of the given list, as the builder makes it.</summary>
-    public static async Task<WrappedDto> BuildAsync(
-        List<UserAnimeEntry> entries, List<ActivityLog>? logRows = null, List<int>? storedOrder = null,
-        SeriesRankingIndex? series = null, int year = 2026) =>
-        WrappedBuilder.Build(
-            await ReadAsync(year, entries, logRows, storedOrder), series ?? SeriesRankingIndex.Empty, AppTime);
-
     /// <summary>The facts of the 2026 story of the given list. The log began with the first
     /// of its rows, unless told otherwise.</summary>
     public static async Task<WrappedStoryFacts> FactsAsync(
@@ -197,15 +190,6 @@ internal static class WrappedKit
         TmdbTestData.AddSeries(db, seriesId: 6, mainLine: [6]);
         await db.SaveChangesAsync();
     }
-
-    /// <summary>The Wrapped's read as Program.cs wires it, over the real repositories,
-    /// series lookup and catalogue reader, in the app's time zone.</summary>
-    public static WrappedService ServiceOver(AnimeTrackerDbContext db) => new(
-        new RecapPeriodReader(
-            new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), AppTime),
-        new SeriesRankingLookup(db),
-        new AnimeThemesReads(db),
-        AppTime);
 
     /// <summary>A story's read over the real repositories, series lookup, catalogue reader and
     /// artwork service, whose TMDB client fails when it is asked for anything, unless a test

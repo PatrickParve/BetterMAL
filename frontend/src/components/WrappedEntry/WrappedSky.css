@@ -1,0 +1,74 @@
+/* A loop whose beginning can't be seen (redesign-wrapped-scenes design.md D16). Only `transform` and
+   `opacity` move, so the page has nothing to do for it. Both pictures are made by the change's
+   `checks/bar-sky.mjs` from the stage's own sky, and asked for only where one is drawn. */
+.wrapped-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+/* The clouds, twice, half a turn apart. The upper ones come and go over the lower, so that either pair
+   starts anew while it can't be seen. */
+.wrapped-sky__clouds {
+  position: absolute;
+  inset: 0;
+  background: url('./sky.webp') var(--sky-at, center) / var(--sky-size, cover);
+  animation: wrapped-sky-nearer 48s linear infinite;
+}
+
+.wrapped-sky__clouds + .wrapped-sky__clouds {
+  animation-name: wrapped-sky-nearer, wrapped-sky-over;
+  animation-delay: -24s;
+}
+
+/* Five planes of the same stars, one setting off every 3.2 s and each moved aside, so that no two look
+   alike. A plane is large enough to fill the sky at its smallest, and isn't seen as it starts anew. */
+.wrapped-sky__stars {
+  position: absolute;
+  inset: -33.33%;
+  background: url('./stars.webp') calc(var(--plane) * 337px) calc(var(--plane) * 83px) / 900px 220px;
+  animation: wrapped-sky-past 16s linear infinite;
+  animation-delay: calc(var(--plane) * -3.2s);
+}
+
+.wrapped-sky--rests > span {
+  animation-play-state: paused;
+}
+
+@keyframes wrapped-sky-nearer {
+  to {
+    transform: scale(1.3);
+  }
+}
+
+@keyframes wrapped-sky-over {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* From 0.6 to 2.4 of its size. In depth, since only there is the speed of what comes nearer constant. */
+@keyframes wrapped-sky-past {
+  from {
+    transform: perspective(300px) translateZ(-200px);
+    opacity: 0;
+  }
+  22%,
+  88% {
+    opacity: 1;
+  }
+  to {
+    transform: perspective(300px) translateZ(175px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-sky > span {
+    animation-play-state: paused;
+  }
+}

@@ -35,8 +35,9 @@ its own.
   score's anime in your list, a year-by-year calendar of everything you
   watched, favourite genres and studios, favourite seasons, where your scores
   differ most from MyAnimeList's, and rank your favourites, by dragging them
-  or by picking between two at a time. Play a year back as its Wrapped: full-screen
-  slides of your favourites and figures, with music from your anime.
+  or by picking between two at a time. On a computer, play a year back as its
+  Wrapped: a full-screen journey through your favourites and figures, scene by
+  scene, with songs from your anime.
 - **My rank**: see where an anime stands in your ranking on its page, and where
   a series stands among your series on its page.
 - **Updates**: news about the shows on your list, such as a sequel announced, a
@@ -154,6 +155,10 @@ it to a network.
 - Pictures (optional): [TMDB](https://www.themoviedb.org/). This application
   uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise
   approved by TMDB.
+- The Wrapped's typefaces: [Archivo](https://github.com/Omnibus-Type/Archivo)
+  and [Instrument Serif](https://github.com/Instrument/instrument-serif), both
+  under the SIL Open Font License, kept beside them in
+  `frontend/src/wrapped/fonts`.
 
 BetterMAL is an independent project, not affiliated with or endorsed by
 MyAnimeList, AniList or AnimeThemes.

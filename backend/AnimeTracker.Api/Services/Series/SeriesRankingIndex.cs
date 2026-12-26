@@ -495,7 +495,7 @@ public sealed class SeriesRankingIndex
                 continue;
 
             var root = group.First(m => m.AnimeId == m.SeriesId);
-            var (title, englishTitle, pictureUrl) = SeriesIdentity.Resolve(
+            var (title, englishTitle, _) = SeriesIdentity.Resolve(
                 root.SelectedTitle, root.SelectedPictureUrl, root.Title, root.EnglishTitle, root.MalPictureUrl);
             var animeIds = timed
                 .OrderByDescending(x => x.Time.Seconds)
@@ -505,7 +505,7 @@ public sealed class SeriesRankingIndex
                 .Select(x => x.Member.AnimeId)
                 .ToList();
             results.Add(new SeriesPeriodTimeResult(
-                group.Key, title, englishTitle, pictureUrl,
+                group.Key, title, englishTitle,
                 timed.Sum(x => x.Time.Seconds), timed.Sum(x => x.Time.Episodes), animeIds));
         }
 
@@ -624,15 +624,14 @@ public sealed record SeriesWatchTimeResult(
     string? PictureUrl,
     long WatchedSeconds);
 
-/// <summary>One series' time in a period (add-year-wrapped design.md D6): display
-/// fields resolved as <see cref="SeriesWatchTimeResult"/>'s are, the seconds and
-/// episodes summed over its members with period time, and those members' anime ids,
-/// most time first.</summary>
+/// <summary>One series' time in a period (add-year-wrapped design.md D6): its titles
+/// resolved as <see cref="SeriesWatchTimeResult"/>'s are, the seconds and episodes summed
+/// over its members with period time, and those members' anime ids, most time
+/// first.</summary>
 public sealed record SeriesPeriodTimeResult(
     int SeriesId,
     string Title,
     string? EnglishTitle,
-    string? PictureUrl,
     long Seconds,
     int Episodes,
     List<int> AnimeIds);

@@ -1,0 +1,58 @@
+/* The bar on Home and the profile from 20 to 31 December (redesign-wrapped-scenes design.md D10): the
+   start screen of the year's Wrapped, small. Its words stand in the middle of it and the ring after
+   them. */
+.wrapped-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 28px;
+  height: 88px;
+  border-radius: 14px;
+}
+
+.wrapped-bar__words {
+  grid-column: 2;
+  display: grid;
+  justify-items: center;
+  row-gap: 9px;
+}
+
+.wrapped-bar__name {
+  /* What stands after the last letter would push the words out of the middle. */
+  margin-right: -0.28em;
+  /* One by one: the build would write the width into a `font`, which no browser reads. */
+  font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  font-stretch: 125%;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(241, 234, 219, 0.86);
+  text-shadow:
+    0 1px 14px rgba(5, 6, 12, 0.9),
+    0 0 2px rgba(5, 6, 12, 0.8);
+}
+
+.wrapped-bar__line {
+  font: italic 400 34px / 0.86 'Instrument Serif', Georgia, serif;
+  letter-spacing: -0.005em;
+  text-shadow: 0 2px 30px rgba(5, 6, 12, 0.7);
+}
+
+.wrapped-link--plain .wrapped-bar__name {
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+}
+
+.wrapped-link--plain .wrapped-bar__line {
+  font-family: Georgia, serif;
+}
+
+.wrapped-bar > .wrapped-link__ring {
+  width: 40px;
+  height: 40px;
+}
+
+.wrapped-bar > .wrapped-link__ring svg {
+  width: 18px;
+  height: 18px;
+}

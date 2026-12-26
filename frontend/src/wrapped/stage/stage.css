@@ -1,0 +1,1067 @@
+/* The stage of a Wrapped: its layers, its motion and every kind of piece (redesign-wrapped-engine
+   design.md D1, D5, D15), from the design's engine/wrapped.css with its names and values. Every
+   edition uses these; what only one year needs stands with that edition.
+   The curves are drift, push and settle; the durations 0.4 s, 1.6 s and 6.4 s.
+   Everything stands inside .w-root, so that no other page meets a class called .t or .song. */
+
+/* The window, black before anything is drawn. What the app sets on every page is set back here. */
+.w-root {
+  --drift: cubic-bezier(0.37, 0, 0.63, 1);
+  --push: cubic-bezier(0.7, 0, 0.2, 1);
+  --settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --ts: 0.4s;
+  --tm: 1.6s;
+  --tl: 6.4s;
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #05060c;
+  color: #f1eadb;
+  color-scheme: dark;
+  font: 400 16px / normal 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  font-synthesis: weight style;
+  letter-spacing: normal;
+  text-align: left;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+
+  /* The window in the frame's px (`fit.ts`): the frame, 1920 × 1080, is its middle, and --ex and
+     --ey are what the window has beside and above it. */
+  .w-fit {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  .w-sky {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .w-view {
+    position: absolute;
+    inset: 0;
+    perspective: 1500px;
+    perspective-origin: 50% 50%;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .w-drift,
+  .w-type {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+  /* Chrome puts this view together in the frame's px, and only then scales the whole of it to the window. That
+     turns small pictures soft. For a scene that has a second drawing of them (`.far`), the frame's scale is taken
+     off the view and goes into its depth instead: all stands where it stood, put together in the window's px. */
+  .inside .w-view:has(.on .far) {
+    right: auto;
+    bottom: auto;
+    width: calc(100% * var(--fit));
+    height: calc(100% * var(--fit));
+    transform: scale(calc(1 / var(--fit)));
+    transform-origin: 0 0;
+    perspective: calc(1500px * var(--fit));
+  }
+  .inside .w-view:has(.on .far) > * {
+    scale: var(--fit) var(--fit) var(--fit);
+  }
+  .w-cam,
+  .w-sc,
+  .w-tsc,
+  .w-grp {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+
+  /* World pieces arrive from depth (z - dz) and settle; they fade as the camera pushes on. */
+  .e {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    transform: translate3d(calc(var(--x) + var(--sx, 0px)), calc(var(--y) + var(--sy, 0px)), calc(var(--z) - var(--dz, 0px)))
+      translate(var(--ax, -50%), var(--ay, -50%));
+    opacity: 0;
+    transition:
+      transform var(--tm) var(--settle),
+      opacity var(--ts) linear;
+  }
+  .on .e {
+    transform: translate3d(var(--x), var(--y), var(--z)) translate(var(--ax, -50%), var(--ay, -50%));
+    opacity: var(--o, 1);
+    transition-delay: var(--d, 0s);
+  }
+  .out .e {
+    opacity: 0;
+    transition: opacity var(--tm) var(--push);
+  }
+  .on .e.fo:not(.cel),
+  .on .cel.fo .tl {
+    animation: fo var(--ts) linear var(--fo, 99s) forwards;
+  }
+  .ff .e,
+  .ff .t,
+  .ff .e *,
+  .ff .t * {
+    transition: none !important;
+  }
+  .ff .e.fo,
+  .ff .cel.fo .tl {
+    animation: none;
+    opacity: 0;
+  }
+  /* Gather: after arriving, glide to a second place. The way there names both its ends: where it
+     can't match them, WebKit blends them as matrices and counts the percentages wrong under zoom
+     (stage/fit.ts). */
+  .on .e.mv {
+    animation: mvl var(--tm) var(--push) var(--mt, 99s) forwards;
+  }
+  .ff .e.mv,
+  .out .e.mv {
+    animation: none;
+    transform: translate3d(var(--mx), var(--my), var(--mz)) translate(var(--ax, -50%), var(--ay, -50%));
+  }
+
+  /* The words fixed to the screen: no camera. They arrive from depth; on the push script fades
+     them where they are. */
+  .t {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    white-space: nowrap;
+    transform: translate3d(var(--x), var(--y), calc(var(--z, 0px) - var(--dz, 240px))) translate(var(--ax, 0), var(--ay, 0));
+    opacity: 0;
+    transition:
+      transform var(--tm) var(--settle),
+      opacity var(--ts) linear;
+  }
+  .on .t {
+    transform: translate3d(var(--x), var(--y), var(--z, 0px)) translate(var(--ax, 0), var(--ay, 0));
+    opacity: var(--o, 1);
+    transition-delay: var(--d, 0s);
+  }
+  /* Soft words: a short rise and an eased fade in place, with no change of depth and no blur. */
+  .t.sx,
+  .t.sxx {
+    opacity: 0;
+  }
+  .on .t.sx {
+    animation: sxi 1s var(--drift) var(--d) both;
+    transition: none;
+  }
+  .on .t.sxx {
+    animation:
+      sxi 1s var(--drift) var(--d) both,
+      sxo 0.7s var(--drift) var(--x2, 99s) forwards;
+    transition: none;
+  }
+  /* `ff` alone sets a scene back to its start, to play again: nothing of it shows yet. */
+  .on.ff .t.sx {
+    animation: none;
+    opacity: var(--o, 1);
+    transform: translate3d(var(--x), var(--y), var(--z, 0px)) translate(var(--ax, 0), var(--ay, 0));
+  }
+  .ff .t.sxx {
+    animation: none;
+    opacity: 0;
+  }
+  .w-tsc.on.out .t {
+    opacity: 0;
+    animation: none;
+    transition: none;
+    transform: translate3d(var(--x), var(--y), var(--z, 0px)) translate(var(--ax, 0), var(--ay, 0));
+  }
+  .w-sc.on.out .e.wt,
+  .w-sc.on.out .e.pool,
+  .w-sc.on.out.cut .e {
+    opacity: 0;
+    animation: none;
+    transition: none;
+  }
+  /* A longer eased fade and a short rise, for lines that come one after another. */
+  .on .e.smt {
+    transition:
+      transform 2.2s var(--settle),
+      opacity 1.2s var(--drift);
+    transition-delay: var(--d, 0s);
+  }
+
+  /* What stands in depth never fades itself. Safari keeps a fade that is over on such an element, and
+     shows it again once it has gone (design.md D17). So to the page a card (.cel), a month's (.mh) and
+     a wall's (.wvh) are always whole and only move. Their faces (.tl, .mi, .wv) have the piece's
+     opacity and fade for them, at its times. A face that turns or lifts as well has a transition of
+     its own, and names --fade in it. */
+  .cel,
+  .mh,
+  .wvh {
+    transform-style: preserve-3d;
+    opacity: 1 !important;
+  }
+  .tl,
+  .mi,
+  .wv {
+    --fade: opacity var(--ts) linear;
+    opacity: 0;
+    transition: var(--fade);
+  }
+  .on :is(.tl, .mi, .wv) {
+    --fade: opacity var(--ts) linear var(--d, 0s);
+    opacity: var(--o, 1);
+  }
+  .out :is(.tl, .mi, .wv) {
+    --fade: opacity var(--tm) var(--push);
+    opacity: 0;
+  }
+  .w-sc.on.out.cut :is(.tl, .mi, .wv),
+  .w-tsc.on.out .tl {
+    --fade: opacity 0s;
+    opacity: 0;
+    animation: none;
+  }
+
+  /* The scenes before and after stand in the same space, unseen: the pointer finds only this one's. */
+  .on:not(.out) .cel,
+  .on:not(.out) .mh {
+    pointer-events: auto;
+  }
+
+  /* Pictures: true colour, cropped, never graded. A card is a picture on an acetate frame with peg
+     holes; .tl turns toward the pointer, .sh is the light on the acetate. */
+  .cel .tl {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(var(--lz, 0px));
+    transition:
+      transform 0.7s var(--settle),
+      var(--fade);
+  }
+  .cel.hov .tl {
+    --lz: 28px;
+    transition:
+      transform 0.18s linear,
+      var(--fade);
+  }
+  .cel .sh {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity 0.5s linear;
+    background:
+      radial-gradient(
+        circle at var(--gx, 50%) var(--gy, 30%),
+        rgba(255, 251, 242, 0.46),
+        rgba(255, 251, 242, 0.14) 22%,
+        rgba(255, 251, 242, 0) 52%
+      ),
+      linear-gradient(
+        118deg,
+        rgba(255, 255, 255, 0) calc(var(--gb, 40%) - 16%),
+        rgba(255, 255, 255, 0.2) var(--gb, 40%),
+        rgba(255, 255, 255, 0) calc(var(--gb, 40%) + 13%)
+      );
+  }
+  .cel.hov .sh {
+    opacity: 1;
+    transition: opacity 0.25s linear;
+  }
+  .cel .g {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border: 1px solid rgba(241, 234, 219, 0.22);
+    background: rgba(241, 234, 219, 0.05);
+    transition: border-color 0.4s linear;
+  }
+  .cel.hov .g {
+    border-color: rgba(241, 234, 219, 0.6);
+  }
+  .cel i {
+    position: absolute;
+    top: 1.6%;
+    height: 1.3%;
+    border-radius: 4px;
+    background: #05060c;
+    border: 1px solid rgba(241, 234, 219, 0.3);
+  }
+  .cel .p1 {
+    left: 28.9%;
+    width: 8.4%;
+  }
+  .cel .p2 {
+    left: 48.6%;
+    width: 2.8%;
+    height: 2%;
+    top: 1.3%;
+    border-radius: 50%;
+  }
+  .cel .p3 {
+    left: 62.7%;
+    width: 8.4%;
+  }
+  .cel .a {
+    position: absolute;
+    left: 4.8%;
+    right: 4.8%;
+    top: 5.6%;
+    bottom: 3.4%;
+    overflow: hidden;
+    background: #11131f;
+  }
+  /* No picture to be had: a plain card with the title, as large as the piece says. */
+  .a > .name,
+  .at > .name {
+    display: none;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 0 9%;
+    overflow: hidden;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: 400 1em / 1.08 'Instrument Serif', Georgia, serif;
+    color: rgba(241, 234, 219, 0.86);
+  }
+  .none > .name {
+    display: flex;
+  }
+  .cel .a img,
+  .pl img,
+  .pl video,
+  .at img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* A picture shows once it is there (pictures/ahead.ts). One that comes after its scene has begun
+     fades in at its place. */
+  .w-view img,
+  .w-view video {
+    opacity: 0;
+  }
+  .on img,
+  .on video {
+    transition: opacity var(--ts) linear;
+  }
+  .w-view .there {
+    opacity: 1;
+  }
+  .w-view img.gone,
+  .w-view video.gone {
+    display: none;
+  }
+  /* The second drawing of a small card (pictures/far.ts), over its own once the view is far away. */
+  .far {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    transform: translateZ(0);
+    opacity: 0;
+  }
+  /* Chrome would first put the two together, and shrink that. */
+  .inside .at:has(> .far) {
+    transform-style: preserve-3d;
+  }
+  .on .far {
+    opacity: 1;
+    transition: opacity 1s linear var(--far);
+  }
+  /* A landscape, or a video in its place. When neither can be had, what its scene shows instead. */
+  .pl {
+    overflow: hidden;
+    background: #11131f;
+  }
+  /* One with a dark in front of it (`.shade`) is cut to its shape together with the dark, so that both
+     end at one edge (D18). Where `overflow` cuts them off, Safari smooths the edge of each by itself,
+     and the picture shines through the dark there, on and off as the view drifts. */
+  .pl:has(> .shade) {
+    overflow: visible;
+    clip-path: inset(0);
+  }
+  .pl.none {
+    visibility: hidden;
+  }
+  .pl:not(.none) + .instead {
+    display: none;
+  }
+  .pl video {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .kb img {
+    animation: kb 25.6s var(--drift) infinite alternate;
+  }
+  .fl {
+    mask-image: linear-gradient(90deg, transparent 0, #000 24%);
+  }
+  /* A small picture of a whole set: a wall's, a stack's, a galaxy's. */
+  .at {
+    outline: 1px solid rgba(241, 234, 219, 0.14);
+    background: #11131f;
+  }
+  .at.hi {
+    outline: 3px solid #ff5530;
+  }
+  /* A month's card: pointing at it lifts it out of its stack. */
+  .mh .mi {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transform-origin: 50% var(--oy, 50%);
+    transform: translateZ(0) scale(1);
+    transition:
+      transform 0.5s var(--settle),
+      var(--fade);
+  }
+  .mh.hi .mi {
+    outline: 3px solid #ff5530;
+  }
+  .mh.big .mi {
+    outline: 3px solid rgba(255, 85, 48, 0.72);
+  }
+  .mh.hov .mi {
+    transform: translateZ(var(--lz)) scale(2.3);
+    outline: 1.5px solid rgba(241, 234, 219, 0.8);
+    transition:
+      transform 0.3s var(--settle),
+      var(--fade);
+  }
+  .mh .cap {
+    position: absolute;
+    left: calc(50% + var(--aside, 0px));
+    top: 104%;
+    width: max-content;
+    max-width: 180%;
+    box-sizing: border-box;
+    padding: 4px 7px 5px;
+    background: rgba(5, 6, 12, 0.86);
+    transform: translateX(-50%);
+    font: 400 14.5px / 1.05 'Instrument Serif', Georgia, serif;
+    color: #f1eadb;
+    text-align: center;
+    white-space: normal;
+    text-wrap: balance;
+    opacity: 0;
+    transition: opacity 0.15s linear;
+  }
+  .mh.hov .cap {
+    opacity: 1;
+    transition: opacity 0.3s linear 0.1s;
+  }
+  /* A wall's card: its face ripples with the pointer (engine/pointer.ts, every frame). */
+  .wvh .wv {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Words. */
+  .lbl {
+    font-stretch: 125%;
+    font-weight: 600;
+    font-size: 19px;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: #8ea2d4;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .dsp {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-weight: 400;
+    line-height: 0.86;
+    letter-spacing: -0.005em;
+  }
+  .it {
+    font-style: italic;
+  }
+  .mid {
+    text-align: center;
+  }
+  .ver {
+    color: #ff5530;
+  }
+  .blu {
+    color: #8ea2d4;
+  }
+  .mal {
+    color: #bccaf0;
+  }
+  .u {
+    font-style: italic;
+    font-size: 0.42em;
+    margin-left: 0.05em;
+    letter-spacing: 0;
+  }
+  .ldr {
+    width: 1.5px;
+    background: #ff5530;
+  }
+  .dim {
+    color: rgba(241, 234, 219, 0.66);
+  }
+  .lbl.dim {
+    color: rgba(142, 162, 212, 0.8);
+  }
+  .lbl.ivo {
+    color: rgba(241, 234, 219, 0.92);
+  }
+  .t,
+  .wt {
+    text-shadow:
+      0 2px 24px rgba(5, 6, 12, 0.8),
+      0 0 2px rgba(5, 6, 12, 0.55);
+  }
+  .wt {
+    white-space: nowrap;
+  }
+  /* What a scene is about: a red dash, then its title. */
+  .kick {
+    font-stretch: 125%;
+    font-weight: 600;
+    font-size: 21px;
+    letter-spacing: 0.26em;
+    text-transform: uppercase;
+    color: rgba(241, 234, 219, 0.94);
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .kick::before,
+  .kick.c::after {
+    content: '';
+    display: inline-block;
+    width: 36px;
+    height: 2px;
+    vertical-align: 0.32em;
+    background: #ff5530;
+  }
+  .kick::before {
+    margin-right: 16px;
+  }
+  .kick.c::after {
+    margin-left: 16px;
+  }
+  .t.shd {
+    text-shadow:
+      0 2px 30px rgba(5, 6, 12, 0.95),
+      0 0 12px rgba(5, 6, 12, 0.7),
+      0 0 2px rgba(5, 6, 12, 0.9);
+  }
+
+  /* What stands behind words: a soft dark pool on the sky and over cards, a denser one behind a
+     title card. */
+  .pool {
+    background: radial-gradient(closest-side, rgba(5, 6, 12, 0.74), rgba(5, 6, 12, 0.46) 52%, rgba(5, 6, 12, 0));
+  }
+  .pool.ipool {
+    background: radial-gradient(closest-side, rgba(5, 6, 12, 0.9), rgba(5, 6, 12, 0.74) 55%, rgba(5, 6, 12, 0));
+  }
+  .t.pool,
+  .e.pool {
+    text-shadow: none;
+  }
+  /* The dark behind words in a landscape's lower left corner (D15), as wide and high as they need:
+     --sw and --sh are where it begins to fade, --so and --su where it is gone, counted from the
+     picture's corner. It is no larger than that, but goes --past the corner, so that its own edge is
+     never seen: the landscape's shape ends it (D18). It stays a layer of its own. Painted into the
+     picture once it has come, it would hold a frame. */
+  .shade {
+    --past: 8px;
+    position: absolute;
+    left: calc(-1 * var(--past));
+    bottom: calc(-1 * var(--past));
+    width: min(var(--so) + var(--past), 100% + 2 * var(--past));
+    height: min(var(--su) + var(--past), 100% + 2 * var(--past));
+    opacity: 0;
+    will-change: opacity;
+  }
+  .shade::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to top,
+      rgba(5, 6, 12, 0.8) calc(var(--sh) + var(--past)),
+      rgba(5, 6, 12, 0) calc(var(--su) + var(--past))
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 calc(var(--sw) + var(--past)),
+      transparent calc(var(--so) + var(--past))
+    );
+  }
+  /* The dark under the bottom line while a landscape lies there: up to the line's top, 66 px above
+     the window's edge, and gone 65 px higher. It is as wide as the window, so that it has no edge of
+     its own. It stands 20 px back, drawn larger by as much, so the words of its scene are in front
+     of it.
+     A window taller than 16:9 shows where a landscape ends and the one below it begins, right behind
+     the line (D16). There it darkens to the sky's own black, --black high: up to where a landscape
+     can end, 9 px above the frame's edge as the view drifts, but no higher than the line needs. */
+  .t.foot {
+    --back: calc(1520 / 1500);
+    --black: min(2 * var(--ey), var(--ey) + 9px, 91px);
+    --x: calc((-960px - var(--ex)) * var(--back));
+    --y: calc((409px + var(--ey)) * var(--back));
+    --z: -20px;
+    width: calc((1920px + 2 * var(--ex)) * var(--back));
+    height: calc(131px * var(--back));
+    background:
+      linear-gradient(
+        to top,
+        #05060c calc(var(--black) * var(--back)),
+        rgba(5, 6, 12, 0) calc((var(--black) + min(var(--ey), 40px)) * var(--back))
+      ),
+      linear-gradient(to bottom, rgba(5, 6, 12, 0), rgba(5, 6, 12, 0.8) calc(65px * var(--back)));
+  }
+  /* Once it has come it rests on the opacity it has without an animation: held by one that is over,
+     while another still waits, Safari doesn't draw it. */
+  .on .shade,
+  .on .t.foot {
+    opacity: 1;
+    animation: shi 1s var(--drift) var(--d) backwards;
+    transition: none;
+  }
+  .on .shade.sxx,
+  .on .t.foot.sxx {
+    animation:
+      shi 1s var(--drift) var(--d) backwards,
+      sxo 0.7s var(--drift) var(--x2, 99s) forwards;
+  }
+  .on.ff .shade,
+  .on.ff .t.foot {
+    animation: none;
+    opacity: 1;
+  }
+  .ff .shade.sxx,
+  .ff .t.foot.sxx,
+  .w-sc.on.out .shade,
+  .w-tsc.on.out .t.foot {
+    animation: none;
+    opacity: 0;
+  }
+
+  /* The bottom line, and the start screen. Left and right they go by the frame, and so does the start
+     screen up and down. The line stands at the window's lower edge, --ey below the frame's (D16). */
+  .hud,
+  .start {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1080px;
+    margin: -540px 0 0 -960px;
+    pointer-events: none;
+    transition: opacity var(--tm) var(--drift);
+  }
+  .hud.hide {
+    opacity: 0;
+  }
+  .sig {
+    position: absolute;
+    left: 44px;
+    bottom: calc(27px - var(--ey));
+    font-stretch: 125%;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: rgba(241, 234, 219, 0.7);
+  }
+  /* The mute in the corner and the song's name beside it. Each can be pressed a little beyond what
+     is seen of it, and stands where the design has them all the same. */
+  .music {
+    position: absolute;
+    right: 32px;
+    bottom: calc(13px - var(--ey));
+    height: 52px;
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+  }
+  .mute,
+  .song {
+    box-sizing: border-box;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    pointer-events: auto;
+  }
+  .mute svg,
+  .song .name {
+    border-radius: 3px;
+    outline: 0 solid rgba(142, 162, 212, 0.6);
+    outline-offset: 7px;
+  }
+  .mute:focus-visible svg,
+  .song:focus-visible .name {
+    outline-width: 2px;
+  }
+  .mute {
+    display: flex;
+    padding: 12px 12px 12px 6px;
+    stroke: #ff5530;
+  }
+  .song {
+    padding: 8px 6px 8px 12px;
+  }
+  .song.none {
+    visibility: hidden;
+  }
+  /* As wide as there is room for beside the rail of seventeen scenes. */
+  .song .name {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 540px;
+    white-space: nowrap;
+    transition: opacity var(--ts) linear;
+  }
+  .song.off .name {
+    opacity: 0;
+  }
+  .song .st,
+  .song .sf {
+    max-width: 100%;
+    transition: color var(--ts) linear;
+  }
+  .song .st {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-stretch: 125%;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(241, 234, 219, 0.86);
+  }
+  .song .sf {
+    display: flex;
+    margin-top: 5px;
+    font-size: 13px;
+    white-space: pre;
+    color: rgba(241, 234, 219, 0.6);
+  }
+  .song .sf span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song:hover .st,
+  .song:hover .sf {
+    color: #f1eadb;
+  }
+  .rail {
+    position: absolute;
+    left: 960px;
+    bottom: calc(33px - var(--ey));
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .rail i {
+    position: relative;
+    display: block;
+    width: 28px;
+    height: 2px;
+    background: rgba(241, 234, 219, 0.2);
+    overflow: hidden;
+  }
+  .rail i b {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: #f1eadb;
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+  }
+  .rail i.dn b,
+  .rail i.cu b {
+    transform: scaleX(1);
+  }
+  /* Only the scene that plays in fills its part, from empty. Not by a transition: a press changes
+     nothing about where that ends, so it would run on. */
+  .rail i.cu b {
+    animation: fill var(--dur, 6s) linear;
+  }
+  .cue {
+    position: absolute;
+    right: -30px;
+    top: -7px;
+    opacity: 0;
+    transition: opacity var(--ts) linear;
+  }
+  .ready .cue {
+    opacity: 1;
+    animation: cue var(--tm) var(--drift) infinite;
+  }
+
+  .start {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    transition: opacity var(--ts) linear;
+  }
+  .start.gone {
+    opacity: 0;
+    transition: opacity var(--tm) var(--drift);
+  }
+  /* Something else stands in its place, so it doesn't linger. */
+  .start.off {
+    opacity: 0;
+    transition: none;
+  }
+  .start > .lbl,
+  .start > .dsp,
+  .ring svg {
+    transition: opacity var(--ts) linear;
+  }
+  .start.early > .lbl,
+  .start.early > .dsp,
+  .start.early .ring svg {
+    opacity: 0;
+  }
+  .start .lbl {
+    color: rgba(241, 234, 219, 0.86);
+    text-shadow:
+      0 1px 14px rgba(5, 6, 12, 0.9),
+      0 0 2px rgba(5, 6, 12, 0.8);
+  }
+  .start .dsp {
+    font-size: 104px;
+    text-shadow: 0 2px 30px rgba(5, 6, 12, 0.7);
+  }
+  .go {
+    position: relative;
+    margin-top: 26px;
+    transition: opacity var(--ts) linear;
+  }
+  /* Started on another page: there is no ring before it has to say that it waits. */
+  .start.passed:not(.waits) .go {
+    opacity: 0;
+  }
+  .go .lbl {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 34px);
+    transform: translateX(-50%);
+  }
+  .ring {
+    position: relative;
+    box-sizing: border-box;
+    width: 92px;
+    height: 92px;
+    border-radius: 50%;
+    border: 1.5px solid #ff5530;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: ring var(--tl) var(--drift) infinite;
+    transition: border-color var(--ts) linear;
+  }
+  /* A wait: the ring grows faint and a quarter of it goes round. */
+  .ring::after {
+    content: '';
+    position: absolute;
+    inset: -1.5px;
+    border-radius: 50%;
+    border: 1.5px solid transparent;
+    border-top-color: #ff5530;
+    opacity: 0;
+    transition: opacity var(--ts) linear;
+  }
+  .waits .ring {
+    border-color: rgba(255, 85, 48, 0.28);
+  }
+  .waits .ring::after {
+    opacity: 1;
+    animation: turn var(--tm) linear infinite;
+  }
+
+  .veil {
+    position: absolute;
+    inset: 0;
+    background: #05060c;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--tm) var(--drift);
+  }
+  .veil.up {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .grain {
+    position: absolute;
+    inset: -60px;
+    background-image: url('../assets/grain.png');
+    opacity: 0.035;
+    mix-blend-mode: overlay;
+    pointer-events: none;
+    animation: grain 0.5s steps(1) infinite;
+  }
+  /* Covers the window and takes every press. */
+  .hit {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    outline: none;
+  }
+  .hit:focus-visible {
+    box-shadow: inset 0 0 0 2px rgba(142, 162, 212, 0.6);
+  }
+  /* The pointer, once it has not moved for a while (engine/stage.ts). */
+  &.idle,
+  &.idle * {
+    cursor: none;
+  }
+}
+
+@keyframes fo {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes mvl {
+  from {
+    transform: translate3d(var(--x), var(--y), var(--z)) translate(var(--ax, -50%), var(--ay, -50%));
+  }
+  to {
+    transform: translate3d(var(--mx), var(--my), var(--mz)) translate(var(--ax, -50%), var(--ay, -50%));
+  }
+}
+@keyframes sxi {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--x), calc(var(--y) + 16px), var(--z, 0px)) translate(var(--ax, 0), var(--ay, 0));
+  }
+  to {
+    opacity: var(--o, 1);
+    transform: translate3d(var(--x), var(--y), var(--z, 0px)) translate(var(--ax, 0), var(--ay, 0));
+  }
+}
+@keyframes shi {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: var(--o, 1);
+  }
+}
+@keyframes sxo {
+  from {
+    opacity: var(--o, 1);
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes kb {
+  from {
+    transform: scale(1.02) translate(0, 0);
+  }
+  to {
+    transform: scale(1.07) translate(-1%, -0.6%);
+  }
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes cue {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes ring {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes grain {
+  0% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(-37px, 21px);
+  }
+  50% {
+    transform: translate(19px, -33px);
+  }
+  75% {
+    transform: translate(-11px, -17px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-root *,
+  .w-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -3,6 +3,7 @@ using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Recap;
+using AnimeTracker.Api.Services.Wrapped;
 using AnimeTracker.Api.Tests.Services.Wrapped;
 using static AnimeTracker.Api.Tests.Services.Profile.ActivityDeletionKit;
 using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
@@ -21,6 +22,9 @@ public class ActivityLogDeletionReadersTests
 
     private static RecapService Recap(AnimeTrackerDbContext db) =>
         new(new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), AppTime);
+
+    private static Task<WrappedStoryDto> StoryAsync(AnimeTrackerDbContext db) =>
+        StoryServiceOver(db).GetStoryAsync(2026, hideScores: true);
 
     private static ActivityLogDeletionService Deletion(AnimeTrackerDbContext db) => new(db);
 
@@ -60,15 +64,15 @@ public class ActivityLogDeletionReadersTests
         // before: 14 August is a watching day on all three, and the Wrapped's busiest
         Assert.Equal([new DateOnly(2026, 8, 14), new DateOnly(2026, 8, 20)], await ProfileDaysAsync(db));
         Assert.Equal([new DateOnly(2026, 8, 14), new DateOnly(2026, 8, 20)], await RecapDaysAsync(db));
-        Assert.Equal(new DateOnly(2026, 8, 14), (await ServiceOver(db).GetWrappedAsync(2026)).BusiestDay!.Date);
+        Assert.Equal(new DateOnly(2026, 8, 14), (await StoryAsync(db)).BusiestDay!.Date);
 
         await Deletion(db).DeleteAsync(thatDay.Select(r => r.EventId).ToList());
 
         Assert.Equal([new DateOnly(2026, 8, 20)], await ProfileDaysAsync(db));
         Assert.Equal([new DateOnly(2026, 8, 20)], await RecapDaysAsync(db));
-        var wrapped = await ServiceOver(db).GetWrappedAsync(2026);
-        Assert.Equal(new DateOnly(2026, 8, 20), wrapped.BusiestDay!.Date);
-        Assert.Equal(1, wrapped.Hours!.Episodes);
+        var story = await StoryAsync(db);
+        Assert.Equal(new DateOnly(2026, 8, 20), story.BusiestDay!.Date);
+        Assert.Equal(1, story.Hours!.Episodes);
     }
 
     [Fact]
@@ -82,7 +86,7 @@ public class ActivityLogDeletionReadersTests
 
         Assert.Empty(await ProfileDaysAsync(db));
         Assert.Empty(await RecapDaysAsync(db));
-        Assert.Null((await ServiceOver(db).GetWrappedAsync(2026)).BusiestDay);
+        Assert.Null((await StoryAsync(db)).BusiestDay);
     }
 
     [Fact]

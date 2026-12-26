@@ -27,7 +27,7 @@ public sealed record RecapPeriodData(
 /// <summary>The one place a period's anime are read and selected (add-year-wrapped
 /// design.md D1), so the recap and the year's Wrapped can never disagree about which
 /// anime a period holds. <see cref="RecapService"/> builds the recap from what it
-/// returns, and <c>WrappedService</c> builds the Wrapped from it.</summary>
+/// returns, and <c>WrappedStoryService</c> tells the Wrapped from it.</summary>
 public class RecapPeriodReader(
     IUserAnimeEntryRepository entryRepository,
     IActivityLogRepository activityLogRepository,

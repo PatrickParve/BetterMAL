@@ -208,30 +208,10 @@ public class ListViewReadParityTests
         AssertParity(lean, full);
     }
 
-    // The year's Wrapped (add-year-wrapped) reads the same lean list through the
-    // recap's period reader. The current calendar year's Wrapped holds the fixture's
-    // mid-January completion and early-February logged progress whatever today is.
-    [Fact]
-    public async Task WrappedReadIsUnaffectedByTheLeanProjection()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var currentYear = DateOnly.FromDateTime(now.UtcDateTime).Year;
-
-        var (lean, full) = await RunBothAsync(now, async (db, repo, _, _) =>
-        {
-            var localTime = new FakeBroadcastLocalTimeConverter();
-            var service = new WrappedService(
-                new RecapPeriodReader(repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), localTime),
-                new SeriesRankingLookup(db), new AnimeThemesReads(db), localTime);
-            return await service.GetWrappedAsync(currentYear);
-        });
-
-        Assert.True(lean.Result.AnimeCount > 0);
-        AssertParity(lean, full);
-    }
-
-    // And the year's story (redesign-wrapped-data), which reads my whole list for its
-    // seasons and its pictures too.
+    // The year's Wrapped (redesign-wrapped-data) reads the same lean list through the recap's
+    // period reader, and all of it for its seasons and its pictures. The current calendar
+    // year's story holds the fixture's mid-January completion and early-February logged
+    // progress whatever today is.
     [Fact]
     public async Task WrappedStoryReadIsUnaffectedByTheLeanProjection()
     {

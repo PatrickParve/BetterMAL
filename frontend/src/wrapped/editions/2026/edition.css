@@ -1,0 +1,124 @@
+/* What only the edition of 2026 needs beside the stage's own stylesheet (redesign-wrapped-scenes
+   design.md D1): its orbit and its galaxy, whose groups stand where `scenes/rewatched.tsx` and
+   `scenes/summary.tsx` put them until these move them. */
+
+.w-root {
+  .orbit {
+    animation: orbit 24s linear infinite;
+  }
+  /* It turns only while its scene is on, so that it begins upright each time. Its cards turn along, and
+     none is ever upside down: once they lie on their side each flips over, when the wave from the
+     middle reaches it (D17). */
+  .on .galaxy {
+    animation: galaxy 400s linear infinite;
+  }
+  .on .galaxy .at {
+    --at: translate3d(var(--x), var(--y), var(--z)) translate(-50%, -50%);
+    animation: flip-over 400s var(--over) infinite;
+  }
+  /* Lines held by their right end. */
+  .end {
+    text-align: right;
+  }
+  /* Top movie's poster before its landscape. Where that can't be had, the larger one stands alone. */
+  .pl.none ~ .before {
+    display: none;
+  }
+}
+
+@keyframes orbit {
+  0% {
+    transform: translate3d(1040px, -10px, -480px);
+  }
+  6.25% {
+    transform: translate3d(1000.4px, -10px, -315.4px);
+  }
+  12.5% {
+    transform: translate3d(887.7px, -10px, -175.9px);
+  }
+  18.75% {
+    transform: translate3d(719px, -10px, -82.7px);
+  }
+  25% {
+    transform: translate3d(520px, -10px, -50px);
+  }
+  31.25% {
+    transform: translate3d(321px, -10px, -82.7px);
+  }
+  37.5% {
+    transform: translate3d(152.3px, -10px, -175.9px);
+  }
+  43.75% {
+    transform: translate3d(39.6px, -10px, -315.4px);
+  }
+  50% {
+    transform: translate3d(0px, -10px, -480px);
+  }
+  56.25% {
+    transform: translate3d(39.6px, -10px, -644.6px);
+  }
+  62.5% {
+    transform: translate3d(152.3px, -10px, -784.1px);
+  }
+  68.75% {
+    transform: translate3d(321px, -10px, -877.3px);
+  }
+  75% {
+    transform: translate3d(520px, -10px, -910px);
+  }
+  81.25% {
+    transform: translate3d(719px, -10px, -877.3px);
+  }
+  87.5% {
+    transform: translate3d(887.7px, -10px, -784.1px);
+  }
+  93.75% {
+    transform: translate3d(1000.4px, -10px, -644.6px);
+  }
+  100% {
+    transform: translate3d(1040px, -10px, -480px);
+  }
+}
+/* Both ends are named, so that WebKit turns it all the way round. */
+@keyframes galaxy {
+  from {
+    transform: translate3d(0, -330px, -3000px) rotate(0deg);
+  }
+  to {
+    transform: translate3d(0, -330px, -3000px) rotate(360deg);
+  }
+}
+/* A card flips over in 1 s, and once more half a turn of the galaxy later. It gets narrower until
+   nothing of it is seen. There it is turned by half a turn, in 4 ms, and it gets wider again. The build
+   rounds a shorter step away. */
+@keyframes flip-over {
+  0% {
+    transform: var(--at) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  0.125% {
+    transform: var(--at) scale(1, 0);
+    animation-timing-function: linear;
+  }
+  0.126% {
+    transform: var(--at) scale(-1, 0);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  0.25%,
+  50% {
+    transform: var(--at) scale(-1, -1);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  50.125% {
+    transform: var(--at) scale(-1, 0);
+    animation-timing-function: linear;
+  }
+  50.126% {
+    transform: var(--at) scale(1, 0);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  50.25%,
+  100% {
+    transform: var(--at) scale(1, 1);
+  }
+}

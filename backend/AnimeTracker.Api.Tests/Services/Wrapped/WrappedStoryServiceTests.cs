@@ -5,6 +5,7 @@ using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.AnimeThemes;
 using AnimeTracker.Api.Services.Wrapped;
 using AnimeTracker.Api.Tests.Services.AnimeThemes;
+using Microsoft.EntityFrameworkCore;
 using static AnimeTracker.Api.Tests.Services.Tmdb.TmdbTestData;
 using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
 
@@ -39,6 +40,60 @@ public class WrappedStoryServiceTests
         {
             AnimeId = animeId, TmdbTvId = tvId, TmdbSeasonNumber = season, TmdbMovieIds = [.. movieIds ?? []], ImdbIds = [],
         });
+
+    // --- The period, and my list as it stands ---
+
+    [Fact]
+    public async Task ACompletionOn19DecemberCountsInItsYearAndOneOn20DecemberInTheNext()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db,
+        [
+            Finished(Anime(1, "Nineteenth"), 8, new DateOnly(2026, 12, 19)),
+            Finished(Anime(2, "Twentieth"), 8, new DateOnly(2026, 12, 20)),
+        ]);
+
+        Assert.Equal([1], (await StoryAsync(db, 2026)).Anime.Select(a => a.AnimeId));
+        Assert.Equal([2], (await StoryAsync(db, 2027)).Anime.Select(a => a.AnimeId));
+    }
+
+    [Fact]
+    public async Task EpisodesAt2330On19DecemberAnd0010On20DecemberFallOnEitherSide()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db,
+            [
+                Entry(Anime(1, "Late Evening"), null, WatchStatus.Watching, episodesWatched: 3),
+                Entry(Anime(2, "Just After Midnight"), null, WatchStatus.Watching, episodesWatched: 2),
+            ],
+            [
+                // 23:30 on 19 December in Helsinki is 21:30 UTC; 00:10 on the 20th is 22:10 UTC on the 19th.
+                Episodes(1, On(2026, 12, 19, hourUtc: 21, minuteUtc: 30), 0, 3),
+                Episodes(2, On(2026, 12, 19, hourUtc: 22, minuteUtc: 10), 0, 2),
+            ]);
+
+        var (story2026, story2027) = (await StoryAsync(db, 2026), await StoryAsync(db, 2027));
+
+        Assert.Equal([1], story2026.Anime.Select(a => a.AnimeId));
+        Assert.Equal((3, new DateOnly(2026, 12, 19)), (story2026.Hours!.Episodes, story2026.BusiestDay!.Date));
+        Assert.Equal([2], story2027.Anime.Select(a => a.AnimeId));
+        Assert.Equal((2, new DateOnly(2026, 12, 20)), (story2027.Hours!.Episodes, story2027.BusiestDay!.Date));
+    }
+
+    [Fact]
+    public async Task AnEditShowsTheNextTimeTheStoryIsRead()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, [Finished(Anime(1), 7), Finished(Anime(2), 8)]);
+        Assert.Equal(2, (await StoryAsync(db)).TopShow!.AnimeId);
+
+        var entry = await db.UserAnimeEntries.SingleAsync(e => e.AnimeId == 1);
+        entry.MyScore = 10;
+        await db.SaveChangesAsync();
+
+        var story = await StoryAsync(db);
+        Assert.Equal((1, 10), (story.TopShow!.AnimeId, AnimeOf(story, 1).MyScore));
+    }
 
     // --- The anime of a story ---
 

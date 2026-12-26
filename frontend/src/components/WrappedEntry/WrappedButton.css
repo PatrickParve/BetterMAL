@@ -1,0 +1,40 @@
+/* The button on my list and on the yearly recap (redesign-wrapped-scenes design.md D15), as high as the
+   controls beside it. Its width doesn't go by its words, so nothing in its row moves for their typeface. */
+.wrapped-button {
+  display: inline-flex;
+  justify-content: center;
+  gap: 7px;
+  width: 136px;
+  height: var(--control-h);
+  border-radius: 6px;
+  /* A piece of the sky where the clouds stay dark behind the name and the ring. */
+  --sky-at: 72% 50%;
+  --sky-size: 1000px auto;
+}
+
+.wrapped-button--round {
+  border-radius: 999px;
+}
+
+.wrapped-button__name {
+  padding-bottom: 1px;
+  font: italic 400 19px / 1 'Instrument Serif', Georgia, serif;
+  letter-spacing: -0.005em;
+  text-shadow: 0 1px 10px rgba(5, 6, 12, 0.8);
+}
+
+/* As wide as the name is in its own typeface. */
+.wrapped-link--plain > .wrapped-button__name {
+  font: italic 400 14px / 1 Georgia, serif;
+}
+
+.wrapped-button > .wrapped-link__ring {
+  width: 18px;
+  height: 18px;
+  border-width: 1.25px;
+}
+
+.wrapped-button > .wrapped-link__ring svg {
+  width: 9px;
+  height: 9px;
+}
