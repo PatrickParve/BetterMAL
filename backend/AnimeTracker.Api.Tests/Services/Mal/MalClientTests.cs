@@ -13,7 +13,8 @@ namespace AnimeTracker.Api.Tests.Services.Mal;
 // and a stub handler scripted by offset, so a request for the wrong page fails
 // loudly instead of quietly returning the wrong data. Also covers the
 // `my_list_status` PATCH, including that `is_rewatching` is no longer sent or
-// modelled (design.md D3).
+// modelled (design.md D3). And (compare-with-a-mal-user task 1.1) another user's
+// public list: what it asks for, its pages of 1,000, and its four outcomes.
 public class MalClientTests
 {
     private static MalClient CreateClient(HttpMessageHandler handler) =>
@@ -161,6 +162,27 @@ public class MalClientTests
         Assert.DoesNotContain("is_rewatching", firstFields);
     }
 
+    // compare-with-a-mal-user task 1.1: another user's list has a read of its own, with a rewatching
+    // flag and pages of 1,000. Mine still asks for exactly what it asked for before.
+    [Fact]
+    public async Task UserListRequestIsWhatItWasBeforeAnotherUsersListHadARead()
+    {
+        var stub = new RecordingHandler(HttpStatusCode.OK, UserListPage(1, 3));
+
+        await CreateClient(stub).GetFullUserAnimeListAsync();
+
+        Assert.Equal(
+            "https://api.myanimelist.net/v2/users/@me/animelist?fields=" +
+            "id,title,alternative_titles{en},main_picture,mean,media_type,status,num_episodes,start_date,end_date," +
+            "studios,broadcast,popularity,rank,start_season,rating," +
+            "list_status{status,score,num_episodes_watched,start_date,finish_date,num_times_rewatched}" +
+            "&nsfw=true&limit=100&offset=0",
+            Uri.UnescapeDataString(stub.Request!.RequestUri!.AbsoluteUri));
+        Assert.True(stub.Request.Options.TryGetValue(MalRequestOptions.AuthModeKey, out var mode));
+        Assert.Equal(MalAuthMode.Bearer, mode);
+        Assert.False(stub.Request.Options.TryGetValue(MalRequestOptions.LogLabelKey, out _));
+    }
+
     // --- GetUserAnimeListPagesAsync / GetUserAnimeCountAsync (first-run setup's reads) ---
 
     private static async Task<(List<List<int>> Pages, List<int> Offsets)> RunSetupPagesAsync(
@@ -189,6 +211,20 @@ public class MalClientTests
         Assert.Equal(new[] { 0, 100 }, offsets);
         Assert.Equal(new[] { 98, 50 }, pages.Select(p => p.Count));
         Assert.Equal(Enumerable.Range(1, 98), pages[0]);
+    }
+
+    [Fact]
+    public async Task SetupPagesANextLinkWithoutAnOffsetFallsBackOnePageOfAHundred()
+    {
+        var script = new Dictionary<int, (HttpStatusCode, string)>
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 100, next: "https://api.myanimelist.net/v2/users/@me/animelist?limit=100")),
+            [100] = (HttpStatusCode.OK, UserListPage(101, 10)),
+        };
+
+        var (_, offsets) = await RunSetupPagesAsync(script);
+
+        Assert.Equal(new[] { 0, 100 }, offsets);
     }
 
     [Fact]
@@ -507,6 +543,278 @@ public class MalClientTests
             CreateClient(new RecordingHandler(status, "{}")).GetAnimeStudiosAsync(40748));
 
         Assert.Equal(status, thrown.StatusCode);
+    }
+
+    // --- GetPublicListAsync (another user's list, compare-with-a-mal-user design.md D3) ---
+
+    private const string Kaori = "Kaori";
+    private const string PrivateAnswer = """{"message":"","error":"not_permitted"}""";
+    private const string NoSuchUserAnswer = """{"message":"","error":"not_found"}""";
+
+    private static string KaorisNext(string query) => $"https://api.myanimelist.net/v2/users/Kaori/animelist?{query}";
+
+    private static async Task<(MalPublicListResult Result, List<int> Offsets)> RunPublicListAsync(
+        Dictionary<int, (HttpStatusCode Status, string Json)> script)
+    {
+        var stub = new OffsetScriptedHandler(script);
+
+        var result = await CreateClient(stub).GetPublicListAsync(Kaori);
+
+        Assert.All(stub.Requests, uri => Assert.Equal("/v2/users/Kaori/animelist", uri.AbsolutePath));
+        return (result, RequestedOffsets(stub));
+    }
+
+    private static List<int> Ids(MalPublicListResult result) =>
+        Assert.IsType<MalPublicListResult.Listed>(result).Entries.Select(e => e.Node!.Id).ToList();
+
+    [Fact]
+    public async Task PublicListAsksForAThousandOfTheUsersAnimeWithTheCompareFetchsFieldsAndTheClientId()
+    {
+        var single = new RecordingHandler(HttpStatusCode.OK, """{"id":1,"title":"A1"}""");
+        await CreateClient(single).GetCompareAnimeAsync(1);
+        var compareFields = Query(single.Request!.RequestUri!, "fields");
+
+        var stub = new RecordingHandler(HttpStatusCode.OK, UserListPage(1, 3));
+        await CreateClient(stub).GetPublicListAsync("Kaori_9-x");
+
+        var request = stub.Request!;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/v2/users/Kaori_9-x/animelist", request.RequestUri!.AbsolutePath);
+        Assert.Equal("true", Query(request.RequestUri, "nsfw"));
+        Assert.Equal("1000", Query(request.RequestUri, "limit"));
+        Assert.Equal("0", Query(request.RequestUri, "offset"));
+
+        // Exactly the anime fields the compare page's own fetch asks for, and the five list fields.
+        Assert.Equal(
+            compareFields + ",list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched}",
+            Query(request.RequestUri, "fields"));
+        Assert.Equal(4, QueryHelpers.ParseQuery(request.RequestUri.Query).Count); // and nothing else
+
+        Assert.True(request.Options.TryGetValue(MalRequestOptions.AuthModeKey, out var mode));
+        Assert.Equal(MalAuthMode.ClientId, mode);
+        Assert.Null(request.Headers.Authorization);
+    }
+
+    [Fact]
+    public async Task PublicListEntriesCarryTheirListStatusAndTheirAnimesDetails()
+    {
+        var (result, _) = await RunPublicListAsync(new()
+        {
+            [0] = (HttpStatusCode.OK, """
+                {"data":[
+                  {"node":{"id":52991,"title":"Sousou no Frieren","alternative_titles":{"en":"Frieren: Beyond Journey's End"},
+                           "main_picture":{"medium":"m.jpg","large":"l.jpg"},"mean":9.3,"media_type":"tv","num_episodes":28,"rating":"pg_13",
+                           "start_date":"2023-09-29","studios":[{"id":11,"name":"Madhouse"}],"genres":[{"id":2,"name":"Adventure"}],
+                           "average_episode_duration":1470},
+                   "list_status":{"status":"completed","score":9,"num_episodes_watched":28,"is_rewatching":true,"num_times_rewatched":2,
+                                  "updated_at":"2024-05-01T00:00:00+00:00"}},
+                  {"node":{"id":2,"title":"Bare"},"list_status":{"status":"plan_to_watch"}}
+                ],"paging":{}}
+                """),
+        });
+
+        var entries = Assert.IsType<MalPublicListResult.Listed>(result).Entries;
+        Assert.Equal(2, entries.Count);
+
+        var status = entries[0].ListStatus!;
+        Assert.Equal("completed", status.Status);
+        Assert.Equal(9, status.Score);
+        Assert.Equal(28, status.NumEpisodesWatched);
+        Assert.True(status.IsRewatching);
+        Assert.Equal(2, status.NumTimesRewatched);
+
+        var node = entries[0].Node!;
+        Assert.Equal((52991, "Sousou no Frieren", "Frieren: Beyond Journey's End"), (node.Id, node.Title, node.AlternativeTitles!.En));
+        Assert.Equal(("l.jpg", 9.3, "tv", 28, "pg_13", "2023-09-29"),
+            (node.MainPicture!.Large, node.Mean, node.MediaType, node.NumEpisodes, node.Rating, node.StartDate));
+        Assert.Equal([(11, "Madhouse")], node.Studios!.Select(studio => (studio.Id, studio.Name)));
+        Assert.Equal(["Adventure"], node.Genres!.Select(genre => genre.Name));
+        Assert.Equal(1470, node.AverageEpisodeDuration);
+
+        // What MyAnimeList leaves out is unknown here, for the caller to read.
+        var bare = entries[1].ListStatus!;
+        Assert.Equal("plan_to_watch", bare.Status);
+        Assert.Null(bare.Score);
+        Assert.Null(bare.NumEpisodesWatched);
+        Assert.Null(bare.IsRewatching);
+        Assert.Null(bare.NumTimesRewatched);
+    }
+
+    [Fact]
+    public async Task PublicListOfUpToAThousandAnimeIsOneRequest()
+    {
+        var (result, offsets) = await RunPublicListAsync(new() { [0] = (HttpStatusCode.OK, UserListPage(1, 812)) });
+
+        Assert.Equal([0], offsets);
+        Assert.Equal(Enumerable.Range(1, 812), Ids(result));
+    }
+
+    [Fact]
+    public async Task PublicListAShortPageStartsTheNextRequestAtMalsOffset()
+    {
+        // 998 of a page of 1,000 came back, and MyAnimeList says where the next one starts: not at
+        // 998 and not one page past the last request by the app's own count.
+        var (result, offsets) = await RunPublicListAsync(new()
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 998, KaorisNext("offset=1001&limit=1000"))),
+            [1001] = (HttpStatusCode.OK, UserListPage(1001, 50)),
+        });
+
+        Assert.Equal([0, 1001], offsets);
+        Assert.Equal(Enumerable.Range(1, 998).Concat(Enumerable.Range(1001, 50)), Ids(result));
+    }
+
+    [Theory]
+    [InlineData("limit=1000")]
+    [InlineData("offset=0&limit=1000")]
+    [InlineData("offset=abc&limit=1000")]
+    public async Task PublicListANextLinkWithoutAUsableOffsetMovesOnByAThousand(string nextQuery)
+    {
+        var next = KaorisNext(nextQuery);
+        var (result, offsets) = await RunPublicListAsync(new()
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 1000, next)),
+            [1000] = (HttpStatusCode.OK, UserListPage(1001, 1000, next)),
+            [2000] = (HttpStatusCode.OK, UserListPage(2001, 300)),
+        });
+
+        Assert.Equal([0, 1000, 2000], offsets);
+        Assert.Equal(Enumerable.Range(1, 2300), Ids(result));
+    }
+
+    [Fact]
+    public async Task PublicListAnEmptyPageEndsTheReadEvenWithANextLink()
+    {
+        var (result, offsets) = await RunPublicListAsync(new()
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 1000, KaorisNext("offset=1000&limit=1000"))),
+            [1000] = (HttpStatusCode.OK, UserListPage(1001, 0, KaorisNext("offset=2000&limit=1000"))),
+        });
+
+        Assert.Equal([0, 1000], offsets);
+        Assert.Equal(1000, Ids(result).Count);
+    }
+
+    [Fact]
+    public async Task PublicListWithNothingOnItIsAnEmptyList()
+    {
+        var (result, offsets) = await RunPublicListAsync(new() { [0] = (HttpStatusCode.OK, """{"data":[],"paging":{}}""") });
+
+        Assert.Equal([0], offsets);
+        Assert.Empty(Ids(result));
+    }
+
+    [Fact]
+    public async Task PublicListLaterPagesKeepTheAppsOwnFieldsLimitAndNsfw()
+    {
+        var stub = new OffsetScriptedHandler(new()
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 1000, KaorisNext("offset=1000&fields=id&limit=5"))),
+            [1000] = (HttpStatusCode.OK, UserListPage(1001, 5)),
+        });
+
+        await CreateClient(stub).GetPublicListAsync(Kaori);
+
+        foreach (var key in new[] { "fields", "limit", "nsfw" })
+            Assert.Equal(Query(stub.Requests[0], key), Query(stub.Requests[1], key));
+        Assert.Equal("true", Query(stub.Requests[1], "nsfw"));
+    }
+
+    // A user who leaves, or makes the list private, between two pages is answered as they are now,
+    // with nothing of the pages already read.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    public async Task PublicListA404IsNoSuchUserAndAnOwnersRefusalIsPrivateOnAnyPage(int answeredAt)
+    {
+        Dictionary<int, (HttpStatusCode, string)> Script(HttpStatusCode status, string body)
+        {
+            var script = new Dictionary<int, (HttpStatusCode, string)>
+            {
+                [0] = (HttpStatusCode.OK, UserListPage(1, 1000, KaorisNext("offset=1000&limit=1000"))),
+            };
+            script[answeredAt] = (status, body);
+            return script;
+        }
+
+        var (missing, missingOffsets) = await RunPublicListAsync(Script(HttpStatusCode.NotFound, NoSuchUserAnswer));
+        Assert.IsType<MalPublicListResult.NoSuchUser>(missing);
+        Assert.Equal(answeredAt, missingOffsets[^1]);
+
+        var (hidden, hiddenOffsets) = await RunPublicListAsync(Script(HttpStatusCode.Forbidden, PrivateAnswer));
+        Assert.IsType<MalPublicListResult.Private>(hidden);
+        Assert.Equal(answeredAt, hiddenOffsets[^1]);
+    }
+
+    // The 403s here are what the handler returns once a throttle has outlasted its retries, and the
+    // one for a client id MyAnimeList doesn't take.
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, """{"message":"","error":"forbidden"}""")]
+    [InlineData(HttpStatusCode.Forbidden, "<html><body>403 Forbidden</body></html>")]
+    [InlineData(HttpStatusCode.Forbidden, "")]
+    [InlineData(HttpStatusCode.BadRequest, """{"message":"","error":"bad_request"}""")]
+    [InlineData(HttpStatusCode.TooManyRequests, "")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    [InlineData(HttpStatusCode.InternalServerError, PrivateAnswer)] // only a 403 can say a list is private
+    [InlineData(HttpStatusCode.BadGateway, "<html></html>")]
+    public async Task PublicListAnyOtherAnswerThrowsWithItsStatusAndWithoutTheName(HttpStatusCode status, string body)
+    {
+        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            RunPublicListAsync(new() { [0] = (status, body) }));
+
+        Assert.Equal(status, thrown.StatusCode);
+        Assert.DoesNotContain(Kaori, thrown.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("<html><body>We'll be right back.</body></html>")]
+    [InlineData("""{"data":[{"node":{"id":1""")]
+    [InlineData("""{"data":[{"node":{"id":1,"title":"A1"},"list_status":{"status":"watching","score":"ten"}}]}""")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")] // no list is not an empty list
+    [InlineData("""{"data":null}""")]
+    public async Task PublicListAnAnswerThatHoldsNoListThrowsWithoutTheName(string body)
+    {
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            RunPublicListAsync(new() { [0] = (HttpStatusCode.OK, body) }));
+
+        Assert.True(thrown is System.Text.Json.JsonException or InvalidOperationException, thrown.ToString());
+        Assert.DoesNotContain(Kaori, thrown.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PublicListAFailureOnTheThirdPageHandsNothingOver()
+    {
+        var stub = new OffsetScriptedHandler(new()
+        {
+            [0] = (HttpStatusCode.OK, UserListPage(1, 1000, KaorisNext("offset=1000&limit=1000"))),
+            [1000] = (HttpStatusCode.OK, UserListPage(1001, 1000, KaorisNext("offset=2000&limit=1000"))),
+            [2000] = (HttpStatusCode.InternalServerError, ""),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateClient(stub).GetPublicListAsync(Kaori));
+
+        Assert.Equal([0, 1000, 2000], RequestedOffsets(stub));
+    }
+
+    // The service checks a name before it asks (CompareMalListServiceTests). This is the last stop
+    // before the name becomes part of an address.
+    [Theory]
+    [InlineData("")]
+    [InlineData("@me")]
+    [InlineData("..")]
+    [InlineData("a/b")]
+    [InlineData("a b")]
+    [InlineData("a?limit=1")]
+    public async Task PublicListANameThatIsNotOneMakesNoRequest(string name)
+    {
+        var stub = new OffsetScriptedHandler([]);
+
+        var thrown = await Assert.ThrowsAsync<ArgumentException>(() => CreateClient(stub).GetPublicListAsync(name));
+
+        Assert.Empty(stub.Requests);
+        Assert.Equal("Not a MyAnimeList user name. (Parameter 'userName')", thrown.Message);
     }
 
     // --- UpdateMyListStatusAsync ---

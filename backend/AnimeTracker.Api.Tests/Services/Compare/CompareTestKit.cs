@@ -11,6 +11,7 @@ using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Search;
 using AnimeTracker.Api.Tests.Services.Search;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.Compare;
@@ -21,10 +22,13 @@ internal static class CompareTestKit
 {
     /// <summary>A shared name gives two contexts one store, as two requests each get their
     /// own context over one database.</summary>
-    public static AnimeTrackerDbContext CreateDb(string? name = null) =>
-        new(new DbContextOptionsBuilder<AnimeTrackerDbContext>()
-            .UseInMemoryDatabase(name ?? Guid.NewGuid().ToString())
-            .Options);
+    public static AnimeTrackerDbContext CreateDb(string? name = null, SaveChangesInterceptor? interceptor = null)
+    {
+        var options = new DbContextOptionsBuilder<AnimeTrackerDbContext>().UseInMemoryDatabase(name ?? Guid.NewGuid().ToString());
+        if (interceptor is not null)
+            options.AddInterceptors(interceptor);
+        return new AnimeTrackerDbContext(options.Options);
+    }
 
     public static CompareAnimeService Service(
         AnimeTrackerDbContext db,
@@ -36,7 +40,7 @@ internal static class CompareTestKit
             new EpisodeScheduleService(new EpisodeAiringRepository(db), new BroadcastLocalTimeConverter()),
             mal ?? new NoCallsMal(),
             gate ?? new RefreshGate(),
-            searchIndex ?? new FakeAnimeSearchIndex(),
+            new CompareAnimeStore(db, searchIndex ?? new FakeAnimeSearchIndex()),
             NullLogger<CompareAnimeService>.Instance);
 
     /// <summary>A stored anime as a season listing leaves it: never fully fetched.</summary>
@@ -137,6 +141,43 @@ internal static class CompareTestKit
             .Where(p => p.Name is not (nameof(AnimeMetadata.RelatedAnime) or nameof(AnimeMetadata.UserEntry)))
             .ToDictionary(p => p.Name, p => JsonSerializer.Serialize(p.GetValue(row)));
     }
+
+    /// <summary>Every row of every table, by entity name, each written as its columns and their
+    /// values. For what a write changed anywhere, and what it left out.</summary>
+    public static Dictionary<string, List<string>> Tables(string name)
+    {
+        using var db = CreateDb(name);
+        var set = typeof(DbContext).GetMethod(nameof(DbContext.Set), Type.EmptyTypes)!;
+        return db.Model.GetEntityTypes().ToDictionary(
+            type => type.ClrType.Name,
+            type => ((IEnumerable<object>)set.MakeGenericMethod(type.ClrType).Invoke(db, null)!).ToList()
+                .Select(row => string.Join("; ", type.GetProperties()
+                    .Select(p => $"{p.Name}={JsonSerializer.Serialize(db.Entry(row).Property(p.Name).CurrentValue)}")))
+                .Order(StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>Counts the saves of a context and runs <paramref name="onSave"/> with the count
+    /// before each: what another writer does in that moment, or how the save fails.</summary>
+    internal sealed class SaveWatch(Action<int>? onSave = null) : SaveChangesInterceptor
+    {
+        public int Saves { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Saves++;
+            onSave?.Invoke(Saves);
+            return ValueTask.FromResult(result);
+        }
+
+        public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
+            throw new InvalidOperationException("Every save here is asynchronous.");
+    }
+
+    /// <summary>What Postgres raises when another writer stored a row of the same key first. The
+    /// in-memory store raises another exception for it.</summary>
+    public static DbUpdateException KeyClash() =>
+        new("duplicate key value violates unique constraint \"PK_AnimeMetadata\"");
 
     /// <summary>Every column but <paramref name="changed"/> holds what it held before.</summary>
     public static void AssertUnchangedBut(

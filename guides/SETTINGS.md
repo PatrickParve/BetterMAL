@@ -159,16 +159,21 @@ rewatches. It's a copy to keep. The app never imports it.
 ### Compare lists
 
 **Compare** opens a page that sets someone else's list beside yours, to see
-where your scores agree, where they differ, and what only one of you has. It
-takes a list backup from BetterMAL, or an anime list exported from MyAnimeList,
-either as the `.xml.gz` file MyAnimeList gives you or unpacked.
+where your scores agree, where they differ, and what only one of you has. You
+can give it their list in two ways:
+
+- **By user name.** Type their MyAnimeList user name and press **Compare**.
+  Their anime list has to be public.
+- **From a file.** Drop or choose a list backup from BetterMAL, or an anime list
+  exported from MyAnimeList, either as the `.xml.gz` file MyAnimeList gives you
+  or unpacked. If their list is private, they can send you one of these.
 
 Above the anime, your stats and theirs sit side by side: anime stats, the rating
 distribution, how far apart your scores are, top genres and studios, favourite
 combos, and favourite years and seasons.
 
-Nothing from the file is saved. The page holds it in the browser tab until you
-clear it, choose another file or reload.
+Their list isn't saved. The page holds it in the browser tab until you clear it,
+compare another list or reload.
 
 ### Export to a file
 

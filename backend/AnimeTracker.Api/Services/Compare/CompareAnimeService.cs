@@ -4,7 +4,6 @@ using AnimeTracker.Api.Services.Infrastructure;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Dto;
 using AnimeTracker.Api.Services.Metadata;
-using AnimeTracker.Api.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Services.Compare;
@@ -14,7 +13,7 @@ public class CompareAnimeService(
     IEpisodeScheduleService scheduleService,
     IMalCompareClient malClient,
     RefreshGate refreshGate,
-    IAnimeSearchIndex searchIndex,
+    CompareAnimeStore store,
     ILogger<CompareAnimeService> logger) : ICompareAnimeService
 {
     /// <summary>The most distinct anime one lookup answers. A list of 5,000 anime is far below
@@ -54,39 +53,10 @@ public class CompareAnimeService(
             if (node is null)
                 return null;
 
-            await StoreAsync(animeId, node, ct);
+            await store.StoreAsync([node], ct);
         }
 
         return await ReadOneAsync(animeId, ct);
-    }
-
-    /// <summary>Stores what the fetch brought (add-compare-stats design.md D5). Neither branch
-    /// writes a listing row or relations, runs change detection (so no series build is
-    /// queued), or touches <c>LastSyncedAt</c>: the anime still counts as never fully fetched,
-    /// and its detail page still makes its first full fetch.</summary>
-    private async Task StoreAsync(int animeId, MalAnimeNode node, CancellationToken ct)
-    {
-        var stored = await db.AnimeMetadata.SingleOrDefaultAsync(a => a.Id == animeId, ct);
-        if (stored is not null)
-        {
-            // Stored from a listing without its details: they are all it gains. Its titles,
-            // picture, scores, total and rating stay as stored. The studios it gains are in
-            // the type-ahead's index (add-studio-pages design.md D9), so the index is marked
-            // stale.
-            node.ApplyCompareDetailsTo(stored);
-            await db.SaveChangesAsync(ct);
-            searchIndex.Invalidate();
-            return;
-        }
-
-        // Never stored: the season ingest's created branch as it is (the lean row and its
-        // premiere date), plus the details the stats read.
-        var created = node.ToLeanAnimeMetadata(DateTimeOffset.UtcNow);
-        created.AiredFrom = MalMappingExtensions.ParseMalDate(node.StartDate);
-        node.ApplyCompareDetailsTo(created);
-        db.AnimeMetadata.Add(created);
-        await db.SaveChangesAsync(ct);
-        searchIndex.Invalidate();
     }
 
     private async Task<MalAnimeNode?> FetchFromMalAsync(int animeId, CancellationToken ct)
@@ -161,13 +131,6 @@ public class CompareAnimeService(
             r.Studios ?? [],
             r.AiredFrom,
             r.AverageEpisodeDurationSeconds,
-            HasDetails(r.LastSyncedAt, r.Genres)));
+            CompareAnimeStore.HasDetails(r.LastSyncedAt, r.Genres)));
     }
-
-    /// <summary>Whether the anime holds what the page's stats read (add-compare-stats design.md
-    /// D4): it has had a full-detail fetch, or it holds its genres, which only a fetch that asked
-    /// MyAnimeList for them writes. It decides whether the compare page's fetch asks
-    /// MyAnimeList, and nothing about when a detail page fetches.</summary>
-    private static bool HasDetails(DateTimeOffset lastSyncedAt, List<string>? genres) =>
-        lastSyncedAt != default || genres is not null;
 }

@@ -9,14 +9,23 @@ import {
   type ChangeEvent,
   type Dispatch,
   type SetStateAction,
+  type SubmitEvent,
 } from 'react'
-import { ApiError, fetchCompareAnime, getMyList, lookupCompareAnime, updateEntry } from '../api/client.ts'
+import {
+  ApiError,
+  fetchCompareAnime,
+  fetchCompareMalList,
+  getMyList,
+  lookupCompareAnime,
+  updateEntry,
+} from '../api/client.ts'
 import type { CompareAnimeDto, CompareAnimeLookupDto, MyListItemDto } from '../api/types.ts'
 import { CompareCard, type CompareCardAction } from '../components/CompareCard.tsx'
 import { CompareStats } from '../components/CompareStats/CompareStats.tsx'
 import { FilterMultiSelect } from '../components/FilterMultiSelect.tsx'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
+import { StableLabel } from '../components/StableLabel.tsx'
 import { useActionFailure } from '../context/ActionFailureContext.tsx'
 import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { useEntryEditor } from '../context/EntryEditorContext.tsx'
@@ -25,7 +34,7 @@ import { useDelayedFlag } from '../hooks/useDelayedFlag.ts'
 import { usePageData } from '../hooks/usePageData.ts'
 import { useRestorableState } from '../hooks/useRestorableState.ts'
 import { useScrollReveal } from '../hooks/useScrollReveal.ts'
-import { clearHeldListFile, getHeldListFile, holdListFile, subscribeHeldListFile } from '../state/compareFile.ts'
+import { clearHeldList, getHeldList, holdList, subscribeHeldList, type ComparedList } from '../state/compareList.ts'
 import { MEDIA_TYPE_FILTER_OPTIONS } from '../utils/anime.ts'
 import {
   buildCompareRows,
@@ -45,7 +54,7 @@ import {
   type CompareSortKey,
   type CompareType,
 } from '../utils/compare.ts'
-import { readListFile, type ListFileRefusal } from '../utils/compareFile.ts'
+import { readListFile } from '../utils/compareFile.ts'
 import { sideStats, statsEntries } from '../utils/compareStats.ts'
 import type { TasteBasis } from '../utils/tasteRankings.ts'
 import './ComparePage.css'
@@ -56,6 +65,11 @@ const PAGE_SIZE = 24
 const EMPTY_LOOKUP: CompareAnimeLookupDto = { items: [], missingIds: [] }
 const NO_PINS: ComparePins = {}
 
+const COMPARE = 'Compare'
+const GETTING_LIST = 'Getting list…'
+// Said when the answer gives no reason of its own: the app itself failed.
+const LIST_NOT_READ = "The list couldn't be read. Try again in a moment."
+
 function FindGlyph() {
   return (
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -65,35 +79,83 @@ function FindGlyph() {
   )
 }
 
-// The compare page (add-list-comparison): someone else's list file set beside my
-// list. The file is read here, in the browser, and held for the tab
-// (state/compareFile.ts); only its anime ids reach the server, to look up what a
-// card shows (design D1, D2). Every anime of either list falls into one of six
-// types, each a section of cards, and the stats, chips, find, Type filter and
-// sort all work over rows built here (utils/compare.ts).
+// The compare page (add-list-comparison): someone else's list set beside my list. It
+// comes from a list file, read here in the browser, or by MyAnimeList user name, read by
+// the server, since a page can't ask MyAnimeList itself (compare-with-a-mal-user
+// design.md D1). Either is held for the tab (state/compareList.ts) and compared the same
+// way; only its anime ids then reach the server, to look up what a card shows (design
+// D1, D2). Every anime of either list falls into one of six types, each a section of
+// cards, and the stats, chips, find, Type filter and sort all work over rows built here
+// (utils/compare.ts).
 export function ComparePage() {
-  const held = useSyncExternalStore(subscribeHeldListFile, getHeldListFile)
+  const held = useSyncExternalStore(subscribeHeldList, getHeldList)
   const token = held?.token ?? 0
   const { hideHentai } = useContentFilter()
 
-  // ---- reading a file -------------------------------------------------------
-  // Each file read gets a number, so a slow read overtaken by a later one is
-  // dropped. A refusal leaves whatever is held (list-comparison "A refusal keeps
-  // the held comparison"); its own number re-mounts the alert, so a second
-  // refusal with the same words is announced again.
+  // ---- reading a list -------------------------------------------------------
+  // Each read, of a file or of a user's list, gets a number, so a slow read overtaken
+  // by a later one is dropped. A user's list is read by the server, so its read is also
+  // cancelled there: by the next read, by Clear and by leaving the page
+  // (compare-with-a-mal-user design.md D11). A refusal leaves whatever is held
+  // (list-comparison "A refusal keeps the held comparison"); its own number re-mounts
+  // the alert, so a second refusal with the same words is announced again.
   const readSeqRef = useRef(0)
-  const [refusal, setRefusal] = useState<{ seq: number; refusal: ListFileRefusal } | null>(null)
-  const takeFile = useCallback(async (file: File) => {
-    const seq = ++readSeqRef.current
-    const result = await readListFile(file)
-    if (seq !== readSeqRef.current) return
-    if (!result.ok) {
-      setRefusal({ seq, refusal: result })
+  const userReadRef = useRef<AbortController | null>(null)
+  const [readingUser, setReadingUser] = useState<string | null>(null) // the name being read
+  const [refusal, setRefusal] = useState<{ seq: number; from: 'file' | 'user'; message: string } | null>(null)
+  const startRead = useCallback(() => {
+    userReadRef.current?.abort()
+    setReadingUser(null)
+    return ++readSeqRef.current
+  }, [])
+  useEffect(() => () => userReadRef.current?.abort(), [])
+
+  const takeFile = useCallback(
+    async (file: File) => {
+      const seq = startRead()
+      const result = await readListFile(file)
+      if (seq !== readSeqRef.current) return
+      if (!result.ok) {
+        setRefusal({ seq, from: 'file', message: result.message })
+        return
+      }
+      setRefusal(null)
+      holdList(result)
+    },
+    [startRead],
+  )
+
+  // The name lives in this state alone: never in an address, nor in browser storage.
+  const [typedUser, setTypedUser] = useState('')
+  const userName = typedUser.trim()
+  // Nothing is typed, or it is the name being read.
+  const compareOff = userName === '' || userName === readingUser
+  async function takeUserList(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (compareOff) return
+    const seq = startRead()
+    const read = new AbortController()
+    userReadRef.current = read
+    setReadingUser(userName)
+    setRefusal(null)
+
+    let entries: ComparedList['entries'] | null = null
+    let reason: string | null = null
+    try {
+      entries = (await fetchCompareMalList(userName, read.signal)).entries
+    } catch (err) {
+      reason = err instanceof ApiError ? err.reason : null
+    }
+    if (read.signal.aborted) return
+    setReadingUser(null)
+    if (entries === null) {
+      setRefusal({ seq, from: 'user', message: reason ?? LIST_NOT_READ })
       return
     }
-    setRefusal(null)
-    holdListFile(result)
-  }, [])
+    // Another name typed meanwhile is the next one to compare, and stays.
+    setTypedUser((typed) => (typed.trim() === userName ? '' : typed))
+    holdList({ kind: 'malUser', label: { name: `${userName}'s MyAnimeList list`, detail: null }, entries })
+  }
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   function chooseFile() {
@@ -105,14 +167,14 @@ export function ComparePage() {
     event.target.value = ''
     if (file) void takeFile(file)
   }
-  function clearFile() {
-    readSeqRef.current++
+  function clearList() {
+    startRead()
     setRefusal(null)
-    clearHeldListFile()
+    clearHeldList()
   }
 
   // A file dragged anywhere over the page is taken where it is dropped (design
-  // D13): the drop area when nothing is held, and once a file is held a drop
+  // D13): the drop area when nothing is held, and once a list is held a drop
   // replaces it. The listeners are on the window so the whole page, navbar
   // included, takes it, and a count of entries and leaves tells when the drag has
   // left the window. Only a drag carrying files counts, so dragging a link or
@@ -160,8 +222,8 @@ export function ComparePage() {
   }, [])
 
   // ---- the two reads (design D13) ------------------------------------------
-  // My list, read whether or not a file is held, and the file's anime, keyed by
-  // the file's token so each file has its own lookup. An empty file has nothing
+  // My list, read whether or not another list is held, and the held list's anime,
+  // keyed by its token so each list has its own lookup. An empty list has nothing
   // to look up.
   const {
     data: myList,
@@ -175,7 +237,7 @@ export function ComparePage() {
     retry: retryLookup,
   } = usePageData<CompareAnimeLookupDto | null>(`lookup:${token}`, () => {
     if (held === null) return Promise.resolve(null)
-    const ids = held.file.entries.map((entry) => entry.animeId)
+    const ids = held.list.entries.map((entry) => entry.animeId)
     return ids.length === 0 ? Promise.resolve(EMPTY_LOOKUP) : lookupCompareAnime(ids)
   })
   const ready = held !== null && myList !== null && lookup !== null
@@ -187,7 +249,7 @@ export function ComparePage() {
   const [sort, setSort] = useRestorableState<CompareSortKey>('sort', DEFAULT_COMPARE_SORT)
 
   // Everything that changes which cards show, or their order. The token is in it
-  // too: a new file is a new comparison.
+  // too: a new list is a new comparison.
   const viewIdentity = JSON.stringify([token, types, query, mediaTypes, sort, hideHentai])
   const viewIdentityRef = useRef(viewIdentity)
   viewIdentityRef.current = viewIdentity
@@ -237,8 +299,8 @@ export function ComparePage() {
   const [fetched, setFetched] = useRestorableState<Readonly<Record<number, CompareAnimeDto>>>('fetched', {})
   const [notOnMal, setNotOnMal] = useRestorableState<readonly number[]>('notOnMal', [])
 
-  // A new file while edits are held: read my list again, so an anime added from
-  // the earlier file is drawn from my list even when the new file doesn't hold it.
+  // A new list while edits are held: read my list again, so an anime added from
+  // the earlier one is drawn from my list even when the new one doesn't hold it.
   const myEditsRef = useRef(myEdits)
   myEditsRef.current = myEdits
   const lastTokenRef = useRef(token)
@@ -251,14 +313,14 @@ export function ComparePage() {
   // ---- the comparison --------------------------------------------------------
   const lookupById = useMemo(() => new Map((lookup?.items ?? []).map((item) => [item.animeId, item])), [lookup])
   // Every anime of both lists (add-compare-stats design.md D3), and the cards among
-  // them: Hide NSFW leaves out the card of an Rx anime only the file holds.
+  // them: Hide NSFW leaves out the card of an Rx anime only the other list holds.
   const rows = useMemo(
     () =>
       ready
         ? buildCompareRows({
             myList,
             myEdits,
-            fileEntries: held.file.entries,
+            fileEntries: held.list.entries,
             lookup: lookupById,
             fetched,
             pins,
@@ -363,13 +425,13 @@ export function ComparePage() {
   const [fetchRun, setFetchRun] = useState(0)
   const showFetchProgress = useDelayedFlag(fetchProgress !== null)
 
-  // One loop while the page is open with a file held and both reads in. One anime
+  // One loop while the page is open with a list held and both reads in. One anime
   // at a time; a 404 is noted and passed over for this visit, and any other
   // failure stops the loop until Try again. Leaving the page stops it: the fetch
   // under way finishes on the server, and nothing further is started. The first
   // fetch waits a turn, so React's development double mount can't send it twice.
-  // A new file starts a new loop while the last one's fetch may still be under
-  // way: that answer is still kept, since it is about the anime and not the file,
+  // A new list starts a new loop while the last one's fetch may still be under
+  // way: that answer is still kept, since it is about the anime and not the list,
   // and the new loop leaves that anime to it rather than asking twice.
   const inFlightRef = useRef(new Set<number>())
   useEffect(() => {
@@ -493,7 +555,7 @@ export function ComparePage() {
       return (
         <>
           {myListFailed && <LoadFailedNotice what="your list" onRetry={retryMyList} />}
-          {lookupFailed && <LoadFailedNotice what="the anime in this file" onRetry={retryLookup} />}
+          {lookupFailed && <LoadFailedNotice what="the anime in this list" onRetry={retryLookup} />}
         </>
       )
     }
@@ -652,18 +714,47 @@ export function ComparePage() {
     )
   }
 
-  const label = held?.file.label
-  const fileCount = held?.file.entries.length ?? 0
+  const label = held?.list.label
+  const listCount = held?.list.entries.length ?? 0
+  const refusalLine = refusal && (
+    <p key={refusal.seq} className="compare-page__refusal" role="alert">
+      {refusal.message}
+    </p>
+  )
 
   return (
     <div className="compare-page">
       <div className="compare-page__header">
         <h1>Compare lists</h1>
+        <form className="compare-page__user" onSubmit={takeUserList}>
+          <input
+            type="text"
+            className="compare-page__user-input"
+            placeholder="MyAnimeList user name"
+            aria-label="MyAnimeList user name"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={typedUser}
+            onChange={(event) => setTypedUser(event.target.value)}
+          />
+          {/* aria-disabled rather than disabled, so it keeps the focus while the list
+              it was pressed for is read. */}
+          <button
+            type="submit"
+            aria-disabled={compareOff}
+            className={`compare-page__button compare-page__button--filled${readingUser === null ? '' : ' compare-page__button--reading'}`}
+          >
+            <StableLabel current={readingUser === null ? COMPARE : GETTING_LIST} candidates={[COMPARE, GETTING_LIST]} />
+          </button>
+        </form>
+        {refusal?.from === 'user' && refusalLine}
       </div>
 
       {held === null ? (
         <div className="compare-page__drop">
-          <p className="compare-page__drop-title">Drop a list file here</p>
+          <p className="compare-page__drop-title">Or drop a list file here</p>
           <p className="compare-page__drop-hint">
             A list backup from BetterMAL, or a list exported from MyAnimeList. Nothing from the file is saved.
           </p>
@@ -683,27 +774,23 @@ export function ComparePage() {
             <span className="compare-page__side-name compare-page__side-name--theirs">{label?.name}</span>
             <span className="compare-page__side-detail">
               {label?.detail ? `${label.detail} · ` : ''}
-              {fileCount} anime
+              {listCount} anime
             </span>
           </div>
           <div className="compare-page__file-actions">
             <button type="button" className="compare-page__button" onClick={chooseFile}>
-              Choose another file
+              {held.list.kind === 'malUser' ? 'Choose a file' : 'Choose another file'}
             </button>
-            <button type="button" className="compare-page__button" onClick={clearFile}>
+            <button type="button" className="compare-page__button" onClick={clearList}>
               Clear
             </button>
           </div>
         </div>
       )}
 
-      {refusal && (
-        <p key={refusal.seq} className="compare-page__refusal" role="alert">
-          {refusal.refusal.message}
-        </p>
-      )}
+      {refusal?.from === 'file' && refusalLine}
 
-      {/* Never shown itself; Choose file and Choose another file open it. No
+      {/* Never shown itself; the page's own file buttons open it. No
           `accept`, since a file is told apart by its content, and a backup renamed
           to .txt must still be choosable. */}
       <input ref={fileInputRef} type="file" className="compare-page__file-input" onChange={handleFileInput} />

@@ -109,6 +109,11 @@ builder.Services.AddHttpClient<IMalStudioClient, MalClient>(client =>
     client.BaseAddress = new Uri("https://api.myanimelist.net/v2/");
 }).AddHttpMessageHandler<MalAuthPacingHandler>();
 
+// And for another user's public list, which the compare page reads by user name
+// (IMalPublicListClient). The one of the five without request logging, since the name is in
+// the address, so its registration has a method of its own.
+builder.Services.AddMalPublicListClient();
+
 // Plain client-factory client for OAuth token endpoint calls (different base
 // address/host than the v2 API client above).
 builder.Services.AddHttpClient();
@@ -387,7 +392,10 @@ builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddScoped<IListBackupService, ListBackupService>();
 
 // --- List comparison (spec `list-comparison`) ---
+// One store for the anime both of the page's reads bring: its fetch of one, and a user's list.
+builder.Services.AddScoped<CompareAnimeStore>();
 builder.Services.AddScoped<ICompareAnimeService, CompareAnimeService>();
+builder.Services.AddScoped<ICompareMalListService, CompareMalListService>();
 
 builder.Services.AddSingleton<ITransferImportProgressTracker, TransferImportProgressTracker>();
 builder.Services.AddSingleton<ITransferImportTrigger, TransferImportTrigger>();

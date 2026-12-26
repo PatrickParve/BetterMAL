@@ -59,8 +59,8 @@ public interface IAnimeSearchIndex
     /// <c>MetadataRefreshService</c> (two methods),
     /// <c>ArtworkSelectionService</c> (three methods), first-run setup's
     /// list and details steps (<c>SetupListStep</c>, <c>SetupDetailsStep</c>),
-    /// the compare page's fetch (<c>CompareAnimeService.FetchAsync</c>, both
-    /// branches, since both store studios), and a studio MyAnimeList link's read
+    /// the compare page's store (<c>CompareAnimeStore</c>, once for all the
+    /// anime of one read, since each brings studios), and a studio MyAnimeList link's read
     /// of one anime's studios (<c>MalStudioLinkResolver</c>).</summary>
     void Invalidate();
 }

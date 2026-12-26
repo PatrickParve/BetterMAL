@@ -9,9 +9,15 @@ public enum MalAuthMode
     Bearer,
 }
 
-/// <summary>Per-request signal read by <see cref="MalAuthPacingHandler"/> to decide
-/// which auth header a request needs. Set by IMalClient when building each request.</summary>
+/// <summary>Per-request signals read by <see cref="MalAuthPacingHandler"/>. Set by
+/// <see cref="MalClient"/> when building each request.</summary>
 public static class MalRequestOptions
 {
+    /// <summary>Which auth header the request needs.</summary>
     public static readonly HttpRequestOptionsKey<MalAuthMode> AuthModeKey = new("MalAuthMode");
+
+    /// <summary>What a log line calls the request instead of giving its address. Set on a request
+    /// whose address holds something that belongs in no log: another user's name
+    /// (compare-with-a-mal-user design.md D6).</summary>
+    public static readonly HttpRequestOptionsKey<string> LogLabelKey = new("MalLogLabel");
 }

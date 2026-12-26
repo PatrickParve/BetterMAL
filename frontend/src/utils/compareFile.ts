@@ -31,7 +31,6 @@ export type ParsedListFile = {
   ok: true
   kind: ListFileKind
   label: ListFileLabel
-  fileName: string
   entries: ListFileEntry[]
 }
 
@@ -95,9 +94,9 @@ const TRANSFER_MEMBERS = ['ranking', 'animePictures', 'series', 'activity']
 const OPEN_BRACE = 0x7b
 const OPEN_ANGLE = 0x3c
 
-type ReadResult = Omit<ParsedListFile, 'fileName'> | ListFileRefusal
+type ReadResult = ParsedListFile | ListFileRefusal
 
-export async function readListFile(file: File): Promise<ParsedListFile | ListFileRefusal> {
+export async function readListFile(file: File): Promise<ReadResult> {
   if (file.size > MAX_LIST_FILE_BYTES) return refuse('tooLarge')
 
   let bytes: Uint8Array
@@ -119,8 +118,7 @@ export async function readListFile(file: File): Promise<ParsedListFile | ListFil
   if (first !== OPEN_BRACE && first !== OPEN_ANGLE) return refuse('notAList')
 
   const text = new TextDecoder().decode(bytes) // UTF-8, dropping a BOM
-  const read = first === OPEN_BRACE ? readJson(text) : readXml(text)
-  return read.ok ? { ...read, fileName: file.name } : read
+  return first === OPEN_BRACE ? readJson(text) : readXml(text)
 }
 
 // Unpacks a gzip file, counting bytes as they come and giving up past the cap. A stream that

@@ -94,6 +94,8 @@ export type ComparePins = Readonly<Record<number, CompareType>>
 export type CompareInputs = {
   myList: readonly MyListItemDto[]
   myEdits: CompareEdits
+  // The held list. A MyAnimeList user's counts as a file throughout this module
+  // (compare-with-a-mal-user design.md D9).
   fileEntries: readonly ListFileEntry[]
   // The lookup's stored anime, by id.
   lookup: ReadonlyMap<number, CompareAnimeDto>

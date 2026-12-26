@@ -9,7 +9,10 @@ namespace AnimeTracker.Api.Services.Mal;
 /// <summary>Central place for MAL cross-cutting HTTP concerns: attaches the
 /// right auth header per request (X-MAL-Client-ID or bearer, per
 /// MalRequestOptions.AuthModeKey), paces every dispatch, and treats 403
-/// (undocumented burst throttling) as backoff-and-retry rather than failure.
+/// (undocumented burst throttling) as backoff-and-retry rather than failure —
+/// except the 403 that says a list's owner keeps it private
+/// (<see cref="MalOwnerRefusal"/>), which is an answer and goes back at once
+/// (compare-with-a-mal-user design.md D4).
 /// It is also where MyAnimeList's health is measured (<see cref="MalServiceHealth"/>,
 /// add-first-run-setup design D12): the moment a 403 backoff begins and ends, and
 /// whether each request ended in an answer or in a temporary failure.</summary>
@@ -26,27 +29,26 @@ public class MalAuthPacingHandler(
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var response = await SendWithBackoffAsync(request, ct);
-        RecordOutcome(response);
+        var (response, stillThrottled) = await SendWithBackoffAsync(request, ct);
+        RecordOutcome(response, stillThrottled);
         return response;
     }
 
     /// <summary>What a finished request says about MyAnimeList. Only a response
     /// reaches here — an exception was recorded where it was thrown
     /// (<see cref="DispatchAsync"/>).</summary>
-    private void RecordOutcome(HttpResponseMessage response)
+    private void RecordOutcome(HttpResponseMessage response, bool stillThrottled)
     {
-        // The only 403 that gets this far outlasted every retry: MAL is still
-        // throttling. Its throttle window is left to run out, since it is only
-        // cleared by an answer that is not a throttle.
-        if (response.StatusCode == HttpStatusCode.Forbidden || (int)response.StatusCode >= 500)
+        // A throttle that outlasted every retry. Its throttle window is left to
+        // run out, since it is only cleared by an answer that is not a throttle.
+        if (stillThrottled || (int)response.StatusCode >= 500)
         {
             health.RecordTemporaryFailure();
             return;
         }
 
-        // Any other answer, a 404 or another 4xx included, shows MAL is up and
-        // not limiting us.
+        // Any other answer, a 404, another 4xx or an owner's refusal included,
+        // shows MAL is up and not limiting us.
         health.ClearThrottle();
         health.RecordSuccess();
     }
@@ -72,7 +74,10 @@ public class MalAuthPacingHandler(
         }
     }
 
-    private async Task<HttpResponseMessage> SendWithBackoffAsync(HttpRequestMessage request, CancellationToken ct)
+    /// <summary>The request's answer, and whether it is a throttle that was still
+    /// in force after the last attempt.</summary>
+    private async Task<(HttpResponseMessage Response, bool StillThrottled)> SendWithBackoffAsync(
+        HttpRequestMessage request, CancellationToken ct)
     {
         var delay = _initialBackoff;
         var current = request;
@@ -95,7 +100,7 @@ public class MalAuthPacingHandler(
             {
                 authRetried = true;
                 if (!await TryRefreshAfterRejectionAsync(bearerToken, response, ct))
-                    return response; // unavailable — the caller fails as it does today
+                    return (response, false); // unavailable — the caller fails as it does today
 
                 response.Dispose();
                 current = await CloneAsync(request, ct);
@@ -105,12 +110,14 @@ public class MalAuthPacingHandler(
                 // A 401 on this retried request is returned as it is.
             }
 
-            if (response.StatusCode != HttpStatusCode.Forbidden || attempt >= MaxAttempts)
-                return response;
+            var throttled = response.StatusCode == HttpStatusCode.Forbidden
+                && !await MalOwnerRefusal.IsOneAsync(response, ct);
+            if (!throttled || attempt >= MaxAttempts)
+                return (response, throttled);
 
             logger.LogWarning(
-                "MAL API returned 403 (throttled) for {Method} {Uri}; backing off {DelaySeconds}s (attempt {Attempt}/{MaxAttempts})",
-                request.Method, request.RequestUri, delay.TotalSeconds, attempt, MaxAttempts);
+                "MAL API returned 403 (throttled) for {Method} {Target}; backing off {DelaySeconds}s (attempt {Attempt}/{MaxAttempts})",
+                request.Method, LogTarget(request), delay.TotalSeconds, attempt, MaxAttempts);
 
             response.Dispose();
             // Published before the wait, so a reader sees it while it runs.
@@ -119,6 +126,11 @@ public class MalAuthPacingHandler(
             delay *= 2;
         }
     }
+
+    /// <summary>What a log line calls the request: its label where it has one
+    /// (<see cref="MalRequestOptions.LogLabelKey"/>), its address otherwise.</summary>
+    private static object? LogTarget(HttpRequestMessage request) =>
+        request.Options.TryGetValue(MalRequestOptions.LogLabelKey, out var label) ? label : request.RequestUri;
 
     /// <summary>Returns the Bearer token applied, so a later 401 can be
     /// matched against it; null for a client-id request or no auth mode.</summary>

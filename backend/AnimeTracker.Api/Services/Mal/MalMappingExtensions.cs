@@ -270,8 +270,9 @@ public static class MalMappingExtensions
             node.CreditedStudios().WriteStudiosTo(target);
     }
 
-    /// <summary>What the compare page's fetch adds to an anime's record (add-compare-stats
-    /// design.md D5), from a node read with <see cref="IMalCompareClient"/>'s fields:
+    /// <summary>What the compare page's store adds to an anime's record (add-compare-stats
+    /// design.md D5), from a node read with <see cref="IMalCompareClient"/>'s anime fields, on its
+    /// own or as part of a user's list (<see cref="IMalPublicListClient"/>):
     /// <list type="bullet">
     /// <item>Genres and studios (with the studios' MyAnimeList ids), written as a full fetch
     /// writes them, but as empty lists when the node holds none. A stored list, even an empty one, is what marks the anime as

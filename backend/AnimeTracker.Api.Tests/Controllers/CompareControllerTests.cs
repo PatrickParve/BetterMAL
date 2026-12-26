@@ -218,6 +218,12 @@ public class CompareControllerTests
         }
     }
 
+    // The read of a user's list has its own tests (CompareControllerMalListTests).
+    private sealed class NoUsersList : ICompareMalListService
+    {
+        public Task<CompareMalListResult> ReadAsync(string userName, CancellationToken ct = default) => throw new NotImplementedException();
+    }
+
     /// <summary>Only the one controller, so no other route or dependency is
     /// involved.</summary>
     private sealed class ControllerOnly(params Type[] types) : ApplicationPart, IApplicationPartTypeProvider
@@ -244,6 +250,7 @@ public class CompareControllerTests
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(service);
+            builder.Services.AddSingleton<ICompareMalListService>(new NoUsersList());
             builder.Services.AddControllers()
                 .ConfigureApplicationPartManager(manager =>
                 {

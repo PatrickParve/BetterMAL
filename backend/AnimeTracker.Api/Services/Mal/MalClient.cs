@@ -7,7 +7,8 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace AnimeTracker.Api.Services.Mal;
 
-public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompareClient, IMalStudioClient
+public class MalClient(HttpClient http)
+    : IMalClient, IMalSetupClient, IMalCompareClient, IMalStudioClient, IMalPublicListClient
 {
     // MAL uses snake_case field names throughout; this maps our PascalCase DTOs
     // without needing a [JsonPropertyName] on every property.
@@ -91,7 +92,7 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
 
         while (next is not null && lastPageCount > 0)
         {
-            offset = NextPageOffset(next, offset);
+            offset = NextPageOffset(next, offset, FullListPageSize);
             var page = await GetSeasonAsync(year, season, FullListPageSize, offset, sort, ct);
             all.AddRange(page.Data);
             next = page.Paging?.Next;
@@ -134,6 +135,54 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
     public Task<MalAnimeNode?> GetAnimeStudiosAsync(int animeId, CancellationToken ct = default) =>
         GetAsyncOrNotFound<MalAnimeNode>($"anime/{animeId}?fields=studios", MalAuthMode.ClientId, ct);
 
+    // Another user's public list (compare-with-a-mal-user design.md D3): the anime fields of the
+    // compare page's own fetch, so the anime can be stored from the list's answer as that fetch
+    // stores them, and the five list fields a comparison reads. The one read that asks for
+    // is_rewatching.
+    private const string PublicListFields = CompareAnimeFields +
+        ",list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched}";
+
+    // MyAnimeList's documented most for one page of an animelist.
+    private const int PublicListPageSize = 1000;
+
+    // Its requests don't go through GetAsync, whose exception text holds the address and with it
+    // the user's name. They carry a label for the one line the handler logs (design.md D6).
+    public async Task<MalPublicListResult> GetPublicListAsync(string userName, CancellationToken ct = default)
+    {
+        if (!MalUserName.IsValid(userName))
+            throw new ArgumentException("Not a MyAnimeList user name.", nameof(userName));
+
+        var entries = new List<MalPublicListEdge>();
+        var offset = 0;
+
+        while (true)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get,
+                $"users/{userName}/animelist?fields={PublicListFields}&nsfw=true&limit={PublicListPageSize}&offset={offset}");
+            request.Options.Set(MalRequestOptions.AuthModeKey, MalAuthMode.ClientId);
+            request.Options.Set(MalRequestOptions.LogLabelKey, "a user's list");
+
+            using var response = await http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return new MalPublicListResult.NoSuchUser();
+            if (await MalOwnerRefusal.IsOneAsync(response, ct))
+                return new MalPublicListResult.Private();
+            response.EnsureSuccessStatusCode();
+
+            var page = await response.Content.ReadFromJsonAsync<MalPublicListPage>(JsonOptions, ct);
+            if (page?.Data is null)
+                throw new InvalidOperationException("MAL answered the read of a user's list without a list.");
+
+            entries.AddRange(page.Data);
+
+            // The same stop rule as GetAllPagesAsync: no next link, or an empty page.
+            if (page.Paging?.Next is null || page.Data.Count == 0)
+                return new MalPublicListResult.Listed(entries);
+
+            offset = NextPageOffset(page.Paging.Next, offset, PublicListPageSize);
+        }
+    }
+
     public Task<MalPagedResponse<MalUserAnimeListEdge>> GetUserAnimeListAsync(string? status = null, int limit = 100, int offset = 0, CancellationToken ct = default) =>
         GetUserAnimeListPageAsync(UserAnimeListFields, status, limit, offset, ct);
 
@@ -159,7 +208,7 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
             if (page.Paging?.Next is null || page.Data.Count == 0)
                 yield break;
 
-            offset = NextPageOffset(page.Paging.Next, offset);
+            offset = NextPageOffset(page.Paging.Next, offset, FullListPageSize);
         }
     }
 
@@ -239,18 +288,18 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
     /// <summary>Works out where the next page of a full-list read should start.
     /// MAL's own offset is used because a page can hold fewer entries than were
     /// asked for and still cover the full range — stepping by
-    /// <see cref="FullListPageSize"/> instead would read some entries twice
-    /// whenever that happens. Falls back to one page past
+    /// <paramref name="pageSize"/>, how many the read asks for, would read some
+    /// entries twice whenever that happens. Falls back to one page past
     /// <paramref name="currentOffset"/> when <paramref name="nextLink"/> is
     /// missing, its offset isn't a whole number, or that offset isn't greater
     /// than <paramref name="currentOffset"/>; the "greater than" rule keeps the
     /// offset growing, so a link that repeats or rewinds it can't loop the read
     /// forever.</summary>
-    private static int NextPageOffset(string? nextLink, int currentOffset)
+    private static int NextPageOffset(string? nextLink, int currentOffset, int pageSize)
     {
         var queryStart = nextLink?.IndexOf('?') ?? -1;
         if (queryStart < 0)
-            return currentOffset + FullListPageSize;
+            return currentOffset + pageSize;
 
         var query = QueryHelpers.ParseQuery(nextLink![queryStart..]);
         if (query.TryGetValue("offset", out var values) && values.Count == 1 &&
@@ -260,7 +309,7 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
             return next;
         }
 
-        return currentOffset + FullListPageSize;
+        return currentOffset + pageSize;
     }
 
     /// <summary>Pages through the full my-list until a page comes back empty or
@@ -282,7 +331,7 @@ public class MalClient(HttpClient http) : IMalClient, IMalSetupClient, IMalCompa
             if (page.Paging?.Next is null || page.Data.Count == 0)
                 break;
 
-            offset = NextPageOffset(page.Paging.Next, offset);
+            offset = NextPageOffset(page.Paging.Next, offset, FullListPageSize);
         }
 
         return all;

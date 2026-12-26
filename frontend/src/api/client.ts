@@ -11,6 +11,7 @@ import type {
   AppStatusSeenRequest,
   CompareAnimeDto,
   CompareAnimeLookupDto,
+  CompareMalListDto,
   GamePoolDto,
   GameSettings,
   GuessTheAnimeEndDto,
@@ -379,7 +380,7 @@ export function getMyList(): Promise<MyListItemDto[]> {
 }
 
 // The compare page's lookup (add-list-comparison design.md D9): which of a compared
-// file's anime the app has stored, and what a card shows for each. The file's ids
+// list's anime the app has stored, and what a card shows for each. The list's ids
 // are all it sends. A POST although it only reads, since the ids can run past what
 // a URL holds; it changes nothing on the server.
 export function lookupCompareAnime(animeIds: number[]): Promise<CompareAnimeLookupDto> {
@@ -390,7 +391,7 @@ export function lookupCompareAnime(animeIds: number[]): Promise<CompareAnimeLook
   })
 }
 
-// One anime of a compared file that the app has never stored, fetched from
+// One anime of a compared list that the app has never stored, fetched from
 // MyAnimeList with the fields a season listing stores (design D8), and stored. null
 // when MyAnimeList has no such anime. Any other failure throws ApiError; MyAnimeList
 // failing is a 502 carrying the reason, which leaves the app reachable.
@@ -400,6 +401,19 @@ export async function fetchCompareAnime(animeId: number): Promise<CompareAnimeDt
   if (res.status === 404) return null
   if (!res.ok) throw new ApiError(url, res.status, await readErrorReason(res))
   return res.json() as Promise<CompareAnimeDto>
+}
+
+// Another MyAnimeList user's public list, which the server reads whole
+// (compare-with-a-mal-user design.md D2). The name goes in the body, since an address
+// ends up in a server's log. A list that can't be read throws ApiError, its reason the
+// sentence the page shows. Cancelling `signal` stops the read on the server too.
+export function fetchCompareMalList(userName: string, signal: AbortSignal): Promise<CompareMalListDto> {
+  return fetchJson<CompareMalListDto>('/api/compare/mal-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userName }),
+    signal,
+  })
 }
 
 // startYear doubles as "the year" for yearly/season modes; endYear is
