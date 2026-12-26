@@ -3,7 +3,7 @@ import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { formatIsoDayWithWeekday } from '../../../../utils/anime.ts'
 import { DISPLAY, fitText } from '../../../pieces/fitText.ts'
 import { Card, Pool, Words } from '../../../pieces/pieces.tsx'
-import { View } from '../../../pieces/place.ts'
+import { CARD_HEIGHT, View } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { CENTRED, cloud, type Scene } from '../scene.ts'
 import { clock, counted, more, spoken, titleOf } from '../words.ts'
@@ -19,7 +19,9 @@ const RIGHT = 1860
 // How wide each card is: its area follows its time, but none is too narrow for its title (design.md
 // D4), and together they stay clear of the words.
 export function widths(minutes: number[]): number[] {
-  const wide = minutes.map((one) => Math.max(120, 310 * Math.sqrt(one / minutes[0])))
+  // Without the top show, which isn't told yet, all that is left of a day can be a short of 0 whole minutes.
+  const most = Math.max(1, minutes[0])
+  const wide = minutes.map((one) => Math.max(120, 310 * Math.sqrt(one / most)))
   const room = 1070 - GAP * (wide.length - 1)
   const smaller = Math.min(1, room / wide.reduce((sum, one) => sum + one, 0))
   return wide.map((one) => Math.max(120, one * smaller))
@@ -42,7 +44,7 @@ export function busiest(story: WrappedStoryDto, cast: Cast): Scene | null {
     const sw = sizes[i]
     const sx = left + sizes.slice(0, i).reduce((sum, one) => sum + one + GAP, 0) + sw / 2
     const title = fitText(titleOf(anime), { width: sw + 24, height: 146, size: 22, smallest: 18, leading: 1.1 }, DISPLAY)
-    return { anime, minutes, episodes: counted(episodes, 'episode'), sx, sw, high: sw * 1.4113, title }
+    return { anime, minutes, episodes: counted(episodes, 'episode'), sx, sw, high: sw * CARD_HEIGHT, title }
   })
   const lastCard = cards[cards.length - 1]
   const others = more(day.count - cards.length)
@@ -54,7 +56,6 @@ export function busiest(story: WrappedStoryDto, cast: Cast): Scene | null {
     name: 'Busiest day',
     view,
     ready: 5.8,
-    switchOn: 0.7,
     spoken: spoken(
       `Your busiest day: ${time}`,
       date,

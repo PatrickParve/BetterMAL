@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
@@ -513,9 +514,7 @@ public static class TasteStatsBuilder
     // Moving to Rewatching, or leaving the list, begins a new viewing. Moving Completed
     // back to Watching does not: that is how a completion is undone.
     private static bool StartsViewing(ActivityLog row) =>
-        row.ChangeType == ActivityChangeType.Removed
-        || (row.ChangeType == ActivityChangeType.StatusChanged
-            && row.ChangeDetail?.EndsWith("-> Rewatching", StringComparison.Ordinal) == true);
+        row.ChangeType == ActivityChangeType.Removed || ActivityDetail.MovesToRewatching(row);
 
     // Walk the dates in order, extending a run while the next day follows the last.
     // A run replaces the best only when strictly longer, so the earliest wins a tie.

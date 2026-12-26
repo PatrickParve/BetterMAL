@@ -2,7 +2,7 @@ import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { P } from '../../../engine/curves.ts'
 import { DISPLAY, fitText } from '../../../pieces/fitText.ts'
 import { Card, Pool, Words } from '../../../pieces/pieces.tsx'
-import { View } from '../../../pieces/place.ts'
+import { CARD_HEIGHT, View } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { cloud, type Scene } from '../scene.ts'
 import { counted, spoken, titleOf } from '../words.ts'
@@ -32,7 +32,6 @@ const MIDDLE = { sx: 466, sy: 545 }
 const ROOM = { w: 772, h: 895 }
 const THREE = { t: 236, m: 545, b: 860 }
 const GAP = 24
-const HIGH = 1.4113
 
 // Where each stands once they have gathered, and how much larger. In every row the widest is nearest
 // to the words.
@@ -40,7 +39,7 @@ export function gather(count: number): { sx: number; sy: number; size: number }[
   const rows = ['t', 'm', 'b'].flatMap((name) => {
     const cards = [...ROWS[count - 1]].flatMap((row, i) => (row === name ? [{ i, sw: SCATTERED[i].sw }] : [])).sort((a, b) => a.sw - b.sw)
     if (cards.length === 0) return []
-    return [{ name: name as keyof typeof THREE, cards, w: cards.reduce((sum, { sw }) => sum + sw + GAP, -GAP), h: Math.max(...cards.map(({ sw }) => sw)) * HIGH }]
+    return [{ name: name as keyof typeof THREE, cards, w: cards.reduce((sum, { sw }) => sum + sw + GAP, -GAP), h: Math.max(...cards.map(({ sw }) => sw)) * CARD_HEIGHT }]
   })
   const high = rows.reduce((sum, { h }) => sum + h + GAP, -GAP)
   const size = rows.length === 3 ? 1 : Math.min(1.5, ROOM.w / Math.max(...rows.map(({ w }) => w)), ROOM.h / high)

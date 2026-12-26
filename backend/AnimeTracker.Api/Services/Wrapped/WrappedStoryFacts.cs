@@ -8,9 +8,9 @@ using AnimeTracker.Api.Services.Watching;
 namespace AnimeTracker.Api.Services.Wrapped;
 
 /// <summary>The facts of a year's story (redesign-wrapped-data design.md D4, D5): the time
-/// spent, the months, the top series, the watching days, the busiest day and the longest
-/// streak. Pure: worked out from one read of the period, my stored series and when the
-/// activity log began.
+/// spent, the months, the top series, the watching days, the busiest day, the longest streak
+/// and the recap's hot takes. Pure: worked out from one read of the period, my stored series
+/// and when the activity log began.
 /// <para>The year's top show is still in them. The picks know which anime that is, and take
 /// it out of every part in one last step (D11). Where another anime then stands in for it,
 /// the ones that may are listed here, the anime the part names first:
@@ -28,7 +28,8 @@ public sealed record WrappedStoryFacts(
     WrappedStoryWatchingDaysDto? WatchingDays,
     WrappedStoryBusiestDayDto? BusiestDay,
     WrappedStoryStreakDto? Streak,
-    List<WrappedStoryBingeDto> Binges)
+    List<WrappedStoryBingeDto> Binges,
+    List<RecapHotTakeDto> HotTakes)
 {
     /// <summary>One anime is binged from this many episodes a day on.</summary>
     public const int BingeMinimumEpisodes = 2;
@@ -94,7 +95,8 @@ public sealed record WrappedStoryFacts(
                 : new WrappedStoryStreakDto(
                     streakDays[0].Date, streakDays[^1].Date, streakDays.Sum(d => d.Episodes), ToStoryDays(streakDays),
                     AnimeByEpisodes(streakDays, includedById, data), binges.FirstOrDefault()),
-            binges);
+            binges,
+            stats.HotTakes);
     }
 
     // --- What I finished ---

@@ -7,7 +7,7 @@ import ember from '../assets/sky-nebula-ember.webp'
 import teal from '../assets/sky-nebula-teal.webp'
 import violet from '../assets/sky-nebula-violet.webp'
 import { StageEngine } from '../engine/stage.ts'
-import { wake } from '../pictures/ahead.ts'
+import { wakeScenes } from '../pictures/ahead.ts'
 import { fitFar, holdFar } from '../pictures/far.ts'
 import { videosOf } from '../pictures/videos.ts'
 import { SongPlayer } from '../sound/songPlayer.ts'
@@ -77,7 +77,7 @@ export function Stage({ year, edition, startedAt }: { year: number; edition: Pro
       songs.follow(event, scene, engine.apart)
       videos.follow(event, scene)
       if (event === 'scene' || event === 'playing') holdFar()
-      if (event === 'scene') void wake(hosts.slice(scene, scene + 2).flatMap(({ world, type }) => [world, type]))
+      if (event === 'scene') void wakeScenes(hosts.slice(scene, scene + 2))
     })
     return () => {
       stop()

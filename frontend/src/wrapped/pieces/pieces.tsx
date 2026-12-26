@@ -19,9 +19,16 @@ interface Piece {
 
 const place = (at: Place) => at as CSSProperties
 const classes = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(' ')
-// The size of a card's title: `part` of its width. The stylesheet can't say so, since WebKit counts the
-// stage's zoom (stage/fit.ts) twice in `cqw`.
-const titleSize = (at: Place, part: number): CSSProperties => ({ fontSize: `calc(${at.width} * ${part})` })
+
+// The title of a card, which it shows without a picture: as large as `part` of its width. The stylesheet
+// can't say so, since WebKit counts the stage's zoom (stage/fit.ts) twice in `cqw`.
+function Name({ at, part, title }: { at: Place; part: number; title: string }) {
+  return (
+    <span className="name" style={{ fontSize: `calc(${at.width} * ${part})` }}>
+      {title}
+    </span>
+  )
+}
 
 function Picture({ url, tier, position }: { url: string; tier: PictureTier | 'original'; position?: string }) {
   return (
@@ -35,7 +42,7 @@ function Picture({ url, tier, position }: { url: string; tier: PictureTier | 'or
   )
 }
 
-function Lines({ lines }: { lines: readonly string[] }) {
+export function Lines({ lines }: { lines: readonly string[] }) {
   return lines.map((line, i) => (
     <Fragment key={i}>
       {i > 0 && <br />}
@@ -62,9 +69,7 @@ function CardFace({ at, picture, title, position }: Omit<CardPiece, 'className'>
       <i className="p3" />
       <div className={classes('a', !picture && 'none')}>
         {picture && <Picture url={picture} tier="card" position={position} />}
-        <span className="name" style={titleSize(at, 0.081)}>
-          {title}
-        </span>
+        <Name at={at} part={0.081} title={title} />
       </div>
       <b className="sh" />
     </div>
@@ -86,9 +91,7 @@ export function MonthCard({ at, className, picture, title }: CardPiece) {
     <div className={classes('e mh', className)} style={place(at)}>
       <div className={classes('mi at', !picture && 'none')}>
         {picture && <Picture url={picture} tier="row" />}
-        <span className="name" style={titleSize(at, 0.14)}>
-          {title}
-        </span>
+        <Name at={at} part={0.14} title={title} />
         <div className="cap">{title}</div>
       </div>
     </div>
@@ -102,9 +105,7 @@ export function WallCard({ at, picture, title, column, row }: { at: Place; pictu
     <div className="e wvh" data-c={column} data-r={row} style={place(at)}>
       <div className={classes('wv at', !picture && 'none')}>
         {picture && <Picture url={picture} tier="row" />}
-        <span className="name" style={titleSize(at, 0.14)}>
-          {title}
-        </span>
+        <Name at={at} part={0.14} title={title} />
       </div>
     </div>
   )
@@ -112,14 +113,12 @@ export function WallCard({ at, picture, title, column, row }: { at: Place; pictu
 
 // One card of a whole set, which the view draws back from. From `--far` on, a second drawing of its picture shows,
 // made for the size it is seen at in the end: `--rest` (pictures/far.ts).
-export function Small({ at, className, picture, title }: Piece & { picture: string | null; title: string }) {
+export function Small({ at, picture, title }: { at: Place; picture: string | null; title: string }) {
   return (
-    <div className={classes('e at', !picture && 'none', className)} style={place(at)}>
+    <div className={classes('e at', !picture && 'none')} style={place(at)}>
       {picture && <Picture url={picture} tier="row" />}
       {picture && <canvas className="far" />}
-      <span className="name" style={titleSize(at, 0.14)}>
-        {title}
-      </span>
+      <Name at={at} part={0.14} title={title} />
     </div>
   )
 }

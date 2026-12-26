@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Series;
@@ -21,8 +22,6 @@ internal static class WrappedPeriodFigures
 {
     /// <summary>A longest streak is told from this many days on.</summary>
     public const int LongestStreakMinimumDays = 2;
-
-    private const string RewatchStartSuffix = "-> Rewatching";
 
     /// <summary>The period's seconds and episodes of one anime, both from the one figure the
     /// recap's stat block sums. A film is one episode a viewing, so it counts in a series'
@@ -69,8 +68,7 @@ internal static class WrappedPeriodFigures
     /// is never logged, so the start of a rewatch is its only dated signal.</summary>
     public static HashSet<int> RewatchStartIds(IEnumerable<ActivityLog> logRows) =>
         logRows
-            .Where(row => row.ChangeType == ActivityChangeType.StatusChanged
-                && row.ChangeDetail?.EndsWith(RewatchStartSuffix, StringComparison.Ordinal) == true)
+            .Where(ActivityDetail.MovesToRewatching)
             .Select(row => row.AnimeId)
             .ToHashSet();
 }

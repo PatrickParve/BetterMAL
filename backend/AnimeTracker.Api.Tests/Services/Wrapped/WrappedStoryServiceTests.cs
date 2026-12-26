@@ -17,8 +17,8 @@ namespace AnimeTracker.Api.Tests.Services.Wrapped;
 public class WrappedStoryServiceTests
 {
     private static Task<WrappedStoryDto> StoryAsync(
-        AnimeTrackerDbContext db, int year = 2026, bool hideScores = true, IAnimeThemesReads? themes = null) =>
-        StoryServiceOver(db, themes).GetStoryAsync(year, hideScores);
+        AnimeTrackerDbContext db, int year = 2026, WrappedScoreVisibility? scores = null, IAnimeThemesReads? themes = null) =>
+        StoryServiceOver(db, themes).GetStoryAsync(year, scores ?? ScoresHidden);
 
     private static WrappedStoryAnimeDto AnimeOf(WrappedStoryDto story, int id) => story.Anime.Single(a => a.AnimeId == id);
 
@@ -206,7 +206,7 @@ public class WrappedStoryServiceTests
         await db.SaveChangesAsync();
 
         var hidden = await StoryAsync(db);
-        var shown = await StoryAsync(db, hideScores: false);
+        var shown = await StoryAsync(db, scores: ScoresShown);
 
         Assert.Equal([new("fall", 13)], hidden.Seasons);
         Assert.Equal([new(14, 3)], hidden.Rewatched!.Anime);

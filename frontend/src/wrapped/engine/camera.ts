@@ -1,4 +1,4 @@
-import { PUSH, now, startNow } from './curves.ts'
+import { PUSH, axes, hermiteAt, now, startNow } from './curves.ts'
 
 // The camera (design.md D1, ported from the design's engine). All scenes stand in one world, and
 // the camera is the transform of the element that holds them, moved by Web Animations: from
@@ -26,7 +26,7 @@ export class Camera {
     return [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]
   }
 
-  tr(p: Point): string {
+  private tr(p: Point): string {
     return `translate3d(${(-p[0]).toFixed(1)}px,${(-p[1]).toFixed(1)}px,${(-p[2]).toFixed(1)}px)`
   }
 
@@ -46,7 +46,7 @@ export class Camera {
     if (this.camEl) this.camEl.style.transform = this.tr(p)
   }
 
-  runCam(kf: Keyframe[], T: number, last: Point): void {
+  private runCam(kf: Keyframe[], T: number, last: Point): void {
     const el = this.camEl
     if (!el) return
     if (this.camAnim) this.camAnim.cancel()
@@ -97,11 +97,11 @@ export class Camera {
   glide(last: Point, T: number): void {
     const p0 = this.camPos()
     const v = this.clampV(this.camVel(), p0, last, T, 2.1)
-    const v0 = at((d) => v[d] + (0.9 * (last[d] - p0[d])) / T)
+    const v0 = axes((d) => v[d] + (0.9 * (last[d] - p0[d])) / T)
     this.runCam(this.hermite(p0, v0, last, [0, 0, 0], T), T, last)
   }
 
-  camVel(): Point {
+  private camVel(): Point {
     const H = this.camH
     if (H.length < 2) return [0, 0, 0]
     const a = H[H.length - 1]
@@ -117,37 +117,22 @@ export class Camera {
 
   // Keeps a carried speed sensible: never so much along the way that the camera overshoots, nor
   // too much sideways.
-  clampV(v: Point, a: Point, b: Point, T: number, kmax: number): Point {
-    const d = at((i) => b[i] - a[i])
+  private clampV(v: Point, a: Point, b: Point, T: number, kmax: number): Point {
+    const d = axes((i) => b[i] - a[i])
     const D = Math.hypot(d[0], d[1], d[2])
     if (D < 1) return [0, 0, 0]
-    const e = at((i) => d[i] / D)
+    const e = axes((i) => d[i] / D)
     const al = v[0] * e[0] + v[1] * e[1] + v[2] * e[2]
-    const per = at((i) => v[i] - al * e[i])
+    const per = axes((i) => v[i] - al * e[i])
     const ps = Math.hypot(per[0], per[1], per[2])
     const al2 = Math.max(-(D + 300) / T, Math.min((kmax * D) / T, al))
     const pl = (0.8 * D + 300) / T
     const pk = ps > pl ? pl / ps : 1
-    return at((i) => e[i] * al2 + per[i] * pk)
+    return axes((i) => e[i] * al2 + per[i] * pk)
   }
 
-  hermite(p0: Point, v0: Point, p1: Point, v1: Point, T: number): { transform: string; offset: number }[] {
+  private hermite(p0: Point, v0: Point, p1: Point, v1: Point, T: number): { transform: string; offset: number }[] {
     const n = Math.max(2, Math.ceil(T * 40))
-    const kf: { transform: string; offset: number }[] = []
-    for (let j = 0; j <= n; j++) {
-      const u = j / n
-      const u2 = u * u
-      const u3 = u2 * u
-      const h00 = 2 * u3 - 3 * u2 + 1
-      const h10 = u3 - 2 * u2 + u
-      const h01 = 3 * u2 - 2 * u3
-      const h11 = u3 - u2
-      kf.push({ transform: this.tr(at((d) => h00 * p0[d] + h10 * T * v0[d] + h01 * p1[d] + h11 * T * v1[d])), offset: u })
-    }
-    return kf
+    return Array.from({ length: n + 1 }, (_, j) => ({ transform: this.tr(hermiteAt(p0, v0, p1, v1, T, j / n)), offset: j / n }))
   }
-}
-
-function at(of: (axis: 0 | 1 | 2) => number): Point {
-  return [of(0), of(1), of(2)]
 }

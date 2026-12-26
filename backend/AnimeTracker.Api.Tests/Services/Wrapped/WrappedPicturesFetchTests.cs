@@ -28,17 +28,18 @@ public class WrappedPicturesFetchTests
     // One browser's request: a scope of its own, on the gate and the pacer the whole app shares.
     private static async Task<int> FetchAsync(
         DbContextOptions<AnimeTrackerDbContext> options, FakeTmdbClient client, string apiKey = "test-key",
-        TmdbRequestPacer? pacer = null, RefreshGate? gate = null, bool hideScores = true, CancellationToken ct = default)
+        TmdbRequestPacer? pacer = null, RefreshGate? gate = null, WrappedScoreVisibility? scores = null,
+        CancellationToken ct = default)
     {
         using var db = new AnimeTrackerDbContext(options);
         return await StoryServiceOver(db, artwork: ArtworkService(db, client, apiKey, gate, pacer: pacer))
-            .FetchPicturesAsync(2026, hideScores, ct);
+            .FetchPicturesAsync(2026, scores ?? ScoresHidden, ct);
     }
 
     private static async Task<WrappedStoryDto> StoryAsync(DbContextOptions<AnimeTrackerDbContext> options)
     {
         using var db = new AnimeTrackerDbContext(options);
-        return await StoryServiceOver(db).GetStoryAsync(2026, hideScores: true);
+        return await StoryServiceOver(db).GetStoryAsync(2026, ScoresHidden);
     }
 
     // --- Lists ---
@@ -234,12 +235,13 @@ public class WrappedPicturesFetchTests
         Assert.Equal(3, client.Calls.Count);
     }
 
-    // The hottest take needs its season's posters, and which anime that is depends on whether
-    // MyAnimeList's scores are hidden.
+    // The hottest take needs its season's posters, and which anime that is, if any, depends on
+    // which of MyAnimeList's scores may be shown.
     [Theory]
-    [InlineData(true, 12)]
-    [InlineData(false, 11)]
-    public async Task TheSetsAreThoseOfTheStoryAsItIsTold(bool hideScores, int take)
+    [InlineData(true, true, 12)]
+    [InlineData(false, true, 11)]
+    [InlineData(true, false, null)]
+    public async Task TheSetsAreThoseOfTheStoryAsItIsTold(bool hidden, bool completedShown, int? take)
     {
         (int My, double Mal)[] ordinary =
             [(7, 7.4), (7, 7.6), (8, 8.0), (8, 7.8), (6, 7.0), (6, 7.2), (7, 7.5), (8, 8.1), (7, 7.3), (6, 6.9)];
@@ -261,10 +263,11 @@ public class WrappedPicturesFetchTests
         }
 
         var client = new FakeTmdbClient();
-        await FetchAsync(options, client, hideScores: hideScores);
+        await FetchAsync(options, client, scores: new(hidden, completedShown));
 
+        TmdbSetKey[] season = take is { } animeId ? [TmdbSetKey.Season(1000 + animeId, 1)] : [];
         Assert.Equal(
-            [TmdbSetKey.Tv(1011), TmdbSetKey.Tv(1012), TmdbSetKey.Season(1000 + take, 1)],
+            [TmdbSetKey.Tv(1011), TmdbSetKey.Tv(1012), .. season],
             client.Calls.OrderBy(key => key.Scope).ThenBy(key => key.Id));
     }
 
@@ -438,7 +441,7 @@ public class WrappedPicturesFetchTests
 
         using var db = new AnimeTrackerDbContext(options);
         var artwork = ArtworkService(db, client, apiKey: "");
-        Assert.Equal(0, (await StoryServiceOver(db, artwork: artwork).GetStoryAsync(2026, true)).PicturesToFetch);
+        Assert.Equal(0, (await StoryServiceOver(db, artwork: artwork).GetStoryAsync(2026, ScoresHidden)).PicturesToFetch);
         // Nor would anything be if there were a set to ask for.
         Assert.Equal(0, await artwork.FetchNeverFetchedAsync([FilmOf(1)], budget: 300));
         Assert.Empty(client.Calls);

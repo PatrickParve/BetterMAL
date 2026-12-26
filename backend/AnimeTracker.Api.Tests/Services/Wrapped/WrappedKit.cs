@@ -21,6 +21,12 @@ internal static class WrappedKit
     /// <summary>The app's time zone, Helsinki: UTC+2 in winter.</summary>
     public static readonly IBroadcastLocalTimeConverter AppTime = new BroadcastLocalTimeConverter();
 
+    /// <summary>MyAnimeList's scores hidden, but not of what I completed or dropped: the app's
+    /// settings when nobody has changed them.</summary>
+    public static readonly WrappedScoreVisibility ScoresHidden = new(Hidden: true, CompletedShown: true);
+
+    public static readonly WrappedScoreVisibility ScoresShown = new(Hidden: false, CompletedShown: true);
+
     public static AnimeMetadata Anime(
         int id,
         string? title = null,
@@ -118,20 +124,22 @@ internal static class WrappedKit
             logStart ?? logRows?.Min(row => (DateTimeOffset?)row.Timestamp));
 
     /// <summary>What the 2026 story of the given list picks. The log began with the first of
-    /// its rows, unless told otherwise, no stored season list holds an anime and none has a
-    /// song.</summary>
+    /// its rows, unless told otherwise, no stored season list holds an anime, none has a song
+    /// and the scores are <see cref="ScoresHidden"/>.</summary>
     public static async Task<WrappedStoryPicks> PicksAsync(
         List<UserAnimeEntry> entries, List<ActivityLog>? logRows = null, List<int>? storedOrder = null,
         SeriesRankingIndex? series = null, int year = 2026, DateTimeOffset? logStart = null,
-        Dictionary<int, (int Year, string Season)>? filedSeasons = null, int[]? animeWithSongs = null, bool hideScores = true)
+        Dictionary<int, (int Year, string Season)>? filedSeasons = null, int[]? animeWithSongs = null,
+        WrappedScoreVisibility? scores = null)
     {
         IActivityLogRepository log = new ListLog(logRows ?? []);
         var data = await ReadAsync(year, entries, logRows, storedOrder);
         logStart ??= await log.GetFirstTimestampAsync();
         return WrappedStoryPicks.Build(
-            data, WrappedStoryFacts.Build(data, series ?? SeriesRankingIndex.Empty, AppTime, logStart), filedSeasons ?? [],
+            data, WrappedStoryFacts.Build(data, series ?? SeriesRankingIndex.Empty, AppTime, logStart),
+            WrappedStoryPicks.SeasonFavourites(data, filedSeasons ?? []),
             await log.GetRewatchRecordsAsync(WrappedStoryFacts.FinishedIn(data).Select(e => e.AnimeId).ToList()),
-            logStart, (animeWithSongs ?? []).ToHashSet(), hideScores, AppTime);
+            logStart, (animeWithSongs ?? []).ToHashSet(), scores ?? ScoresHidden, AppTime);
     }
 
     /// <summary>One stored series member, as <see cref="SeriesRankingLookup"/> projects it.

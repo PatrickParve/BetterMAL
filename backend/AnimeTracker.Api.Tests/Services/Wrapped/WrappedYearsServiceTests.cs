@@ -106,7 +106,7 @@ public class WrappedYearsServiceTests
         var counts = new List<WrappedYearDto>();
         for (var year = 2015; year <= 2028; year++)
         {
-            var story = await stories.GetStoryAsync(year, hideScores: true);
+            var story = await stories.GetStoryAsync(year, ScoresHidden);
             if (story.AnimeCount > 0)
                 counts.Add(new WrappedYearDto(year, story.AnimeCount));
         }

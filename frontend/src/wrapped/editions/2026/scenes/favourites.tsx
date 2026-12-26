@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { DISPLAY, DISPLAY_ITALIC, fitText } from '../../../pieces/fitText.ts'
 import { Card, TitleCard, Words, WorldWords } from '../../../pieces/pieces.tsx'
-import { View } from '../../../pieces/place.ts'
+import { CARD_HEIGHT, View } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { cloud, type Scene } from '../scene.ts'
 import { listed, spoken, titleOf } from '../words.ts'
@@ -30,7 +30,7 @@ export function favourites(_: WrappedStoryDto, cast: Cast): Scene | null {
   const cards = shown.map(({ anime, genres }, i) => {
     const at = { sx: 960 + (i - (shown.length - 1) / 2) * apart, sy: 478 - 10 * i, sw: widest - 10 * i, z: -100 - 325 * i }
     const { scale } = view.spot(at.sx, at.sy, at.z)
-    const half = (at.sw * 1.4113) / 2
+    const half = (at.sw * CARD_HEIGHT) / 2
     const size = Math.max(34, 22 / scale)
     return {
       anime,

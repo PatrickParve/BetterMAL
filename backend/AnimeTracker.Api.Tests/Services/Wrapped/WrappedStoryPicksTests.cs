@@ -631,13 +631,15 @@ public class WrappedStoryPicksTests
     }
 
     [Theory]
-    [InlineData(true, 12, 2, 8.7)]
-    [InlineData(false, 11, 1, 8.9)]
-    public async Task TheHottestTakeIsTheFirstWhoseScoreMayBeShown(bool hideScores, int animeId, int myScore, double malScore)
+    [InlineData(true, true, 12, 2, 8.7)]
+    [InlineData(false, true, 11, 1, 8.9)]
+    [InlineData(false, false, 11, 1, 8.9)]
+    public async Task TheHottestTakeIsTheFirstWhoseScoreMayBeShown(
+        bool hidden, bool completedShown, int animeId, int myScore, double malScore)
     {
         var (entries, rows) = Disagreements();
 
-        var picks = await PicksAsync(entries, rows, hideScores: hideScores);
+        var picks = await PicksAsync(entries, rows, scores: new(hidden, completedShown));
 
         Assert.Equal(new WrappedStoryTakeDto(animeId, myScore, malScore), picks.Take);
         Assert.False(picks.TopShow!.Won.Take);
@@ -648,8 +650,18 @@ public class WrappedStoryPicksTests
     {
         var (entries, rows) = Disagreements(finishedOnes: false);
 
-        Assert.Null((await PicksAsync(entries, rows, hideScores: true)).Take);
-        Assert.Equal(11, (await PicksAsync(entries, rows, hideScores: false)).Take!.AnimeId);
+        Assert.Null((await PicksAsync(entries, rows, scores: ScoresHidden)).Take);
+        Assert.Equal(11, (await PicksAsync(entries, rows, scores: ScoresShown)).Take!.AnimeId);
+    }
+
+    // With the app's setting for completed and dropped shows off, theirs are hidden like all
+    // others (score-visibility "Setting off keeps completed and dropped scores hidden").
+    [Fact]
+    public async Task NoTakeIsToldWhileEveryScoreIsHidden()
+    {
+        var (entries, rows) = Disagreements();
+
+        Assert.Null((await PicksAsync(entries, rows, scores: new(Hidden: true, CompletedShown: false))).Take);
     }
 
     // --- Holding back the top show ---

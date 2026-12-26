@@ -49,18 +49,17 @@ public sealed record WrappedStoryPicks(
 
     /// <param name="data">The period, read under What I watched.</param>
     /// <param name="facts">Its facts, the top show still in them.</param>
-    /// <param name="filedSeasons">The season MyAnimeList files each anime under. An anime no
-    /// stored season list holds is absent.</param>
+    /// <param name="seasons">Its <see cref="SeasonFavourites"/>.</param>
     /// <param name="rewatchRecords">What the log says of the anime finished in the period
     /// being rewatched, before, in and after it, oldest first.</param>
     /// <param name="logStart">When the activity log began, null while it is empty.</param>
     /// <param name="animeWithSongs">The anime that have a song to play.</param>
-    /// <param name="hideScores">Whether MyAnimeList's scores are hidden.</param>
+    /// <param name="scores">Which of MyAnimeList's scores may be shown.</param>
     /// <param name="localTimeConverter">The app's own time zone, which days follow.</param>
     public static WrappedStoryPicks Build(
-        RecapPeriodData data, WrappedStoryFacts facts, IReadOnlyDictionary<int, (int Year, string Season)> filedSeasons,
-        List<ActivityLog> rewatchRecords, DateTimeOffset? logStart, IReadOnlySet<int> animeWithSongs, bool hideScores,
-        IBroadcastLocalTimeConverter localTimeConverter)
+        RecapPeriodData data, WrappedStoryFacts facts, List<WrappedStorySeasonDto> seasons,
+        List<ActivityLog> rewatchRecords, DateTimeOffset? logStart, IReadOnlySet<int> animeWithSongs,
+        WrappedScoreVisibility scores, IBroadcastLocalTimeConverter localTimeConverter)
     {
         var snapshot = data.RankingSnapshot;
         var wholeListMean = RecapRankingBuilder.ScoredMean(data.WholeList);
@@ -81,8 +80,8 @@ public sealed record WrappedStoryPicks(
             facts.Streak,
             genres.Count > 0 ? GenreOf(genres[0], data, topFive, animeWithSongs) : null,
             studios.Count > 0 ? StudioOf(studios[0], data, topFive) : null,
-            HottestTake(data, hideScores),
-            SeasonFavourites(data, filedSeasons),
+            HottestTake(facts.HotTakes, scores),
+            seasons,
             FavouritesByGenre(favourites, genres),
             RewatchedIn(data, KnownRewatches(data, rewatchRecords, logStart, localTimeConverter)),
             favourites.FirstOrDefault(e => WatchMath.IsMovie(e.Anime)) is { } movie ? new WrappedStoryMovieDto(movie.AnimeId) : null,
@@ -95,8 +94,9 @@ public sealed record WrappedStoryPicks(
 
     /// <summary>For each season of the year, winter to fall, the best-ranked anime of my whole
     /// list that belongs to it, whenever I finished it and whether or not I have. My ranking
-    /// leaves out what I only plan to watch. An anime belongs to the season it is filed under,
-    /// or, when no stored list holds it, to the one its first air date falls in.</summary>
+    /// leaves out what I only plan to watch. An anime belongs to the season MyAnimeList files
+    /// it under, or, when no stored list holds it and <paramref name="filedSeasons"/> leaves it
+    /// out, to the one its first air date falls in.</summary>
     public static List<WrappedStorySeasonDto> SeasonFavourites(
         RecapPeriodData data, IReadOnlyDictionary<int, (int Year, string Season)> filedSeasons)
     {
@@ -171,11 +171,10 @@ public sealed record WrappedStoryPicks(
 
     // The recap picks its hot takes by the disagreement alone, hidden or not, and the story's
     // is the first of them that may be shown.
-    private static WrappedStoryTakeDto? HottestTake(RecapPeriodData data, bool hideScores) =>
-        RecapStatsBuilder.Build(data.Included, data.WholeList, [], data.WatchLog, data.Filter).HotTakes
-            .FirstOrDefault(take => take.MalRevealed || !hideScores) is { } hottest
-                ? new WrappedStoryTakeDto(hottest.AnimeId, hottest.MyScore, hottest.MalScore)
-                : null;
+    private static WrappedStoryTakeDto? HottestTake(List<RecapHotTakeDto> hotTakes, WrappedScoreVisibility scores) =>
+        hotTakes.FirstOrDefault(scores.Shows) is { } hottest
+            ? new WrappedStoryTakeDto(hottest.AnimeId, hottest.MyScore, hottest.MalScore)
+            : null;
 
     // Exactly as MyAnimeList names it.
     private static bool Carries(List<string>? names, string name) => names?.Contains(name, StringComparer.Ordinal) == true;

@@ -20,23 +20,24 @@ public class WrappedController(
     /// <summary>What a year's Wrapped tells (redesign-wrapped-data design.md D1): its facts,
     /// favourites, pictures and songs over 20 December of the year before through 19 December.
     /// From stored data alone, so it never waits on another service. A year whose Wrapped may
-    /// not be opened is refused (<see cref="Refusal"/>). <paramref name="hideScores"/> is the
-    /// app's own score-visibility setting, and hides when left out, as that does.</summary>
+    /// not be opened is refused (<see cref="Refusal"/>). <paramref name="hideScores"/> and
+    /// <paramref name="showCompletedScores"/> are the app's own two score-visibility settings,
+    /// and both are on when left out, as those are.</summary>
     [HttpGet("api/wrapped/{year:int}/story")]
     public async Task<IActionResult> GetStory(
-        int year, [FromQuery] bool hideScores = true, CancellationToken ct = default) =>
-        Refusal(year) ?? Ok(await storyService.GetStoryAsync(year, hideScores, ct));
+        int year, [FromQuery] bool hideScores = true, [FromQuery] bool showCompletedScores = true, CancellationToken ct = default) =>
+        Refusal(year) ?? Ok(await storyService.GetStoryAsync(year, new(hideScores, showCompletedScores), ct));
 
     /// <summary>The follow-up of a story whose <c>PicturesToFetch</c> isn't zero (design.md
     /// D10): fetches the TMDB sets it could use that were never fetched, and answers how many
-    /// remain. The story asked for again gives their pictures. Told with the same
-    /// <paramref name="hideScores"/> as the story, since that decides its hottest take and so
-    /// one of the anime it needs pictures of. TMDB trouble never fails it: what couldn't be
-    /// fetched simply remains.</summary>
+    /// remain. The story asked for again gives their pictures. Told the same
+    /// <paramref name="hideScores"/> and <paramref name="showCompletedScores"/> as the story,
+    /// since they decide its hottest take and so one of the anime it needs pictures of. TMDB
+    /// trouble never fails it: what couldn't be fetched simply remains.</summary>
     [HttpPost("api/wrapped/{year:int}/pictures")]
     public async Task<IActionResult> FetchPictures(
-        int year, [FromQuery] bool hideScores = true, CancellationToken ct = default) =>
-        Refusal(year) ?? Ok(new { remaining = await storyService.FetchPicturesAsync(year, hideScores, ct) });
+        int year, [FromQuery] bool hideScores = true, [FromQuery] bool showCompletedScores = true, CancellationToken ct = default) =>
+        Refusal(year) ?? Ok(new { remaining = await storyService.FetchPicturesAsync(year, new(hideScores, showCompletedScores), ct) });
 
     /// <summary>Every year that has a Wrapped and may be opened, oldest first, with its
     /// anime count (design.md D3). A year whose Wrapped isn't available yet is left out

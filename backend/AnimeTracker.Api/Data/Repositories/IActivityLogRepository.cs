@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 
 namespace AnimeTracker.Api.Data.Repositories;
 
@@ -61,8 +62,6 @@ public interface IActivityLogRepository
     async Task<List<ActivityLog>> GetRewatchRecordsAsync(IReadOnlyCollection<int> animeIds, CancellationToken ct = default) =>
         (await GetAllOldestFirstAsync(ct))
             .Where(l => animeIds.Contains(l.AnimeId)
-                && (l.ChangeType == ActivityChangeType.RewatchCountChanged
-                    || (l.ChangeType == ActivityChangeType.StatusChanged
-                        && l.ChangeDetail?.EndsWith("-> Rewatching", StringComparison.Ordinal) == true)))
+                && (l.ChangeType == ActivityChangeType.RewatchCountChanged || ActivityDetail.MovesToRewatching(l)))
             .ToList();
 }

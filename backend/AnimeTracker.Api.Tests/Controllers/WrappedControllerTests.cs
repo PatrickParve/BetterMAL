@@ -184,18 +184,22 @@ public class WrappedControllerTests
     }
 
     [Fact]
-    public async Task TheScoresAreHiddenUnlessTheRequestSaysOtherwise()
+    public async Task TheScoreSettingsAreTheAppsOwnUnlessTheRequestSaysOtherwise()
     {
         var stories = new RecordingStoryService();
         var controller = ControllerAt(Dec24, stories: stories);
 
         await controller.GetStory(2026);
         await controller.GetStory(2025, hideScores: false);
+        await controller.GetStory(2024, showCompletedScores: false);
         await controller.FetchPictures(2026);
         await controller.FetchPictures(2025, hideScores: false);
+        await controller.FetchPictures(2024, showCompletedScores: false);
 
-        Assert.Equal([(2026, true), (2025, false)], stories.Told);
-        Assert.Equal([(2026, true), (2025, false)], stories.Fetched);
+        List<(int, WrappedScoreVisibility)> asked =
+            [(2026, new(Hidden: true, CompletedShown: true)), (2025, new(false, true)), (2024, new(true, false))];
+        Assert.Equal(asked, stories.Told);
+        Assert.Equal(asked, stories.Fetched);
     }
 
     // --- The JSON ---
@@ -306,23 +310,23 @@ public class WrappedControllerTests
     private static string? Error(IActionResult refusal) =>
         JsonSerializer.SerializeToElement(Assert.IsType<BadRequestObjectResult>(refusal).Value, ApiJson).GetProperty("error").GetString();
 
-    // Each year it was asked for, with whether the scores were to be hidden.
+    // Each year it was asked for, with which scores may be shown.
     private sealed class RecordingStoryService : IWrappedStoryService
     {
-        public List<(int Year, bool HideScores)> Told { get; } = [];
-        public List<(int Year, bool HideScores)> Fetched { get; } = [];
+        public List<(int Year, WrappedScoreVisibility Scores)> Told { get; } = [];
+        public List<(int Year, WrappedScoreVisibility Scores)> Fetched { get; } = [];
 
-        public Task<WrappedStoryDto> GetStoryAsync(int year, bool hideScores, CancellationToken ct = default)
+        public Task<WrappedStoryDto> GetStoryAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default)
         {
-            Told.Add((year, hideScores));
+            Told.Add((year, scores));
             return Task.FromResult(new WrappedStoryDto(
                 year, new DateOnly(year - 1, 12, 20), new DateOnly(year, 12, 19), 0, [], [], null, null, null, null, null, null, null,
                 null, null, [], [], null, null, null, [], 0));
         }
 
-        public Task<int> FetchPicturesAsync(int year, bool hideScores, CancellationToken ct = default)
+        public Task<int> FetchPicturesAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default)
         {
-            Fetched.Add((year, hideScores));
+            Fetched.Add((year, scores));
             return Task.FromResult(40);
         }
     }

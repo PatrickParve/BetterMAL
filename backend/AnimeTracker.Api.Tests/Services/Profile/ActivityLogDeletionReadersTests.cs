@@ -24,7 +24,7 @@ public class ActivityLogDeletionReadersTests
         new(new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), AppTime);
 
     private static Task<WrappedStoryDto> StoryAsync(AnimeTrackerDbContext db) =>
-        StoryServiceOver(db).GetStoryAsync(2026, hideScores: true);
+        StoryServiceOver(db).GetStoryAsync(2026, ScoresHidden);
 
     private static ActivityLogDeletionService Deletion(AnimeTrackerDbContext db) => new(db);
 

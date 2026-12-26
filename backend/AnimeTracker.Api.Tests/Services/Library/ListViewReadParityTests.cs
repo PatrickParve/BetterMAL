@@ -225,7 +225,7 @@ public class ListViewReadParityTests
                 new RecapPeriodReader(repo, new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), localTime),
                 new ActivityLogRepository(db), new SeasonRepository(db), new AnimeMetadataRepository(db), new SeriesRankingLookup(db),
                 TmdbTestData.ArtworkService(db, new FakeTmdbClient()), new AnimeThemesReads(db), localTime);
-            return await service.GetStoryAsync(currentYear, hideScores: false);
+            return await service.GetStoryAsync(currentYear, new(Hidden: false, CompletedShown: true));
         });
 
         Assert.True(lean.Result.AnimeCount > 0);

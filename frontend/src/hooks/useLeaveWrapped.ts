@@ -7,20 +7,18 @@ import { wrappedRecapPath } from '../utils/wrapped.ts'
 // left. React Router counts its own entries in `history.state.idx`, which is 0 on a page opened by its
 // address, in a new tab or by a reload of the first one. Then the way out is the year's recap, taking
 // this address's place, so Back doesn't return here. It runs once per visit: `navigate(-1)` is
-// asynchronous, so a second call before it lands would otherwise go back two pages. Returns whether
-// this one left.
-export function useLeaveWrapped(year: number): () => boolean {
+// asynchronous, so a second call before it lands would otherwise go back two pages.
+export function useLeaveWrapped(year: number): () => void {
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
 
   const leftRef = useRef(false)
   return useCallback(() => {
-    if (leftRef.current) return false
+    if (leftRef.current) return
     leftRef.current = true
     const position = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (position > 0) navigateRef.current(-1)
     else navigateRef.current(wrappedRecapPath(year), { replace: true })
-    return true
   }, [year])
 }

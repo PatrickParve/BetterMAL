@@ -7,17 +7,26 @@ using AnimeTracker.Api.Services.Tmdb;
 
 namespace AnimeTracker.Api.Services.Wrapped;
 
+/// <summary>The app's two score-visibility settings, which the browser keeps and sends:
+/// whether MyAnimeList's scores are hidden, and whether those of the shows I completed or
+/// dropped are shown all the same.</summary>
+public sealed record WrappedScoreVisibility(bool Hidden, bool CompletedShown)
+{
+    /// <summary>Whether a take may be told, MyAnimeList's score with it.</summary>
+    public bool Shows(RecapHotTakeDto take) => !Hidden || (CompletedShown && take.MalRevealed);
+}
+
 public interface IWrappedStoryService
 {
     /// <summary>What the year's Wrapped tells, worked out from my list, the activity log and
     /// the stored pictures and songs as they stand now.</summary>
-    Task<WrappedStoryDto> GetStoryAsync(int year, bool hideScores, CancellationToken ct = default);
+    Task<WrappedStoryDto> GetStoryAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default);
 
     /// <summary>Asks TMDB for the sets that story could use and that were never fetched, those
     /// it needs most first and at most <see cref="TmdbArtworkService.WrappedFetchBudget"/>
     /// (design.md D10). Returns how many remain. The story read after it gives their
     /// pictures.</summary>
-    Task<int> FetchPicturesAsync(int year, bool hideScores, CancellationToken ct = default);
+    Task<int> FetchPicturesAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default);
 }
 
 /// <summary>Reads a year's story (redesign-wrapped-data design.md D3, D4) and has its three
@@ -35,17 +44,17 @@ public class WrappedStoryService(
     IAnimeThemesReads themesReads,
     IBroadcastLocalTimeConverter localTimeConverter) : IWrappedStoryService
 {
-    public async Task<WrappedStoryDto> GetStoryAsync(int year, bool hideScores, CancellationToken ct = default) =>
-        (await WorkOutAsync(year, hideScores, ct)).Story;
+    public async Task<WrappedStoryDto> GetStoryAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default) =>
+        (await WorkOutAsync(year, scores, ct)).Story;
 
-    public async Task<int> FetchPicturesAsync(int year, bool hideScores, CancellationToken ct = default)
+    public async Task<int> FetchPicturesAsync(int year, WrappedScoreVisibility scores, CancellationToken ct = default)
     {
-        var (_, setsToFetch) = await WorkOutAsync(year, hideScores, ct);
+        var (_, setsToFetch) = await WorkOutAsync(year, scores, ct);
         return await tmdbArtworkService.FetchNeverFetchedAsync(setsToFetch, TmdbArtworkService.WrappedFetchBudget, ct);
     }
 
     private async Task<(WrappedStoryDto Story, List<TmdbSetKey> SetsToFetch)> WorkOutAsync(
-        int year, bool hideScores, CancellationToken ct)
+        int year, WrappedScoreVisibility scores, CancellationToken ct)
     {
         var data = await periodReader.ReadAsync(RecapPeriod.Wrapped(year), RecapTimeFilter.Watched, ct);
         var (start, end) = data.Period.DateRange;
@@ -65,13 +74,14 @@ public class WrappedStoryService(
         var rewatchRecords = await activityLogRepository.GetRewatchRecordsAsync(finishedIds, ct);
         var filedSeasons = await seasonRepository.GetSeasonsOfAsync(
             data.RankingSnapshot.RankedEntries.Select(e => e.AnimeId).ToList(), ct);
+        var seasons = WrappedStoryPicks.SeasonFavourites(data, filedSeasons);
 
         // The period's anime, then those only a part names: a season's favourite, and one I
         // finished in the period and am watching again now. Found before the picks are made,
         // because these need to know which anime have a song and all songs are read at once.
         var animeIds = facts.ByTime.Select(t => t.AnimeId).ToList();
         var namedBesides = finishedIds
-            .Concat(WrappedStoryPicks.SeasonFavourites(data, filedSeasons).Select(s => s.AnimeId))
+            .Concat(seasons.Select(s => s.AnimeId))
             .Except(animeIds)
             .ToHashSet();
         animeIds.AddRange(WrappedPeriodFigures
@@ -80,7 +90,7 @@ public class WrappedStoryService(
 
         var songs = await ReadSongsAsync(animeIds, ct);
         var picks = WrappedStoryPicks.Build(
-            data, facts, filedSeasons, rewatchRecords, logStart, songs.Keys.ToHashSet(), hideScores, localTimeConverter);
+            data, facts, seasons, rewatchRecords, logStart, songs.Keys.ToHashSet(), scores, localTimeConverter);
 
         var pictures = WrappedStoryPictures.Build(
             animeIds, data, picks,

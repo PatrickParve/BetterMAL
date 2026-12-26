@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { DISPLAY, fitText } from '../../../pieces/fitText.ts'
 import { Card, TitleCard, Words, WorldWords } from '../../../pieces/pieces.tsx'
-import { View, type Key } from '../../../pieces/place.ts'
+import { CARD_HEIGHT, View, type Key } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { CENTRED, cloud, type Scene } from '../scene.ts'
 import { inWords, spoken, titleOf } from '../words.ts'
@@ -32,7 +32,7 @@ export function topFive(story: WrappedStoryDto, cast: Cast): Scene | null {
   const end = new View([{ t: 0, at: [0, 0, 0] }])
   const cards = row.map((one, i) => {
     const sx = 960 - wide / 2 + row.slice(0, i).reduce((sum, { sw }) => sum + sw + GAP, 0) + one.sw / 2
-    const high = one.sw * 1.4113
+    const high = one.sw * CARD_HEIGHT
     const title = fitText(titleOf(one.anime), { width: Math.max(one.sw + 32, 236), height: 5 * 28.6, size: 26, smallest: 20, leading: 1.1 }, DISPLAY)
     return { ...one, sx, high, title, x: end.spot(sx, 540, one.z).x, score: String(one.anime.myScore ?? '') }
   })

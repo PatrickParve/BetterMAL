@@ -1,10 +1,11 @@
 import { Fragment } from 'react'
 import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { formatDayRange } from '../../../../utils/anime.ts'
+import { seeded } from '../../../engine/seeded.ts'
 import { DISPLAY, fitText } from '../../../pieces/fitText.ts'
 import { HeldCard, Pool, Small, Words } from '../../../pieces/pieces.tsx'
 import { View, type Place, type When } from '../../../pieces/place.ts'
-import { byRank, type Cast } from '../cast.ts'
+import { byRank, MOST_SMALL, type Cast } from '../cast.ts'
 import { clamp, cloud, type Scene } from '../scene.ts'
 import { counted, spoken, titleOf } from '../words.ts'
 
@@ -16,20 +17,10 @@ import { counted, spoken, titleOf } from '../words.ts'
 const GALAXY = { y: -330, z: -3000 }
 const ON_ITS_SIDE = 100
 const WAVE = 1100
-const MOST = 400
 // From when on the view is so far away that a card is seen less than twice as large as in the end.
 const FAR = 4.4
 // How many the script's cards are made for.
 const USUAL = 149
-
-// The same numbers for the same year.
-function seeded(seed: number): () => number {
-  let state = seed
-  return () => {
-    state = (state * 16807) % 2147483647
-    return state / 2147483647
-  }
-}
 
 // How much larger the cards of a small year are, and how much smaller those of a large one (design.md
 // D4).
@@ -66,12 +57,11 @@ export function summary(story: WrappedStoryDto, cast: Cast, figures: NonNullable
   ])
   const top = cast.topShow?.anime
   const topFive = cast.topFive.length > 1 ? cast.topFive : []
-  const byId = new Map(story.anime.map((one) => [one.animeId, one]))
   const others = story.byTime
-    .flatMap(({ animeId }) => byId.get(animeId) ?? [])
+    .flatMap(({ animeId }) => cast.byId.get(animeId) ?? [])
     .filter((one) => one !== top)
     .sort(byRank)
-    .slice(0, top ? MOST - 1 : MOST)
+    .slice(0, top ? MOST_SMALL - 1 : MOST_SMALL)
   const middle = 360 * clamp(larger(others.length + 1), 1, 1.25)
   const places = arms(others.length, middle)
   const card = (at: { x: number; y: number; z: number; w: number }, when: When): Place => ({

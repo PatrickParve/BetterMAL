@@ -36,8 +36,7 @@ export interface Scene {
   World: ReactNode
   Type: ReactNode
   ready: number
-  // Where it isn't the usual 0.55 s, and full light.
-  switchOn?: number
+  // Where it isn't full light.
   sky?: number
   // The same words for a screen reader.
   spoken: string

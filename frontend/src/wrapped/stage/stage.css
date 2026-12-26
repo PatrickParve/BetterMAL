@@ -429,9 +429,6 @@
     outline: 1px solid rgba(241, 234, 219, 0.14);
     background: #11131f;
   }
-  .at.hi {
-    outline: 3px solid #ff5530;
-  }
   /* A month's card: pointing at it lifts it out of its stack. */
   .mh .mi {
     position: absolute;

@@ -107,7 +107,7 @@ function inSpace(played: { scene: Scene; songs: StageScene['songs'] }[], scenes:
       origin,
       path: view.path(origin),
       ready: scene.ready,
-      switchOn: scene.switchOn ?? 0.55,
+      switchOn: view.on,
       sky: scene.sky ?? 1,
       skyShift: minus(among, origin),
     })

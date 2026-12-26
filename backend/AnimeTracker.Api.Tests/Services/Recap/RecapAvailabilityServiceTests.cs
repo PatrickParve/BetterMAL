@@ -77,6 +77,18 @@ public class RecapAvailabilityServiceTests
         Assert.DoesNotContain(availability.Years, y => y.Year == 2024);
     }
 
+    [Fact]
+    public async Task ProgressForAnAnimeNoLongerOnMyListDoesNotMakeAYearWatchable()
+    {
+        List<ActivityLog> logRows = [LogRow(1, new DateTimeOffset(2024, 5, 1, 12, 0, 0, TimeSpan.Zero), 0, 5)];
+        var service = new RecapAvailabilityService(
+            new FakeUserAnimeEntryRepository([]), new FakeActivityLogRepository(logRows), new FakeBroadcastLocalTimeConverter());
+
+        var availability = await service.GetAvailabilityAsync();
+
+        Assert.Empty(availability.Years);
+    }
+
     private sealed class FakeUserAnimeEntryRepository(List<UserAnimeEntry> entries) : IUserAnimeEntryRepository
     {
         public Task<UserAnimeEntry?> GetByAnimeIdAsync(int animeId, CancellationToken ct = default) =>

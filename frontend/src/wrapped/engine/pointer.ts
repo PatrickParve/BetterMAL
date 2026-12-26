@@ -26,16 +26,16 @@ interface WallCard {
 const PITCH = [132, 182]
 
 export class Pointer {
-  ptr: [x: number, y: number] = [0, 0]
+  private ptr: [x: number, y: number] = [0, 0]
   ptrIn = false
   lastHov = 0
-  hovCel: HTMLElement | null = null
-  hovMh: HTMLElement | null = null
+  private hovCel: HTMLElement | null = null
+  private hovMh: HTMLElement | null = null
   wall: WallCard[] | null = null
-  wsrc: { x: number; y: number; t: number; amp: number }[] = []
-  wp: { x: number; y: number; on: boolean; lx: number; ly: number; lt: number } | null = null
-  wb = 0
-  wDirty = false
+  private wsrc: { x: number; y: number; t: number; amp: number }[] = []
+  private wp: { x: number; y: number; on: boolean; lx: number; ly: number; lt: number } | null = null
+  private wb = 0
+  private wDirty = false
   rm = false
   grid: Wall | undefined
   private hitEl: HTMLElement

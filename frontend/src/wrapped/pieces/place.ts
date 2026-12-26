@@ -1,5 +1,5 @@
 import type { CameraPath, Point } from '../engine/camera.ts'
-import { P } from '../engine/curves.ts'
+import { P, axes, hermiteAt } from '../engine/curves.ts'
 
 // Where and when every piece of a scene stands (redesign-wrapped-engine design.md D1), from the
 // helpers of the design's own script (`reference/build_wrapped.py` 186-364, its names in
@@ -55,7 +55,7 @@ export interface Anchor {
 }
 
 // A card's height for its width, and a small picture's.
-const CARD = 1.4113
+export const CARD_HEIGHT = 1.4113
 const POSTER = 1.42
 // How long a piece takes to arrive: the stylesheet's `--tm`.
 const ARRIVAL = 1.6
@@ -69,12 +69,12 @@ const px = (v: number) => `${cut(v)}px`
 const s = (v: number) => `${cut(v, 3)}s`
 
 export class View {
-  // Where the camera comes to rest.
+  // Where the camera comes to rest, and when the scene sets off.
   readonly final: Point
+  readonly on: number
   private keys: readonly Key[]
-  private on: number
+  private way: { t: number; at: Point }[] | undefined
 
-  // `on` is when the scene sets off, as its `switchOn` says.
   constructor(keys: readonly Key[], on = 0.55) {
     this.keys = keys
     this.on = on
@@ -92,12 +92,12 @@ export class View {
 
   // Where the camera is at `t` [cam_at], and when it first is as deep as `z` [time_cam_z].
   cameraAt(t: number): Point {
-    const way = this.sample(60)
+    const way = this.finely()
     return (way.find((q) => q.t >= t) ?? way[way.length - 1]).at
   }
 
   whenAt(z: number): number {
-    const way = this.sample(60)
+    const way = this.finely()
     return (way.find((q) => q.at[2] <= z) ?? way[way.length - 1]).t
   }
 
@@ -122,7 +122,7 @@ export class View {
   // A card [cel, cel_l].
   card(at: At, when: When): Place {
     const { x, y, z, w } = this.stand(at)
-    return this.world(x, y, z, { dz: 900, ...when }, w, w * CARD)
+    return this.world(x, y, z, { dz: 900, ...when }, w, w * CARD_HEIGHT)
   }
 
   // A month's card [mh]. Pointed at, it comes `lift` forward and grows, from the height that keeps
@@ -222,7 +222,7 @@ export class View {
 
   // A card fixed to the screen, by its upper left corner [Tcel].
   heldCard(at: { sx: number; sy: number; w: number }, when: When): Place {
-    return this.words({ ...at, h: at.w * CARD }, { dz: 200, ...when })
+    return this.words({ ...at, h: at.w * CARD_HEIGHT }, { dz: 200, ...when })
   }
 
   // The dark under the bottom line (design.md D15), while a landscape lies there.
@@ -273,6 +273,12 @@ export class View {
     }
   }
 
+  // Its way as finely as `cameraAt` and `whenAt` look it up, worked out once: a scene asks many times.
+  private finely(): { t: number; at: Point }[] {
+    this.way ??= this.sample(60)
+    return this.way
+  }
+
   // The camera's way through its keys, `hz` times a second [sample_path]: a curve that passes
   // through each at the speed its neighbours give it.
   private sample(hz: number): { t: number; at: Point }[] {
@@ -291,21 +297,7 @@ export class View {
     return times.map((t) => {
       while (k < n - 2 && t > K[k + 1].t) k++
       const h = K[k + 1].t - K[k].t
-      const u = (t - K[k].t) / h
-      const u2 = u * u
-      const u3 = u2 * u
-      const at = axes(
-        (a) =>
-          (2 * u3 - 3 * u2 + 1) * K[k].at[a] +
-          (u3 - 2 * u2 + u) * h * speed[k][a] +
-          (3 * u2 - 2 * u3) * K[k + 1].at[a] +
-          (u3 - u2) * h * speed[k + 1][a],
-      )
-      return { t, at }
+      return { t, at: hermiteAt(K[k].at, speed[k], K[k + 1].at, speed[k + 1], h, (t - K[k].t) / h) }
     })
   }
-}
-
-function axes(of: (axis: 0 | 1 | 2) => number): Point {
-  return [of(0), of(1), of(2)]
 }

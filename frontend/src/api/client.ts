@@ -425,18 +425,28 @@ export function getRecapAvailability(): Promise<RecapAvailabilityDto> {
   return fetchJson<RecapAvailabilityDto>('/api/recap/availability')
 }
 
+// The app's score-visibility settings, as `useScoreVisibility` gives them: a year's Wrapped tells no
+// score they hide.
+export interface ScoreSettings {
+  hidden: boolean
+  alwaysShowCompletedScores: boolean
+}
+
+const scoreQuery = ({ hidden, alwaysShowCompletedScores }: ScoreSettings) =>
+  `hideScores=${hidden}&showCompletedScores=${alwaysShowCompletedScores}`
+
 // What a year's Wrapped tells (redesign-wrapped-data design.md D1), from my list as it stands and
 // stored data alone. The server refuses a year outside the recap's own range, or whose Wrapped isn't
 // available yet, with a 400. `afterPictures` is for the read that follows `fetchWrappedPictures`: it
 // must see what that stored, so it never joins a read that began before it.
-export function getWrappedStory(year: number, hideScores: boolean, afterPictures = false): Promise<WrappedStoryDto> {
-  return fetchJson<WrappedStoryDto>(`/api/wrapped/${year}/story?hideScores=${hideScores}`, undefined, !afterPictures)
+export function getWrappedStory(year: number, scores: ScoreSettings, afterPictures = false): Promise<WrappedStoryDto> {
+  return fetchJson<WrappedStoryDto>(`/api/wrapped/${year}/story?${scoreQuery(scores)}`, undefined, !afterPictures)
 }
 
 // Fetches the TMDB pictures a year's Wrapped could use that were never fetched, and answers how
 // many remain. Cancelling it stops the fetching and keeps what was stored by then.
-export function fetchWrappedPictures(year: number, hideScores: boolean, signal: AbortSignal): Promise<{ remaining: number }> {
-  return fetchJson<{ remaining: number }>(`/api/wrapped/${year}/pictures?hideScores=${hideScores}`, { method: 'POST', signal })
+export function fetchWrappedPictures(year: number, scores: ScoreSettings, signal: AbortSignal): Promise<{ remaining: number }> {
+  return fetchJson<{ remaining: number }>(`/api/wrapped/${year}/pictures?${scoreQuery(scores)}`, { method: 'POST', signal })
 }
 
 // The years that have a Wrapped, oldest first, each with its anime count (design D3).

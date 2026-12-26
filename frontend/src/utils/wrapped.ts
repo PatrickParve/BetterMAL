@@ -7,7 +7,7 @@ import { isAddressableYear } from './browseRange.ts'
 
 // Whether the current calendar year's Wrapped may be offered: from 20 December, the day
 // after its period ends, through the year's last day. The device's own calendar decides.
-export function wrappedWindowOpen(today: Date): boolean {
+function wrappedWindowOpen(today: Date): boolean {
   return today.getMonth() === 11 && today.getDate() >= 20
 }
 

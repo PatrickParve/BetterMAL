@@ -5,15 +5,20 @@
 // `none`: a card shows its title, a landscape gives way to what its scene has instead of it.
 // `stage/stage.css` goes by these three.
 
+import type { SceneHosts } from '../engine/stage.ts'
 import { drawFar } from './far.ts'
 
 type Shown = HTMLImageElement | HTMLVideoElement
 
 const coming = new WeakMap<Element, Promise<void>>()
 
-// Fetches and decodes what these elements show. Settles when every one can be drawn or can't be
+// Fetches and decodes what these scenes show. Settles when every one can be drawn or can't be
 // had. One that couldn't is tried again the next time its scene comes near.
-export async function wake(within: readonly Element[]): Promise<void> {
+export function wakeScenes(scenes: readonly SceneHosts[]): Promise<void> {
+  return wake(scenes.flatMap(({ world, type }) => [world, type]))
+}
+
+async function wake(within: readonly Element[]): Promise<void> {
   const all = within.flatMap((one) => [...one.querySelectorAll<Shown>('img[data-src], video[data-src]')])
   // What stands in for a landscape is asked for only without it.
   await Promise.all(all.filter((one) => !one.closest('.pl:not(.none) + .instead')).map(bringOnce))

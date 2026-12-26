@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Data.Repositories;
@@ -44,7 +45,7 @@ public class ActivityLogRepository(AnimeTrackerDbContext db) : IActivityLogRepos
                     // leaving the list (taste-stats "A period's watching days").
                     || l.ChangeType == ActivityChangeType.Removed
                     || (l.ChangeType == ActivityChangeType.StatusChanged
-                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith("-> Rewatching"))))
+                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith(ActivityDetail.ToRewatching))))
             .OrderBy(l => l.Timestamp)
             // Two rows can share one timestamp, and the watching days merge an anime's
             // increases into runs in this order (taste-stats "A period's watching days"),
@@ -68,7 +69,7 @@ public class ActivityLogRepository(AnimeTrackerDbContext db) : IActivityLogRepos
             .Where(l => animeIds.Contains(l.AnimeId)
                 && (l.ChangeType == ActivityChangeType.RewatchCountChanged
                     || (l.ChangeType == ActivityChangeType.StatusChanged
-                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith("-> Rewatching"))))
+                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith(ActivityDetail.ToRewatching))))
             .OrderBy(l => l.Timestamp)
             // See the comment on the same ordering, reversed, in GetRecentAsync.
             .ThenBy(l => l.Id)

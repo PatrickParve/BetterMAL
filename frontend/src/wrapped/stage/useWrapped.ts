@@ -4,7 +4,7 @@ import type { WrappedStoryDto } from '../../api/types.ts'
 import { useScoreVisibility } from '../../context/ScoreVisibilityContext.tsx'
 import { useReconnectRetry } from '../../hooks/useReconnectRetry.ts'
 import type { SceneHosts } from '../engine/stage.ts'
-import { wake } from '../pictures/ahead.ts'
+import { wakeScenes } from '../pictures/ahead.ts'
 import { Comparison } from '../pictures/sameArtwork.ts'
 import type { Edition, StageData } from './stageData.ts'
 import { loadTypefaces } from './typefaces.ts'
@@ -43,13 +43,14 @@ const NOTHING: Preparing = { scenes: null, ready: false, fetching: false, failed
 
 // `asked` settles when the Wrapped is started.
 export function useWrapped(year: number, layOut: Edition, asked: Promise<void>): Preparing & { retry: () => void } {
-  const { hidden } = useScoreVisibility()
+  const { hidden, alwaysShowCompletedScores } = useScoreVisibility()
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState(NOTHING)
 
   useEffect(() => {
     const leaving = new AbortController()
     const { signal } = leaving
+    const scores = { hidden, alwaysShowCompletedScores }
     const say = (what: Partial<Preparing>) => {
       if (!signal.aborted) setState((was) => ({ ...was, ...what }))
     }
@@ -58,7 +59,7 @@ export function useWrapped(year: number, layOut: Edition, asked: Promise<void>):
       void loadTypefaces('')
       let story: WrappedStoryDto
       try {
-        story = await getWrappedStory(year, hidden)
+        story = await getWrappedStory(year, scores)
       } catch {
         say({ failed: true })
         return
@@ -66,9 +67,9 @@ export function useWrapped(year: number, layOut: Edition, asked: Promise<void>):
       if (signal.aborted) return
       if (story.picturesToFetch > 0) {
         say({ fetching: true })
-        await limit(FETCHING, asked)(fetchWrappedPictures(year, hidden, signal).catch(() => {}))
+        await limit(FETCHING, asked)(fetchWrappedPictures(year, scores, signal).catch(() => {}))
         if (signal.aborted) return
-        const again = getWrappedStory(year, hidden, true).catch(() => undefined)
+        const again = getWrappedStory(year, scores, true).catch(() => undefined)
         story = (await limit(READING_AGAIN, asked)(again)) ?? story
         say({ fetching: false })
       }
@@ -86,7 +87,7 @@ export function useWrapped(year: number, layOut: Edition, asked: Promise<void>):
       }
       const hosts = data.scenes.map(() => ({ world: document.createElement('div'), type: document.createElement('div') }))
       await new Promise<void>((drawn) => say({ scenes: { data, hosts, drawn } }))
-      const first = wake(hosts.slice(0, 1).flatMap(({ world, type }) => [world, type]))
+      const first = wakeScenes(hosts.slice(0, 1))
       await within(limit(FIRST_SCENE, Promise.resolve())(first))
       say({ ready: true })
     }
@@ -98,7 +99,7 @@ export function useWrapped(year: number, layOut: Edition, asked: Promise<void>):
       say({ failed: true })
     })
     return () => leaving.abort()
-  }, [year, hidden, layOut, asked, attempt])
+  }, [year, hidden, alwaysShowCompletedScores, layOut, asked, attempt])
 
   const again = useCallback(() => setAttempt((n) => n + 1), [])
   const rearm = useReconnectRetry(state.failed, again)

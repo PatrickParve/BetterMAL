@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { WrappedStoryDto } from '../../../../api/types.ts'
 import { DISPLAY, fitText } from '../../../pieces/fitText.ts'
-import { Card, Pool, Words } from '../../../pieces/pieces.tsx'
+import { Card, Lines, Pool, Words } from '../../../pieces/pieces.tsx'
 import { View } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { cloud, widthOf, type Scene } from '../scene.ts'
@@ -65,13 +65,7 @@ export function rewatched(story: WrappedStoryDto, cast: Cast): Scene | null {
         {rows.map(({ anime, score, title, note }, i) => (
           <Fragment key={anime.animeId}>
             <Words className="dsp" at={view.words({ sx: LIST.left, sy: tops[i], size: title.size, leading: 0.95 }, { t: 3.6 + 0.2 * i })}>
-              {title.lines.map((line, k) => (
-                <Fragment key={k}>
-                  {k > 0 && <br />}
-                  {line}
-                </Fragment>
-              ))}{' '}
-              <span className="ver">{score}</span>
+              <Lines lines={title.lines} /> <span className="ver">{score}</span>
             </Words>
             {note && (
               <Words className="lbl blu" at={view.words({ sx: LIST.left + 2, sy: tops[i] + title.height + 11.6, size: 15 }, { t: 3.7 + 0.2 * i })}>

@@ -3,7 +3,7 @@ import { formatDayRange } from '../../../../utils/anime.ts'
 import type { Comet } from '../../../engine/space.ts'
 import { DISPLAY, DISPLAY_ITALIC, LABEL, fitText } from '../../../pieces/fitText.ts'
 import { Card, Pool, Words, WorldWords } from '../../../pieces/pieces.tsx'
-import { View } from '../../../pieces/place.ts'
+import { CARD_HEIGHT, View } from '../../../pieces/place.ts'
 import type { Cast } from '../cast.ts'
 import { cloud, FROM_RIGHT, widthOf, type Scene } from '../scene.ts'
 import { counted, dayAndMonth, spoken, titleOf } from '../words.ts'
@@ -72,7 +72,7 @@ export function streak(story: WrappedStoryDto, cast: Cast): Scene | null {
 
   // ---- the day of the biggest binge, named beside its bead
   const hot = beads.find(({ date }) => date === binge?.date)
-  const binged = binge && story.anime.find((one) => one.animeId === binge.animeId)
+  const binged = binge && cast.byId.get(binge.animeId)
   const about = hot && binge && binged ? { hot, note: `${dayAndMonth(binge.date)} · ${counted(binge.episodes, 'episode')} of`, name: titleOf(binged) } : null
   const caption = about && {
     ...about,
@@ -82,7 +82,7 @@ export function streak(story: WrappedStoryDto, cast: Cast): Scene | null {
   const firstWide = widthOf(dayAndMonth(start), 22, LABEL)
   const taken = [
     box(120, 86, Math.max(widthOf(long, 150, DISPLAY), widthOf(range, 19, LABEL)), 300),
-    ...pictures.map(({ sx, sy, sw }) => box(sx - sw / 2, sy - sw * 0.706, sw, sw * 1.4113)),
+    ...pictures.map(({ sx, sy, sw }) => box(sx - sw / 2, sy - (sw * CARD_HEIGHT) / 2, sw, sw * CARD_HEIGHT)),
     box(FROM[0] - firstWide / 2, FROM[1] + 30, firstWide, 27),
     box(TO[0] + 36, TO[1] - 18, lastDate.width, 29),
     // The comet, bead by bead and between them.

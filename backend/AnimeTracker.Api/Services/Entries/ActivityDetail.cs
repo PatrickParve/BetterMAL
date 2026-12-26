@@ -18,6 +18,15 @@ public static class ActivityDetail
 
     public static string StatusChange(WatchStatus from, WatchStatus to) => $"{from} -> {to}";
 
+    /// <summary>How a <see cref="StatusChange"/> to Rewatching ends, whatever the status was
+    /// before. A constant, so that the log's queries can look for it too.</summary>
+    public const string ToRewatching = $"-> {nameof(WatchStatus.Rewatching)}";
+
+    /// <summary>Whether a row of the log moves an anime to Rewatching.</summary>
+    public static bool MovesToRewatching(ActivityLog row) =>
+        row.ChangeType == ActivityChangeType.StatusChanged
+        && row.ChangeDetail?.EndsWith(ToRewatching, StringComparison.Ordinal) == true;
+
     public static string Score(int? score) => score is { } value ? $"Score {value}" : "Score cleared";
 
     private const string RewatchCountPrefix = "Rewatch count ";

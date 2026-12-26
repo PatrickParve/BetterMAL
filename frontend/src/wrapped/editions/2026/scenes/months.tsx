@@ -6,6 +6,7 @@ import { P } from '../../../engine/curves.ts'
 import { DISPLAY, DISPLAY_ITALIC, LABEL, fitText } from '../../../pieces/fitText.ts'
 import { MonthCard, Words, WorldPool, WorldWords } from '../../../pieces/pieces.tsx'
 import { View, type Key } from '../../../pieces/place.ts'
+import { MOST_SMALL, type Cast } from '../cast.ts'
 import { CENTRED, clamp, cloud, widthOf, type Scene } from '../scene.ts'
 import { counted, dotted, spoken, titleOf } from '../words.ts'
 
@@ -19,7 +20,6 @@ const UP = 52
 const BACK = 40
 // So many cards may stand at full steps. The steps of a higher stack shrink to its height.
 const HIGHEST = 16
-const MOST = 400
 
 // How large the front cards are seen at the end (design.md D4): as large as the row, 1,690 px, and the
 // tallest stack, from 735 px up to 281, let them be. That is half their size for a full year. No
@@ -28,14 +28,13 @@ const closest = (columns: number, steps: number) => Math.min(1690 / (APART * col
 
 // The anime that get a card, all or 400 of them, evenly over the year, with its first and its last.
 function carded(ids: number[]): Set<number> {
-  if (ids.length <= MOST) return new Set(ids)
-  return new Set(Array.from({ length: MOST }, (_, i) => ids[Math.round((i * (ids.length - 1)) / (MOST - 1))]))
+  if (ids.length <= MOST_SMALL) return new Set(ids)
+  return new Set(Array.from({ length: MOST_SMALL }, (_, i) => ids[Math.round((i * (ids.length - 1)) / (MOST_SMALL - 1))]))
 }
 
-export function months(story: WrappedStoryDto): Scene | null {
+export function months(story: WrappedStoryDto, { byId }: Cast): Scene | null {
   if (!story.months) return null
   const { first, last, biggestEpisodes } = story.months
-  const byId = new Map(story.anime.map((one) => [one.animeId, one]))
   const filled = story.months.months.map((month, i) => ({ ...month, isBiggest: i === story.months?.biggestIndex }))
   while (filled.at(-1)?.animeIds.length === 0) filled.pop()
   while (filled[0]?.animeIds.length === 0) filled.shift()

@@ -1,5 +1,6 @@
 import type { Point } from './camera.ts'
 import { P, cl, sm } from './curves.ts'
+import { seeded } from './seeded.ts'
 import type { Calendar, Comet, Nebula, Space, Thread } from './space.ts'
 
 // The sky (design.md D5, ported from the design's engine): one canvas behind everything, drawn
@@ -76,7 +77,7 @@ export class Sky {
   constructor(cv: HTMLCanvasElement, textures: TextureUrls) {
     this.cv = cv
     this.ctx = cv.getContext('2d')!
-    const rnd = random(20261219)
+    const rnd = seeded(20261219)
     for (let i = 0; i < STARS; i++) this.star(i, rnd, (rnd() * 2 - 1) * 7200, (rnd() * 2 - 1) * 4200)
     this.far.width = 2040
     this.far.height = 1200
@@ -128,7 +129,7 @@ export class Sky {
     const spread = wide > tall ? 'wide' : 'tall'
     if (more > 0 && spread !== this.spread) {
       this.spread = spread
-      const rnd = random(20261220)
+      const rnd = seeded(20261220)
       for (let j = 0; j < STARS * (WIDEST - 1); j++) {
         const out = (rnd() < 0.5 ? -1 : 1) * (1 + (j + rnd()) / STARS)
         const across = rnd() * 2 - 1
@@ -373,7 +374,10 @@ export class Sky {
     g.lineCap = 'round'
     g.strokeStyle = '#DCE4FF'
     let prev = crp(at, 0)
-    for (let u = 0.08; u < h + 0.08; u += 0.08) {
+    // Its light in pieces, twelve to a day. Beyond 40 days they get longer instead of more, or a streak of
+    // a whole year would hold up every frame.
+    const step = Math.max(0.08, n / 500)
+    for (let u = step; u < h + step; u += step) {
       const q = crp(at, Math.min(u, h))
       const w = Math.exp(-(h - Math.min(u, h)) / 1.4)
       if (q && prev) {
@@ -477,13 +481,6 @@ export class Sky {
       g.arc(pr[0], pr[1], Math.max(1.2, r * 0.42), 0, 6.2832)
       g.fill()
     }
-  }
-}
-
-function random(seed: number): () => number {
-  return () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
   }
 }
 

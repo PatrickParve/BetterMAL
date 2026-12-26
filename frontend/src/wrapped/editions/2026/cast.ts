@@ -30,7 +30,7 @@ const firstWord = ({ title }: Anime) => title.toLowerCase().split(/[^\p{L}\p{N}]
 const seemsRelated = (a: Anime, b: Anime) => showOf(a) === showOf(b) || firstWord(a) === firstWord(b)
 
 // The most small cards one scene draws.
-const MOST = 400
+export const MOST_SMALL = 400
 
 // Until `same` knows of two pictures, the one in question is passed over and the pair stands in
 // `compare`: once those are known, this is asked again. `luck`, from 0 up to 1, says whose song opens the
@@ -172,6 +172,7 @@ export function cast(story: WrappedStoryDto, same: Same, luck = 0) {
   const around = series.filter((one) => one !== namesake).slice(0, 12)
 
   return {
+    byId,
     // The Opening's: at rest near its words, flying past, and far behind.
     near,
     passing,
@@ -186,7 +187,7 @@ export function cast(story: WrappedStoryDto, same: Same, luck = 0) {
     busiest: told(story.busiestDay?.anime).slice(0, 4),
     streak,
     front,
-    wall: all(story.genre?.animeIds).slice(0, MOST),
+    wall: all(story.genre?.animeIds).slice(0, MOST_SMALL),
     studio: all(story.studio?.animeIds).slice(0, 11),
     take,
     seasons,

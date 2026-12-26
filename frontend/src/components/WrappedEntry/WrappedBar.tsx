@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { getWrappedStory } from '../../api/client.ts'
+import { getWrappedStory, type ScoreSettings } from '../../api/client.ts'
 import { useScoreVisibility } from '../../context/ScoreVisibilityContext.tsx'
 import { wrappedSignature } from '../../utils/wrapped.ts'
 import { openEdition } from '../../wrapped/editions/index.ts'
@@ -19,13 +19,13 @@ export function WrappedBar() {
 }
 
 function Bar({ year }: { year: number }) {
-  const { hidden } = useScoreVisibility()
+  const scores = useScoreVisibility()
   const fetched = useRef(false)
   // Pointed at or focused, a press is likely.
   const fetchOnce = () => {
     if (fetched.current) return
     fetched.current = true
-    fetchAhead(year, hidden)
+    fetchAhead(year, scores)
   }
   return (
     <WrappedLink
@@ -47,6 +47,6 @@ function Bar({ year }: { year: number }) {
 // What a press needs before anything can play. The page asks for the story again, unless this read is
 // still under way: the list may have changed by then, and the backend has its answer ready. What fails
 // here fails there too, and the page is where it is told.
-function fetchAhead(year: number, hideScores: boolean): void {
-  void Promise.allSettled([import('../../wrapped/stage/Stage.tsx'), openEdition(year), getWrappedStory(year, hideScores)])
+function fetchAhead(year: number, scores: ScoreSettings): void {
+  void Promise.allSettled([import('../../wrapped/stage/Stage.tsx'), openEdition(year), getWrappedStory(year, scores)])
 }

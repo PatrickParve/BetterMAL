@@ -52,7 +52,6 @@ export function opening(story: WrappedStoryDto, { near, passing, far }: Cast): S
     name: 'Opening',
     view,
     ready: 7.4,
-    switchOn: 0,
     spoken: spoken(`${story.year} Wrapped`, period, total),
     nebulae: [cloud('v', 2600, -1400, -12000, 16000, 0.95), cloud('t', -4400, 2600, -17000, 15000, 0.6)],
     World: (
