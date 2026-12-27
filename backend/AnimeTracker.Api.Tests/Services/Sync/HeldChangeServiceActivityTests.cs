@@ -41,6 +41,29 @@ public class HeldChangeServiceActivityTests
     }
 
     [Fact]
+    public async Task ADeclineThatCompletesItNamesTheStatusBeforeAndRecordsTheEpisodes()
+    {
+        using var db = CreateDb();
+        var anime = new AnimeMetadata { Id = 1, Title = "Anime 1" };
+        db.AnimeMetadata.Add(anime);
+        db.UserAnimeEntries.Add(new UserAnimeEntry
+        {
+            AnimeId = 1, Anime = anime, Status = WatchStatus.Dropped, EpisodesWatched = 3,
+            PendingSync = true, HeldForReviewAt = DateTimeOffset.UtcNow.AddDays(-1),
+        });
+        await db.SaveChangesAsync();
+        var malClient = new FakeHeldChangeMalClient();
+        malClient.SetStatus(1, new MalListStatus { Status = "completed", NumEpisodesWatched = 12 });
+
+        await HeldChangeServiceTestFactory.Create(db, malClient).DeclineAsync(1);
+
+        var rows = await db.ActivityLogs.OrderBy(a => a.Id).ToListAsync();
+        Assert.Equal(
+            [("Episode 12", 3), ("Completed from Dropped", null)],
+            rows.Select(r => (r.ChangeDetail!, r.PreviousEpisodesWatched)));
+    }
+
+    [Fact]
     public async Task DecliningRecordsNothingWhenNothingActuallyMoves()
     {
         using var db = CreateDb();

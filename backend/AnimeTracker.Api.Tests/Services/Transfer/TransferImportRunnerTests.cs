@@ -261,7 +261,7 @@ public class TransferImportRunnerTests
         var logs = await db.ActivityLogs.AsNoTracking().OrderBy(l => l.Id).ToListAsync();
         Assert.Equal(2, logs.Count);
         var mostRecentFirst = logs.OrderByDescending(l => l.Timestamp).ThenByDescending(l => l.Id).ToList();
-        var merges = ActivityFeedComposer.FindCompletionScoreMerges(mostRecentFirst);
+        var merges = ActivityFeedComposer.FindCompletionMerges(mostRecentFirst);
         var completion = logs.Single(l => l.ChangeType == ActivityChangeType.Completed);
         var merge = Assert.Single(merges);
         Assert.Equal(completion.Id, merge.Key);

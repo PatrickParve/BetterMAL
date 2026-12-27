@@ -168,7 +168,7 @@ public sealed class WatchedEpisodes
                 }
             }
 
-            var completes = completion is not null || rows.Any(AddsAsCompleted);
+            var completes = completion is not null || rows.Any(ActivityDetail.AddsAsCompleted);
             if (completes || rows.Any(ActivityDetail.BacksOutOfRewatch))
                 rewatching = false;
 
@@ -277,7 +277,4 @@ public sealed class WatchedEpisodes
     private static bool EndsRewatch(ActivityLog completion, List<ActivityLog> edit) =>
         completion.ChangeDetail == ActivityDetail.CompletedFrom(WatchStatus.Rewatching)
         && edit.Any(r => r.ChangeType == ActivityChangeType.RewatchCountChanged);
-
-    private static bool AddsAsCompleted(ActivityLog record) =>
-        record.ChangeType == ActivityChangeType.Added && record.ChangeDetail == ActivityDetail.Added(WatchStatus.Completed);
 }

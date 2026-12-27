@@ -13,13 +13,27 @@ public static class ActivityDetail
 {
     public static string Added(WatchStatus status) => $"Added as {status}";
 
+    /// <summary>Whether a row of the log adds an anime as Completed.</summary>
+    public static bool AddsAsCompleted(ActivityLog row) =>
+        row.ChangeType == ActivityChangeType.Added && row.ChangeDetail == Added(WatchStatus.Completed);
+
     public static string Episode(int episodesWatched) => $"Episode {episodesWatched}";
 
-    public const string Completed = "Completed";
+    /// <summary>A completion, naming the status the anime had before it so that it can be taken
+    /// back. No page shows that part. One from an earlier version of the app reads "Completed"
+    /// alone.</summary>
+    public static string CompletedFrom(WatchStatus from) => $"Completed from {from}";
 
-    /// <summary>A completion that names the status the anime had before it. One from an earlier
-    /// version of the app is <see cref="Completed"/> alone.</summary>
-    public static string CompletedFrom(WatchStatus from) => $"{Completed} from {from}";
+    /// <summary>The status a <see cref="CompletedFrom"/> detail names, or null when it is an
+    /// earlier version's or the detail is any other.</summary>
+    public static WatchStatus? ParseCompletedFrom(string? detail)
+    {
+        foreach (var status in Enum.GetValues<WatchStatus>())
+            if (detail == CompletedFrom(status))
+                return status;
+
+        return null;
+    }
 
     public static string StatusChange(WatchStatus from, WatchStatus to) => $"{from} -> {to}";
 

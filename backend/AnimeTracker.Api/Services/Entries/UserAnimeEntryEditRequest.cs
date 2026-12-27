@@ -41,6 +41,11 @@ public class UserAnimeEntryEditRequest
     /// unchanged; true increases it by one.</summary>
     public bool? CountsAsRewatch { get; set; }
 
+    /// <summary>Sent as true by the completion score prompt alone: MyScore is then
+    /// logged even when the anime already has that score, so the log shows that I
+    /// pressed Save (fix-log-records-rewatches-and-undo design D13).</summary>
+    public bool? ScoresCompletion { get; set; }
+
     private DateOnly? _startedAt;
     public DateOnly? StartedAt
     {

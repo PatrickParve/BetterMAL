@@ -277,8 +277,10 @@ public class UserAnimeEntryEditServiceDateTests
 
         var result = await CreateService(db, clock: clock).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed });
 
-        var record = await db.ActivityLogs.SingleAsync();
-        Assert.Equal(result.CompletedAt, new BroadcastLocalTimeConverter().GetLocalDate(record.Timestamp));
+        // Its episodes and the completion.
+        var records = await db.ActivityLogs.ToListAsync();
+        Assert.Equal(2, records.Count);
+        Assert.All(records, r => Assert.Equal(result.CompletedAt, new BroadcastLocalTimeConverter().GetLocalDate(r.Timestamp)));
     }
 
     // A finish date the edit leaves empty on purpose, as "I don't know" does (design D5, D10).

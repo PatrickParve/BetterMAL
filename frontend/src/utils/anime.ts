@@ -136,9 +136,9 @@ export type FinishAnswer = 'today' | 'date' | 'unknown'
 
 // What the answered edit sends (add-time-zone-setting-and-fix-dates design
 // D10). Today sends it as it stands, and the server fills the day in. The other
-// two choose Completed and leave a typed count out: it would be logged as
-// episodes watched today, and would fill in today as the start date. A rewatch
-// typed to its end counts as one either way.
+// two choose Completed and leave a typed count out: after I don't know it would
+// fill in today as the start date. A rewatch typed to its end counts as one
+// either way.
 export function withFinishAnswer(
   edit: UserAnimeEntryEditRequest,
   answer: FinishAnswer,

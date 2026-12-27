@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 
 namespace AnimeTracker.Api.Services.Profile;
 
@@ -6,13 +7,12 @@ namespace AnimeTracker.Api.Services.Profile;
 /// anime, used to render "Episodes a-b" instead of one row per episode.</summary>
 public readonly record struct EpisodeRun(int From, int To);
 
-/// <summary>A ScoreChanged row absorbed into an adjacent Completed row. Keyed
-/// by the Completed row's Id wherever it's looked up (see
-/// <see cref="ActivityFeedComposer.FindCompletionScoreMerges"/>); ScoreLogId
-/// is the row to drop from the surface's own output, Score is the parsed
-/// value to render on the completion's row (null when the merged row read
-/// "Score cleared").</summary>
-public readonly record struct CompletionScoreMerge(long ScoreLogId, int? Score);
+/// <summary>What a Completed row tells beside the completion (see
+/// <see cref="ActivityFeedComposer.FindCompletionMerges"/>): the rewatch count
+/// its edit raised, and the score that belongs to it (null when that row read
+/// "Score cleared"). Records are the rows of both, which get none of their
+/// own.</summary>
+public sealed record CompletionMerge(int? RewatchCount, int? Score, IReadOnlyList<ActivityLog> Records);
 
 public enum ActivityFieldGroup
 {
@@ -51,40 +51,63 @@ public static class ActivityFeedComposer
         _ => null,
     };
 
-    public static string Summarize(ActivityLog log, int? mergedScore = null, EpisodeRun? episodeRun = null) => log.ChangeType switch
+    public static string Summarize(ActivityLog log, CompletionMerge? merge = null, EpisodeRun? episodeRun = null) => log.ChangeType switch
     {
         ActivityChangeType.Added => ComposeAdded(log),
         ActivityChangeType.EpisodeIncremented => ComposeEpisodeIncrement(log, episodeRun),
-        ActivityChangeType.Completed => mergedScore is { } score ? $"Completed — Score {score}" : "Completed",
+        ActivityChangeType.Completed => ComposeCompletion(merge),
         ActivityChangeType.StatusChanged => ComposeStatusChange(log),
         ActivityChangeType.Removed => "Removed from list",
         _ => Fallback(log), // ScoreChanged, RewatchCountChanged, Start/FinishDateChanged already write display-ready detail
     };
 
-    // logs must be most-recent-first (as the repository returns them).
-    // Adjacency is tracked per anime via the last row seen for it, so a merge
-    // only fires when no other change for that anime falls between the two —
-    // exactly "adjacent in that anime's own event stream".
-    public static Dictionary<long, CompletionScoreMerge> FindCompletionScoreMerges(IReadOnlyList<ActivityLog> logs)
+    // Keyed by the completion's Id. logs must be most-recent-first (as the
+    // repository returns them). Read edit by edit within one anime, whose
+    // records share one time: a completion takes the rewatch count and the
+    // score of its own edit. Without a score there, it takes the one that
+    // begins the anime's next edit within the window, so nothing else about
+    // the anime changed in between.
+    public static Dictionary<long, CompletionMerge> FindCompletionMerges(IReadOnlyList<ActivityLog> logs)
     {
-        var merges = new Dictionary<long, CompletionScoreMerge>();
-        var lastByAnime = new Dictionary<int, ActivityLog>();
+        var merges = new Dictionary<long, CompletionMerge>();
 
-        foreach (var log in logs)
+        foreach (var anime in logs.GroupBy(l => l.AnimeId))
         {
-            if (lastByAnime.TryGetValue(log.AnimeId, out var newer)
-                && newer.ChangeType == ActivityChangeType.ScoreChanged
-                && log.ChangeType == ActivityChangeType.Completed
-                && newer.Timestamp >= log.Timestamp
-                && newer.Timestamp - log.Timestamp <= CompletionScoreMergeWindow)
+            ActivityLog? next = null; // the first record of the edit after this one
+            foreach (var edit in anime.GroupBy(l => l.Timestamp))
             {
-                merges[log.Id] = new CompletionScoreMerge(newer.Id, ParseScore(newer.ChangeDetail));
-            }
+                if (edit.FirstOrDefault(l => l.ChangeType == ActivityChangeType.Completed) is { } completion)
+                {
+                    // A count of 0 can't have been raised.
+                    var rewatch = edit.FirstOrDefault(l => ActivityDetail.ParseRewatchCount(l.ChangeDetail) > 0);
+                    var score = edit.FirstOrDefault(l => l.ChangeType == ActivityChangeType.ScoreChanged);
+                    if (score is null && next?.ChangeType == ActivityChangeType.ScoreChanged
+                        && next.Timestamp - completion.Timestamp <= CompletionScoreMergeWindow)
+                        score = next;
 
-            lastByAnime[log.AnimeId] = log;
+                    if (rewatch is not null || score is not null)
+                        merges[completion.Id] = new CompletionMerge(
+                            ActivityDetail.ParseRewatchCount(rewatch?.ChangeDetail),
+                            ParseScore(score?.ChangeDetail),
+                            new[] { rewatch, score }.OfType<ActivityLog>().ToList());
+                }
+
+                next = edit.Last();
+            }
         }
 
         return merges;
+    }
+
+    private static string ComposeCompletion(CompletionMerge? merge)
+    {
+        var summary = "Completed";
+        if (merge?.RewatchCount is { } rewatchCount)
+            summary += $" — Rewatch {rewatchCount}";
+        if (merge?.Score is { } score)
+            summary += $" — Score {score}";
+
+        return summary;
     }
 
     private static string ComposeAdded(ActivityLog log)

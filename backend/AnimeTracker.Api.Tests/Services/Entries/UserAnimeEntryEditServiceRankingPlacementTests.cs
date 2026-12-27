@@ -108,6 +108,27 @@ public class UserAnimeEntryEditServiceRankingPlacementTests
         Assert.Equal(before, after);
     }
 
+    // The completion prompt's Save with the score it already had is logged, but isn't a new score.
+    [Fact]
+    public async Task SavingTheSameScoreInThePromptLeavesTheRankingAlone()
+    {
+        using var db = CreateDb();
+        Seed(db, 1, "A", myScore: 8, WatchStatus.Completed);
+        Seed(db, 2, "B", myScore: null, WatchStatus.Completed);
+        Seed(db, 3, "C", myScore: null, WatchStatus.Completed);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        await service.UpdateEntryAsync(2, new UserAnimeEntryEditRequest { MyScore = 8 });
+        await service.UpdateEntryAsync(3, new UserAnimeEntryEditRequest { MyScore = 8 }); // -> [1, 2, 3]
+        var before = (await db.RankingStates.AsNoTracking().SingleAsync()).ModifiedAt;
+
+        await service.UpdateEntryAsync(2, new UserAnimeEntryEditRequest { MyScore = 8, ScoresCompletion = true });
+
+        Assert.Equal(2, await db.ActivityLogs.CountAsync(l => l.AnimeId == 2));
+        Assert.Equal([1, 2, 3], await new TopAnimeSelectionRepository(db).GetOrderedAnimeIdsAsync());
+        Assert.Equal(before, (await db.RankingStates.AsNoTracking().SingleAsync()).ModifiedAt);
+    }
+
     [Fact]
     public async Task ChangingTheScoreMovesTheEntryToTheEndOfTheNewTierAndLeavesTheOldTierIntact()
     {

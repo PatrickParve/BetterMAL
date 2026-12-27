@@ -34,9 +34,9 @@ public static class EntryActivityRecorder
 
     /// <summary>One row per field that actually changed, in the order the
     /// local edit path emits them: episodes, then status, then dates, then
-    /// score, then rewatch count. The score row is emitted last so it takes
-    /// the higher identity, letting ActivityFeedComposer.FindCompletionScoreMerges
-    /// fold a completion-plus-score application into one row (design D5).</summary>
+    /// score, then rewatch count. They share one time, which is how
+    /// ActivityFeedComposer.FindCompletionMerges knows a completion, its score
+    /// and its rewatch count as one row (design D5).</summary>
     public static List<ActivityLog> Diff(int animeId, EntrySnapshot before, UserAnimeEntry after, DateTimeOffset now)
     {
         var rows = new List<ActivityLog>();
@@ -57,7 +57,7 @@ public static class EntryActivityRecorder
             // not a generic status change, so BuildActivityFeed keeps it —
             // it drops every other status change.
             var (changeType, detail) = after.Status == WatchStatus.Completed
-                ? (ActivityChangeType.Completed, ActivityDetail.Completed)
+                ? (ActivityChangeType.Completed, ActivityDetail.CompletedFrom(before.Status))
                 : (ActivityChangeType.StatusChanged, ActivityDetail.StatusChange(before.Status, after.Status));
             rows.Add(new ActivityLog
             {

@@ -1,6 +1,7 @@
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
+using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Series;
@@ -259,41 +260,41 @@ public class ProfileService(
             seriesBuildTrigger.Enqueue(animeId);
     }
 
-    private static ActivityFeedItemDto ToActivityFeedItem(ActivityLog log, int? mergedScore = null, EpisodeRun? episodeRun = null) =>
+    private static ActivityFeedItemDto ToActivityFeedItem(ActivityLog log, CompletionMerge? merge = null, EpisodeRun? episodeRun = null) =>
         new(log.Id, log.Timestamp, log.AnimeId, log.Anime.Title, log.Anime.EnglishTitle, log.Anime.PictureUrl, log.ChangeType, log.ChangeDetail,
-            ActivityFeedComposer.Summarize(log, mergedScore, episodeRun));
+            ActivityFeedComposer.Summarize(log, merge, episodeRun));
 
     // A history row: the feed item plus the ids of every record it stands for.
     private static ActivityHistoryItemDto ToActivityHistoryItem(
-        ActivityLog log, List<Guid> logIds, int? mergedScore = null, EpisodeRun? episodeRun = null)
+        ActivityLog log, List<Guid> logIds, CompletionMerge? merge = null, EpisodeRun? episodeRun = null)
     {
-        var item = ToActivityFeedItem(log, mergedScore, episodeRun);
+        var item = ToActivityFeedItem(log, merge, episodeRun);
         return new ActivityHistoryItemDto(
             item.Id, item.Timestamp, item.AnimeId, item.AnimeTitle, item.AnimeEnglishTitle, item.PictureUrl,
             item.ChangeType, item.ChangeDetail, item.Summary, logIds);
     }
 
     // history is most-recent-first and, unlike BuildActivityFeed, unfiltered:
-    // the full history is meant to show everything. A score merged into an
-    // adjacent completion (see ActivityFeedComposer) is dropped as its own
-    // row, with its value folded into the completion's row instead. A binge
-    // of consecutive same-anime genuine episode-watched entries would
-    // otherwise be one row per episode, so a run of two or more collapses
-    // into a single "Episodes low-high" row — the completed run's episode
-    // range stays its own row even when the completion right after it is
-    // merged with a score. Any other change type, a different anime, a
-    // non-genuine (decreasing) entry, or a gap in the log ends the run; runs
-    // of one keep their original "Episode N" text.
+    // the full history is meant to show everything. A rewatch count and a
+    // score merged into their completion (see ActivityFeedComposer) are
+    // dropped as rows of their own, with their values folded into the
+    // completion's row instead. A binge of consecutive same-anime genuine
+    // episode-watched entries would otherwise be one row per episode, so it
+    // collapses into a single "Episodes low-high" row — the completed run's
+    // episode range stays its own row even when the completion right after it
+    // is merged with a score. Any other change type, a different anime, a
+    // non-genuine (decreasing) entry, or a gap in the log ends the run. The
+    // range begins at the first episode the run added, so one entry that added
+    // several names them all, and a single episode reads "Episode N".
     //
     // Every row also carries the EventId of each record it stands for (design D3):
-    // a run's records, a completion and the score folded into it, or the one record
+    // a run's records, a completion and what is folded into it, or the one record
     // of any other row. Each stored record is in exactly one row, so deleting a row
     // by these ids deletes what it showed and nothing else.
     private static List<ActivityHistoryItemDto> CollapseEpisodeRuns(List<ActivityLog> history)
     {
-        var merges = ActivityFeedComposer.FindCompletionScoreMerges(history);
-        var droppedScoreLogIds = merges.Values.Select(m => m.ScoreLogId).ToHashSet();
-        var eventIdByLocalId = merges.Count == 0 ? new Dictionary<long, Guid>() : history.ToDictionary(l => l.Id, l => l.EventId);
+        var merges = ActivityFeedComposer.FindCompletionMerges(history);
+        var mergedLogIds = merges.Values.SelectMany(m => m.Records).Select(l => l.Id).ToHashSet();
 
         var result = new List<ActivityHistoryItemDto>();
 
@@ -302,7 +303,7 @@ public class ProfileService(
         {
             var log = history[index];
 
-            if (droppedScoreLogIds.Contains(log.Id))
+            if (mergedLogIds.Contains(log.Id))
             {
                 index++;
                 continue;
@@ -310,9 +311,9 @@ public class ProfileService(
 
             if (log.ChangeType != ActivityChangeType.EpisodeIncremented || !IsGenuineIncrease(log))
             {
-                var hasMerge = merges.TryGetValue(log.Id, out var merge);
-                List<Guid> ids = hasMerge ? [log.EventId, eventIdByLocalId[merge.ScoreLogId]] : [log.EventId];
-                result.Add(ToActivityHistoryItem(log, ids, hasMerge ? merge.Score : null));
+                var merge = merges.GetValueOrDefault(log.Id);
+                List<Guid> ids = [log.EventId, .. merge?.Records.Select(l => l.EventId) ?? []];
+                result.Add(ToActivityHistoryItem(log, ids, merge));
                 index++;
                 continue;
             }
@@ -326,25 +327,8 @@ public class ProfileService(
                 runEnd++;
             }
 
-            if (runEnd == index)
-            {
-                result.Add(ToActivityHistoryItem(log, [log.EventId]));
-            }
-            else
-            {
-                var episodeNumbers = Enumerable.Range(index, runEnd - index + 1)
-                    .Select(i => ParseNewEpisodesWatched(history[i]))
-                    .Where(n => n is not null)
-                    .Select(n => n!.Value)
-                    .ToList();
-
-                var episodeRun = episodeNumbers.Count > 0
-                    ? new EpisodeRun(episodeNumbers.Min(), episodeNumbers.Max())
-                    : (EpisodeRun?)null;
-
-                var runIds = history.GetRange(index, runEnd - index + 1).Select(l => l.EventId).ToList();
-                result.Add(ToActivityHistoryItem(log, runIds, episodeRun: episodeRun));
-            }
+            var run = history.GetRange(index, runEnd - index + 1);
+            result.Add(ToActivityHistoryItem(log, run.Select(l => l.EventId).ToList(), episodeRun: EpisodesAddedBy(run)));
 
             index = runEnd + 1;
         }
@@ -352,18 +336,34 @@ public class ProfileService(
         return result;
     }
 
+    // Null when no entry of the run says which episode it reached. One without
+    // the count before it stands for the episode it names alone.
+    private static EpisodeRun? EpisodesAddedBy(List<ActivityLog> run)
+    {
+        var added = run
+            .Where(l => ParseNewEpisodesWatched(l) is not null)
+            .Select(l => (Log: l, To: ParseNewEpisodesWatched(l)!.Value))
+            .ToList();
+
+        return added.Count > 0
+            ? new EpisodeRun(added.Min(a => a.Log.PreviousEpisodesWatched + 1 ?? a.To), added.Max(a => a.To))
+            : null;
+    }
+
     // window is most-recent-first and contains every change type.
     // ActivityFeedComposer.FieldGroupOf both selects the types the feed
     // carries (Added, EpisodeIncremented, Completed, ScoreChanged,
     // RewatchCountChanged, Removed — status and date changes have no group
-    // and are dropped) and drives the collapsing below. The completion+score
-    // merge runs first so a completion carries its score and the standalone
-    // score row never reaches the feed. After that, the feed keeps at most
+    // and are dropped) and drives the collapsing below. The feed keeps at most
     // one row per (AnimeId, FieldGroup): walking most-recent-first, the first
     // row seen for a pair is that anime's newest value for that field and
-    // every older row for the same pair is dropped. Grouping Added and
-    // Removed together means an add -> remove -> re-add cycle shows only the
-    // latest membership state. A completion is the newest progress row for
+    // every older row for the same pair is dropped. Two kinds of record are told
+    // by another row and get none, but are their field's newest value all the
+    // same, or an older one would come back in their place: the rewatch count
+    // and the score a completion's row carries, and the episodes filled in
+    // when an anime is added as Completed, which the addition speaks for.
+    // Grouping Added and Removed together means an add -> remove -> re-add
+    // cycle shows only the latest membership state. A completion is the newest progress row for
     // its anime whenever one exists, so it wins over the increases behind it
     // without a separate adjacency check.
     //
@@ -374,8 +374,9 @@ public class ProfileService(
     // cutoff, until it reaches floor or the window runs out.
     private static List<ActivityFeedItemDto> BuildActivityFeed(List<ActivityLog> window, DateTimeOffset cutoff, int floor)
     {
-        var merges = ActivityFeedComposer.FindCompletionScoreMerges(window);
-        var droppedScoreLogIds = merges.Values.Select(m => m.ScoreLogId).ToHashSet();
+        var merges = ActivityFeedComposer.FindCompletionMerges(window);
+        var mergedLogIds = merges.Values.SelectMany(m => m.Records).Select(l => l.Id).ToHashSet();
+        var completedAdditions = window.Where(ActivityDetail.AddsAsCompleted).Select(l => (l.AnimeId, l.Timestamp)).ToHashSet();
 
         var feed = new List<ActivityFeedItemDto>();
         var seenGroups = new HashSet<(int AnimeId, ActivityFieldGroup Group)>();
@@ -384,9 +385,6 @@ public class ProfileService(
         {
             if (log.Timestamp < cutoff && feed.Count >= floor)
                 break;
-
-            if (droppedScoreLogIds.Contains(log.Id))
-                continue;
 
             if (log.ChangeType == ActivityChangeType.EpisodeIncremented && !IsGenuineIncrease(log))
                 continue;
@@ -397,8 +395,11 @@ public class ProfileService(
             if (!seenGroups.Add((log.AnimeId, group)))
                 continue;
 
-            var mergedScore = merges.TryGetValue(log.Id, out var merge) ? merge.Score : null;
-            feed.Add(ToActivityFeedItem(log, mergedScore));
+            if (mergedLogIds.Contains(log.Id)
+                || (log.ChangeType == ActivityChangeType.EpisodeIncremented && completedAdditions.Contains((log.AnimeId, log.Timestamp))))
+                continue;
+
+            feed.Add(ToActivityFeedItem(log, merges.GetValueOrDefault(log.Id)));
         }
 
         return feed;

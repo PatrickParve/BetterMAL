@@ -39,6 +39,7 @@ public class ActivityLog
 
     /// <summary>Episodes-watched value before this change, when ChangeType is
     /// EpisodeIncremented — lets a reader determine increase vs decrease
-    /// without re-deriving it from surrounding rows.</summary>
+    /// without re-deriving it from surrounding rows. A Completed row holds it
+    /// too when the episodes it filled in have no row of their own.</summary>
     public int? PreviousEpisodesWatched { get; set; }
 }

@@ -5,7 +5,7 @@ namespace AnimeTracker.Api.Tests.Services.Entries;
 
 // EntryActivityRecorder in isolation, asserting the exact ChangeDetail
 // strings ActivityFeedComposer parses and the emission order
-// FindCompletionScoreMerges depends on (design D2/D4/D5).
+// FindCompletionMerges depends on (design D2/D4/D5).
 public class EntryActivityRecorderTests
 {
     private static UserAnimeEntry EntryWith(WatchStatus status, int episodesWatched, int? myScore, DateOnly? startedAt, DateOnly? completedAt, int rewatchCount) =>
@@ -94,7 +94,8 @@ public class EntryActivityRecorderTests
 
         var row = Assert.Single(rows);
         Assert.Equal(ActivityChangeType.Completed, row.ChangeType);
-        Assert.Equal("Completed", row.ChangeDetail);
+        Assert.Equal("Completed from Watching", row.ChangeDetail);
+        Assert.Null(row.PreviousEpisodesWatched);
     }
 
     [Fact]

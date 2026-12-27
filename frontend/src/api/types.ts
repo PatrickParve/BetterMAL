@@ -120,6 +120,10 @@ export type UserAnimeEntryEditRequest = {
   // Completed by choosing Completed explicitly (design.md D2) — omitted or
   // false leaves the rewatch count unchanged, true increases it by one.
   countsAsRewatch?: boolean
+  // Sent by the completion score prompt alone: the score is logged even when
+  // the anime already has it, so the log shows that I pressed Save
+  // (fix-log-records-rewatches-and-undo design D13).
+  scoresCompletion?: boolean
 }
 
 // The dropdown's "series" row (design.md decision 5) — id is the root
@@ -582,9 +586,9 @@ export type ActivityFeedItemDto = {
 }
 
 // One row of the full edit history: the feed's fields plus `logIds`, the id of
-// every log record the row stands for ("Episodes 1-12" stands for twelve,
-// "Completed — Score 8" for two). A deletion sends these, so it removes exactly
-// what the row showed (delete-edit-history-logs design D3).
+// every log record the row stands for ("Episodes 1-12" stands for up to
+// twelve, "Completed — Rewatch 2 — Score 9" for three). A deletion sends these,
+// so it removes exactly what the row showed (delete-edit-history-logs design D3).
 export type ActivityHistoryItemDto = ActivityFeedItemDto & {
   logIds: string[]
 }

@@ -137,7 +137,7 @@ public class AiringWatchStatusService(
             AnimeId = tracked.AnimeId,
             Timestamp = now,
             ChangeType = ActivityChangeType.Completed,
-            ChangeDetail = ActivityDetail.Completed,
+            ChangeDetail = ActivityDetail.CompletedFrom(WatchStatus.Watching),
         };
         db.ActivityLogs.Add(activityLog);
         return activityLog;

@@ -155,6 +155,22 @@ public class AiringWatchStatusServiceTests
         Assert.Single(await db.ActivityLogs.Where(a => a.AnimeId == 1).ToListAsync());
     }
 
+    // The episodes were all marked before, so there is no count to hold.
+    [Fact]
+    public async Task ItsCompletionNamesTheStatusBeforeItAndHoldsNoCount()
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        await db.SaveChangesAsync();
+
+        await CreateService(db).SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
+
+        var record = await db.ActivityLogs.SingleAsync();
+        Assert.Equal(
+            (ActivityChangeType.Completed, "Completed from Watching", null),
+            (record.ChangeType, record.ChangeDetail, record.PreviousEpisodesWatched));
+    }
+
     // The finish date is the app's local day, that of its log record
     // (add-time-zone-setting-and-fix-dates design D5).
 

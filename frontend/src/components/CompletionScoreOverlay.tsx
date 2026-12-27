@@ -57,14 +57,16 @@ export function CompletionScoreOverlay({
   // — the only thing left to gate on is the chosen score and the media type.
   const canRank = isHandOrderable(score === 0 ? null : score, 'Completed', mediaType, true)
 
-  // Save always closes as a save (list-editing spec, "Saving or dismissing
-  // the completion score prompt"): even an unchanged score is sent, since the
-  // server treats that as a no-op and Save must not act like Cancel.
+  // Both ways of saving. Even an unchanged score is sent (list-editing spec,
+  // "Saving or dismissing the completion score prompt"): Save must not act like
+  // Cancel, and the server logs the score with the completion.
+  const saveScore = () => updateEntry(animeId, { myScore: score, scoresCompletion: true })
+
   async function handleSave() {
     setSaving(true)
     setError(null)
     try {
-      const saved = await updateEntry(animeId, { myScore: score })
+      const saved = await saveScore()
       onClose(saved)
     } catch {
       setError('Could not save the score. Please try again.')
@@ -81,7 +83,7 @@ export function CompletionScoreOverlay({
     setSaving(true)
     setError(null)
     try {
-      const saved = await updateEntry(animeId, { myScore: score })
+      const saved = await saveScore()
       onClose(saved)
       // Opens on the whole-library ('all') scope, not narrowed by this
       // anime's own media type — that's a ranking-editor filter, unrelated

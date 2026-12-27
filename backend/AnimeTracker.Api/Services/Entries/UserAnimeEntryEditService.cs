@@ -58,6 +58,14 @@ public class UserAnimeEntryEditService(
         // way to tell "no explicit status change requested" from a real one once
         // ApplyEpisodesWatched may have already flipped entry.Status itself.
         var originalStatus = entry.Status;
+        var originalEpisodesWatched = entry.EpisodesWatched;
+        var originalRewatchCount = entry.RewatchCount;
+
+        // Save in the completion prompt with the score the anime already has.
+        // Only its record comes of it: the log couldn't tell Save from Cancel
+        // without one, and the score didn't change
+        // (fix-log-records-rewatches-and-undo design D13).
+        var confirmsScore = request is { ScoresCompletion: true, MyScore: > 0 } && request.MyScore == entry.MyScore;
 
         // Resolved once so every Apply* step below gates against the same
         // answer (design.md D1/D2) — this is the same call
@@ -66,33 +74,31 @@ public class UserAnimeEntryEditService(
         var hasAired = AiredEpisodeGate.HasAired(anime, airedSoFar);
 
         ApplyEpisodesWatched(request, entry, anime, animeId, originalStatus, today, airedSoFar, hasAired, changes);
-        ApplyStatus(request, entry, anime, animeId, originalStatus, today, airedSoFar, hasAired, changes);
+        ApplyStatus(
+            request, entry, anime, animeId, originalStatus, originalEpisodesWatched, today, airedSoFar, hasAired, changes);
         ApplyDates(request, entry, today, changes);
         ApplyScore(request, entry, animeId, hasAired, changes);
-        ApplyRewatchCount(request, entry, animeId, hasAired, changes);
+        ApplyRewatchCount(request, entry, animeId, originalRewatchCount, hasAired, changes);
 
-        if (isNew)
-        {
+        // An addition is one record. The episodes marked with it are the one
+        // thing recorded beside it.
+        var records = !isNew ? changes :
+        [
+            (ActivityChangeType.Added, ActivityDetail.Added(entry.Status), null),
+            .. changes.Where(c => c.Type == ActivityChangeType.EpisodeIncremented && AdditionMarksEpisodes(entry, today)),
+        ];
+        if (confirmsScore)
+            records = [.. records, (ActivityChangeType.ScoreChanged, ActivityDetail.Score(entry.MyScore), null)];
+
+        foreach (var (type, detail, previousEpisodesWatched) in records)
             db.ActivityLogs.Add(new ActivityLog
             {
                 AnimeId = animeId,
                 Timestamp = now,
-                ChangeType = ActivityChangeType.Added,
-                ChangeDetail = ActivityDetail.Added(entry.Status),
+                ChangeType = type,
+                ChangeDetail = detail,
+                PreviousEpisodesWatched = previousEpisodesWatched,
             });
-        }
-        else
-        {
-            foreach (var (type, detail, previousEpisodesWatched) in changes)
-                db.ActivityLogs.Add(new ActivityLog
-                {
-                    AnimeId = animeId,
-                    Timestamp = now,
-                    ChangeType = type,
-                    ChangeDetail = detail,
-                    PreviousEpisodesWatched = previousEpisodesWatched,
-                });
-        }
 
         var triggersSync = isNew || changes.Count > 0;
         if (triggersSync)
@@ -191,12 +197,39 @@ public class UserAnimeEntryEditService(
             entry.CompletedAt = today;
     }
 
+    // Whether the episodes an anime is added with were watched now: as Watching,
+    // or as Completed today. With another finish date, or none, the finish date
+    // speaks for the whole watch, and On hold or Dropped says where I left it.
+    private static bool AdditionMarksEpisodes(UserAnimeEntry entry, DateOnly today) =>
+        entry.Status == WatchStatus.Watching
+        || (entry.Status == WatchStatus.Completed && entry.CompletedAt == today);
+
+    // Whether the episodes that choosing Completed fills in get a record. Not
+    // when I don't know when I finished it, which the request says by leaving the
+    // finish date empty, nor for a rewatch it doesn't count as finished. And not
+    // where nothing was marked and the anime had a finish date before: that
+    // counts the whole watch, and a record would count it twice.
+    private static bool RecordsFilledInEpisodes(
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, WatchStatus originalStatus, int originalEpisodesWatched)
+    {
+        if (request.HasCompletedAt && request.CompletedAt is null)
+            return false;
+
+        return originalStatus == WatchStatus.Rewatching
+            ? request.CountsAsRewatch == true || request.RewatchCount > entry.RewatchCount
+            : originalEpisodesWatched > 0 || entry.CompletedAt is null;
+    }
+
     private static void ApplyEpisodesWatched(
         UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, DateOnly today,
         int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
         if (request.EpisodesWatched is not { } newEpisodes || newEpisodes == entry.EpisodesWatched)
+            return;
+
+        // Choosing Rewatching starts over at 0, whatever count comes with it.
+        if (request.Status == WatchStatus.Rewatching && originalStatus != WatchStatus.Rewatching)
             return;
 
         if (newEpisodes < 0)
@@ -250,7 +283,11 @@ public class UserAnimeEntryEditService(
             entry.StartedAt = today;
 
         entry.EpisodesWatched = newEpisodes;
-        changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(newEpisodes), previousEpisodesWatched));
+
+        // Choosing Completed fills in the rest too, and ApplyStatus records it
+        // all as one raise.
+        if (request.Status != WatchStatus.Completed || originalStatus == WatchStatus.Completed)
+            changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(newEpisodes), previousEpisodesWatched));
 
         // Unless this same request is already setting a different status explicitly:
         // the completion target is always the anime's total (design.md D4) —
@@ -273,7 +310,7 @@ public class UserAnimeEntryEditService(
                 FillFinishDate(request, entry, today);
                 if (originalStatus == WatchStatus.Rewatching)
                     entry.RewatchCount++;
-                changes.Add((ActivityChangeType.Completed, ActivityDetail.Completed, null));
+                changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(originalStatus), null));
             }
             // The strict Completed rule (design.md D3): a count drop moves the
             // entry out of Completed — into Rewatching where a rewatch is
@@ -308,8 +345,8 @@ public class UserAnimeEntryEditService(
     }
 
     private static void ApplyStatus(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, DateOnly today,
-        int? airedSoFar, bool hasAired,
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus,
+        int originalEpisodesWatched, DateOnly today, int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
         if (request.Status is not { } newStatus || newStatus == originalStatus)
@@ -336,6 +373,18 @@ public class UserAnimeEntryEditService(
             if (!CanComplete(anime, airedSoFar, hasAired))
                 throw new CannotCompleteBeforeFullyAiredException(animeId);
 
+            // One record for all of them, or else the completion itself holds the
+            // count before it, so that it can be taken back
+            // (fix-log-records-rewatches-and-undo design D4).
+            int? heldEpisodesWatched = null;
+            if (total > originalEpisodesWatched)
+            {
+                if (RecordsFilledInEpisodes(request, entry, originalStatus, originalEpisodesWatched))
+                    changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(total), originalEpisodesWatched));
+                else
+                    heldEpisodesWatched = originalEpisodesWatched;
+            }
+
             FillFinishDate(request, entry, today);
             entry.EpisodesWatched = total; // mirror MAL's own UI, which auto-fills episodes on completion
 
@@ -345,7 +394,7 @@ public class UserAnimeEntryEditService(
             if (originalStatus == WatchStatus.Rewatching && request.CountsAsRewatch == true)
                 entry.RewatchCount++;
 
-            changes.Add((ActivityChangeType.Completed, ActivityDetail.Completed, null));
+            changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(originalStatus), heldEpisodesWatched));
         }
         else if (newStatus == WatchStatus.Rewatching)
         {
@@ -419,21 +468,25 @@ public class UserAnimeEntryEditService(
     }
 
     private static void ApplyRewatchCount(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, int animeId, bool hasAired,
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, int animeId, int originalRewatchCount, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
-        if (request.RewatchCount is not { } newRewatchCount || newRewatchCount == entry.RewatchCount)
-            return;
+        if (request.RewatchCount is { } newRewatchCount && newRewatchCount != entry.RewatchCount)
+        {
+            if (newRewatchCount is < 0 or > 100)
+                throw new EntryEditRejectedException("Rewatch count must be between 0 and 100.");
 
-        if (newRewatchCount is < 0 or > 100)
-            throw new EntryEditRejectedException("Rewatch count must be between 0 and 100.");
+            // Clearing back to 0 always stays possible even with nothing aired,
+            // so an entry that already carries a rewatch count is never trapped.
+            if (!hasAired && newRewatchCount > 0)
+                throw new RewatchCountRequiresAiredEpisodeException(animeId);
 
-        // Clearing back to 0 always stays possible even with nothing aired,
-        // so an entry that already carries a rewatch count is never trapped.
-        if (!hasAired && newRewatchCount > 0)
-            throw new RewatchCountRequiresAiredEpisodeException(animeId);
+            entry.RewatchCount = newRewatchCount;
+        }
 
-        entry.RewatchCount = newRewatchCount;
-        changes.Add((ActivityChangeType.RewatchCountChanged, ActivityDetail.RewatchCount(newRewatchCount), null));
+        // Against the count before the whole edit, so that the one a finished
+        // rewatch raised by itself is recorded too, and only once.
+        if (entry.RewatchCount != originalRewatchCount)
+            changes.Add((ActivityChangeType.RewatchCountChanged, ActivityDetail.RewatchCount(entry.RewatchCount), null));
     }
 }
