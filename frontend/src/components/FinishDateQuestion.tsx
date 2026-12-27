@@ -5,7 +5,7 @@ import './FinishDateQuestion.css'
 
 const ANSWERS: { value: FinishAnswer; label: string }[] = [
   { value: 'today', label: 'Today' },
-  { value: 'date', label: 'A date' },
+  { value: 'date', label: 'Pick a date' },
   { value: 'unknown', label: "I don't know" },
 ]
 
@@ -19,7 +19,7 @@ export type FinishDateQuestionHandle = {
 type FinishDateQuestionProps = {
   ref: Ref<FinishDateQuestionHandle>
   answer: FinishAnswer | null
-  /** The date that goes with the answer A date, empty while it isn't filled in. */
+  /** The date that goes with the answer Pick a date, empty while it isn't filled in. */
   date: string
   onAnswer: (answer: FinishAnswer, date: string) => void
 }
@@ -28,8 +28,8 @@ type FinishDateQuestionProps = {
 // started asks when I finished it"): Today, a date or I don't know, with nothing
 // chosen beforehand. The entry editor and the progress rows' box both ask it
 // with this, and keep the answer themselves. The answers are native radio
-// buttons drawn as one segmented control, so the arrow keys, Space and a screen
-// reader work as in any radio group.
+// buttons, drawn as ordinary ones, so the arrow keys, Space and a screen reader
+// work as in any radio group.
 export function FinishDateQuestion({ ref, answer, date, onAnswer }: FinishDateQuestionProps) {
   const answered = answer !== null && (answer !== 'date' || date !== '')
   // Save was pressed without an answer, and nothing has been answered since.

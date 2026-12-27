@@ -1,45 +1,47 @@
 /* Laid out as the entry editor's fields are (label over control, the same text
-   size and control height), since that is where it sits among them. */
+   size and control height), since that is where it sits among them. The answers
+   and the date's year, month and day share one set of three columns, so each
+   answer stands exactly over a part of the date. */
 .finish-question {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: 6px;
   font-size: 14px;
   color: var(--text);
 }
 
-/* The answers joined into one control, the look of the search page's mode switch
-   (.search-mode-switch): a rule between them, the chosen one filled with the
-   accent tint, a hovered one tinted neutrally so it never looks chosen, and the
-   focus ring drawn inside, since the rounded corners clip anything outside. */
+.finish-question__label {
+  grid-column: 1 / -1;
+  margin-bottom: -2px;
+}
+
+.finish-question__answers,
+.finish-question .date-field {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
 .finish-question__answers {
-  display: flex;
-  height: var(--entry-editor-control-height, 38px);
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
   outline: none;
 }
 
-.finish-question__answers:hover {
-  border-color: var(--accent-border);
-}
-
+/* A button each, like the date's parts below them. The chosen one takes the
+   accent border and tint of the navbar's current page. Hovering changes the
+   border alone, so an answer never looks chosen before it is. */
 .finish-question__answer {
   position: relative;
-  flex: 1 1 auto;
-  padding: 0 8px;
+  height: var(--entry-editor-control-height, 38px);
+  box-sizing: border-box;
+  padding: 0 3px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-left: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-h);
   white-space: nowrap;
   cursor: pointer;
-}
-
-.finish-question__answer:first-child {
-  border-left: none;
 }
 
 /* The radio button lies unseen over its whole answer. */
@@ -53,19 +55,18 @@
   cursor: pointer;
 }
 
-.finish-question__answer:hover {
-  background: var(--code-bg);
-  color: var(--text-h);
+.finish-question__answer:hover,
+.finish-question__answer:has(:checked) {
+  border-color: var(--accent-border);
 }
 
 .finish-question__answer:has(:checked) {
   background: var(--accent-bg);
-  color: var(--text-h);
 }
 
 .finish-question__answer:has(:focus-visible) {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
 /* Forced colours drop the tint, so the chosen answer takes the selection colours,
@@ -86,14 +87,18 @@
   color: var(--text-h);
 }
 
-/* Year, month and day fill the width of the answers above them. The class is
-   doubled to outrank DateField.css, which sizes the parts to their content. */
-.finish-question .date-field {
-  margin-top: 4px;
+/* Year, month and day fill their columns. The class is doubled to outrank
+   DateField.css, which sizes the parts to their content. */
+.finish-question .date-field__part.date-field__part {
+  width: 100%;
 }
 
-.finish-question .date-field__part.date-field__part {
-  flex: 1 1 0;
+/* On a phone the longest answer needs the room. */
+@media (max-width: 400px) {
+  .finish-question__answers,
+  .finish-question .date-field {
+    font-size: 13px;
+  }
 }
 
 /* Save was pressed without an answer: the app's error colour on the question and
@@ -102,7 +107,7 @@
   color: #e5484d;
 }
 
-.finish-question--missed .finish-question__answers:not(:has(:checked)),
+.finish-question--missed .finish-question__answers:not(:has(:checked)) .finish-question__answer,
 .finish-question--missed .date-field__part {
   border-color: #e5484d;
 }
