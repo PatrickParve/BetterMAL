@@ -45,8 +45,13 @@ stays until you update.
   you ask for it, and Guess the Opening/Ending leaves those songs out (see
   [ANIMETHEMES.md](ANIMETHEMES.md)). My list, search and the other pages still
   show every title.
+- **Time zone**: decides which day it is, and the clock times you see. The app
+  takes it from your browser the first time you open it. If you choose another
+  one, days that have passed keep their earlier time zone. If the earlier one
+  was wrong all along, **Use this one for all days** gives them the new one too.
 
-Both are saved in your browser, so each browser keeps its own.
+The first two are saved in your browser, so each browser keeps its own. The time
+zone is the same in every browser, and each computer has its own.
 
 ## Sync
 

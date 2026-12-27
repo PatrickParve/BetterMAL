@@ -145,6 +145,47 @@
   font-size: 12px;
 }
 
+/* The time zone, a preference with a list for its control: the name and the list on one line, and
+   its words beneath in the toggle rows' styles. */
+.settings-time-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  /* Brought into view after a change, it stands clear of the window's edge. */
+  scroll-margin-bottom: 16px;
+}
+
+.settings-time-zone__pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* As wide as the chosen city where the browser can size it so, rather than as the longest one. */
+.settings-time-zone__select {
+  field-sizing: content;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.settings-time-zone__offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
 /* An action that starts work (settings-page spec "A preference is visibly
    not a job"): a titled block with its own explanation, optional run state,
    and a single button. Two rows (spec "Settings layout"): the head keeps the
@@ -327,6 +368,7 @@
    same recipe; the rule below gives it what a browser gives a <button>: its
    box, letter-spacing and focus-ring offset. */
 .settings-box__buttons button,
+.settings-time-zone__offer button,
 .settings-action__control button,
 .settings-action__control a {
   font: inherit;
@@ -339,6 +381,12 @@
   cursor: pointer;
 }
 
+/* In its line's own size, so the row still reads as a preference and not as a job. */
+.settings-time-zone__offer button {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
 .settings-action__control a {
   display: inline-block;
   letter-spacing: normal;
@@ -349,6 +397,7 @@
 }
 
 .settings-box__buttons button:hover:not(:disabled),
+.settings-time-zone__offer button:hover:not(:disabled),
 .settings-action__control button:hover:not(:disabled),
 .settings-action__control a:hover {
   color: var(--text-h);
@@ -356,6 +405,8 @@
 }
 
 .settings-box__buttons button:disabled,
+.settings-time-zone__select:disabled,
+.settings-time-zone__offer button:disabled,
 .settings-action__control button:disabled {
   opacity: 0.6;
   cursor: default;

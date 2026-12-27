@@ -1,4 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   acceptAllHeldChanges,
@@ -18,12 +30,14 @@ import {
   refreshAnime,
   reportOutcomesSeen,
   runReconciliation,
+  setTimeZone,
   syncNow,
   triggerAiringFullRefresh,
   triggerSeriesBulkBuild,
 } from '../api/client.ts'
 import type {
   AnimeSearchResult,
+  AppTimeZoneDto,
   ConnectError,
   HeldChangeDto,
   HeldChangeRecentChangeDto,
@@ -46,12 +60,15 @@ import { NewMark } from '../components/NewMark.tsx'
 import { RowPicture } from '../components/RowPicture.tsx'
 import { CONNECT_ERROR_MESSAGES } from '../components/Setup/setupFormat.ts'
 import { TmdbAttribution } from '../components/TmdbAttribution.tsx'
+import { useActionFailure } from '../context/ActionFailureContext.tsx'
 import { unseenOutcomes, useAppStatus } from '../context/AppStatusContext.tsx'
 import { useContentFilter } from '../context/ContentFilterContext.tsx'
 import { useScoreVisibility } from '../context/ScoreVisibilityContext.tsx'
 import { useAnimeSearch } from '../hooks/useAnimeSearch.ts'
 import { useClickOutside } from '../hooks/useClickOutside.ts'
 import { STATUS_LABELS, formatTimestamp, pickDisplayTitle } from '../utils/anime.ts'
+import { formatPlainDate, localDay } from '../utils/appTime.ts'
+import { timeZoneRegions } from '../utils/timeZones.ts'
 import './SettingsPage.css'
 
 // A named group of controls (design.md decision 10): every control on the
@@ -94,6 +111,96 @@ function SettingsToggleRow({
         <span className="settings-toggle-row__hint">{hint}</span>
       </span>
     </label>
+  )
+}
+
+// The keys that change a closed list in place: a letter, and on Windows and Linux an arrow.
+const CHANGES_CLOSED_LIST = /^(\S|Arrow\w+|Page(Up|Down)|Home|End)$/
+
+// Set for the page that comes back from the reload after a new time zone.
+const TIME_ZONE_SAVED_KEY = 'bettermal.timeZoneSaved'
+
+// The app's time zone (settings-page spec "The time zone is set in Preferences",
+// add-time-zone-setting-and-fix-dates design.md D9): a preference like the two above it, so
+// choosing one is all there is to it. `zones` is the server's list, the one in use last. While it
+// holds an earlier one, the row says from which day the one in use applies and offers it for all
+// days.
+function TimeZoneRow({ zones }: { zones: AppTimeZoneDto[] }) {
+  const { zone: inUse, from } = zones[zones.length - 1]
+  const regions = useMemo(() => timeZoneRegions(inUse), [inUse])
+  const [saving, setSaving] = useState<string | null>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
+  const reportFailure = useActionFailure()
+  const hintId = useId()
+
+  // Reloads the page once it's saved: Back's saved pages, the list of Wrapped years and the
+  // navbar's links all hold days worked out in the former zone.
+  async function save(zone: string, allDays: boolean) {
+    setSaving(zone)
+    try {
+      await setTimeZone(zone, allDays)
+      window.sessionStorage.setItem(TIME_ZONE_SAVED_KEY, 'true')
+      window.location.reload()
+    } catch (err) {
+      setSaving(null)
+      reportFailure({ title: "Couldn't save the time zone", reason: err instanceof ApiError ? err.reason : null })
+    }
+  }
+
+  // A reloaded page starts at its top, and on a phone this row is further down than that shows.
+  useLayoutEffect(() => {
+    if (window.sessionStorage.getItem(TIME_ZONE_SAVED_KEY) === null) return
+    window.sessionStorage.removeItem(TIME_ZONE_SAVED_KEY)
+    rowRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  // Typing "Tokyo" on the closed list would save Tallinn at the T, so a key opens the list instead,
+  // where typing only finds a city. Safari can't be told to open it, but its arrows do so anyway.
+  function handleKeyDown(event: KeyboardEvent<HTMLSelectElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || !CHANGES_CLOSED_LIST.test(event.key)) return
+    const list = event.currentTarget
+    const canOpen = 'showPicker' in list
+    if (canOpen || event.key.length === 1) event.preventDefault()
+    if (canOpen) list.showPicker()
+  }
+
+  return (
+    <div ref={rowRef} className="settings-time-zone">
+      <label className="settings-time-zone__pick">
+        <span className="settings-toggle-row__label">Time zone</span>
+        <select
+          className="settings-time-zone__select"
+          value={saving ?? inUse}
+          disabled={saving !== null}
+          onChange={(event) => void save(event.target.value, false)}
+          onKeyDown={handleKeyDown}
+          aria-describedby={hintId}
+        >
+          {regions.map(({ region, options }) => (
+            <optgroup key={region} label={region}>
+              {options.map(({ name, city }) => (
+                <option key={name} value={name}>
+                  {city}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <span id={hintId} className="settings-toggle-row__hint">
+        Decides which day it is, and the clock times you see.
+      </span>
+      {from !== null && (
+        <div className="settings-time-zone__offer">
+          <span className="settings-toggle-row__hint">
+            Days before {formatPlainDate(localDay(from))} keep their earlier time zone.
+          </span>
+          <button type="button" disabled={saving !== null} onClick={() => void save(inUse, true)}>
+            Use this one for all days
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -874,6 +981,7 @@ export function SettingsPage() {
           label="Hide NSFW"
           hint="Hides Rx titles in seasons, years, games, studio pages and compared lists. A song video marked NSFW waits until you ask for it."
         />
+        <TimeZoneRow zones={appStatus.time.zones} />
       </SettingsGroup>
 
       <SettingsGroup title="Sync">
