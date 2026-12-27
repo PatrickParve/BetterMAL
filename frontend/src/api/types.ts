@@ -1275,21 +1275,43 @@ export type ScoreHistoryPointDto = {
   score: number
 }
 
-// A main-line entry that first aired while the series' line was recorded,
-// drawn above the line as its picture. date is always one of the points'.
+// What aired on one local calendar date of an anime's history: episodes first
+// to last, the same number twice for a single episode. score is the one the
+// history held when the earliest of them aired, so a change later that day comes
+// after it (redesign-score-history design.md D2, D3).
+export type ScoreHistoryAiringDto = {
+  date: string
+  first: number
+  last: number
+  score: number
+}
+
+// A main-line entry that came out while the series' line was recorded, or was
+// already on air when it began. date is where it stands on the line, always one
+// of the points'; airedFrom is its own first-episode date, earlier than date
+// only for an entry already on air when the line began. mediaType is
+// MyAnimeList's own value (mediaTypeLabel names it). score is what the line held
+// before that date or, on the line's first date, the score there.
 export type ScoreHistoryMarkerDto = {
   animeId: number
   title: string
   englishTitle: string | null
   pictureUrl: string | null
+  mediaType: string | null
+  airedFrom: string
   date: string
+  score: number
 }
 
-// Mirrors backend Services/ScoreHistory/ScoreHistoryDto.cs: oldest point
-// first. An anime's own read carries no markers, so one overlay draws both.
+// Mirrors backend Services/ScoreHistory/ScoreHistoryDto.cs: every list oldest
+// first. An anime's history carries airings and no markers, a series' the other
+// way round, so one overlay draws both. episodesPending is true for an anime
+// whose episode dates were never fetched and could belong in its history.
 export type ScoreHistoryDto = {
   points: ScoreHistoryPointDto[]
+  airings: ScoreHistoryAiringDto[]
   markers: ScoreHistoryMarkerDto[]
+  episodesPending: boolean
 }
 
 // getSeries resolves to this rather than throwing on a 404 — "not part of a

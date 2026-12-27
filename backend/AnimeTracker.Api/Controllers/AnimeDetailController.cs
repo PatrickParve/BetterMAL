@@ -13,6 +13,7 @@ namespace AnimeTracker.Api.Controllers;
 public class AnimeDetailController(
     IAnimeDetailService detailService,
     IScoreHistoryService scoreHistoryService,
+    IScoreHistoryRefreshService scoreHistoryRefreshService,
     IArtworkSelectionService artworkSelectionService,
     IPictureRefreshService pictureRefreshService,
     ITmdbArtworkService tmdbArtwork,
@@ -46,14 +47,26 @@ public class AnimeDetailController(
     public async Task<IActionResult> GetMyRank(int animeId, CancellationToken ct) =>
         Ok(MyRankDto.From(await rankingService.GetSnapshotAsync(ct), animeId));
 
-    /// <summary>One anime's MAL score history as dated points (add-score-history-graph
-    /// design.md D6). A stored-data read: it makes no MyAnimeList request and
-    /// writes nothing. An anime with no records, or no such anime, has no points
-    /// — a 200 with an empty list rather than a 404, since the page only asks
-    /// once it has been told the anime has changed.</summary>
+    /// <summary>One anime's MAL score history as dated points, with the episodes
+    /// that aired during it (redesign-score-history design.md D3). A stored-data
+    /// read: it makes no MyAnimeList or AniList request and writes nothing.
+    /// <c>episodesPending</c> says that the anime's episode dates were never
+    /// fetched and could belong in it. An anime with no records, or no such anime,
+    /// has no points — a 200 with an empty list rather than a 404, since the page
+    /// only asks once it has been told the anime has changed.</summary>
     [HttpGet("api/anime/{animeId:int}/score-history")]
     public async Task<IActionResult> GetScoreHistory(int animeId, CancellationToken ct) =>
         Ok(await scoreHistoryService.GetAnimeHistoryAsync(animeId, ct));
+
+    /// <summary>One anime's score history once more, after fetching from AniList the
+    /// episode dates that <c>episodesPending</c> said it lacks (redesign-score-history
+    /// design.md D7). The read's own shape, whole, so the overlay replaces what it
+    /// shows. Fetches nothing when nothing is due. AniList trouble never fails the
+    /// action: the answer is then the stored history, still pending, and the page
+    /// asks again only at its next opening.</summary>
+    [HttpPost("api/anime/{animeId:int}/score-history/refresh")]
+    public async Task<IActionResult> RefreshScoreHistory(int animeId, CancellationToken ct) =>
+        Ok(await scoreHistoryRefreshService.RefreshAnimeAsync(animeId, ct));
 
     [HttpPut("api/anime/{animeId:int}/picture")]
     public async Task<IActionResult> SetPicture(int animeId, [FromBody] SetPictureRequest request, CancellationToken ct)

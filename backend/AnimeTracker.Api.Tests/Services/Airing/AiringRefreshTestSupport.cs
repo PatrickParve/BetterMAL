@@ -152,6 +152,10 @@ internal sealed class ScriptedAniListClient : IAniListClient
     /// answer slow, or never come, here.</summary>
     public Func<CancellationToken, Task>? BeforeStudiosAnswer { get; set; }
 
+    /// <summary>Awaited inside a single lookup, with the lookup's token: a test holds the
+    /// answer back here.</summary>
+    public Func<CancellationToken, Task>? BeforeLookupAnswer { get; set; }
+
     // Failure injection. A request throws when this returns an exception for it
     // ("lookup", "media", "schedule" or "studios", and the ids it asks for).
     public Func<string, IReadOnlyList<int>, Exception?>? Fail { get; set; }
@@ -184,12 +188,15 @@ internal sealed class ScriptedAniListClient : IAniListClient
 
     // --- The single-anime methods ---
 
-    public Task<AniListMediaLookup?> LookupByMalIdAsync(int malId, bool withStudios = false, CancellationToken ct = default)
+    public async Task<AniListMediaLookup?> LookupByMalIdAsync(int malId, bool withStudios = false, CancellationToken ct = default)
     {
         SingleLookups.Add(malId);
         SingleLookupStudioFlags.Add(withStudios);
         MaybeFail("lookup", [malId]);
-        return Task.FromResult(_byMalId.TryGetValue(malId, out var media) ? LookupOf(media, withStudios) : null);
+        if (BeforeLookupAnswer is not null)
+            await BeforeLookupAnswer(ct);
+
+        return _byMalId.TryGetValue(malId, out var media) ? LookupOf(media, withStudios) : null;
     }
 
     public Task<AniListScheduleResult> GetAiringScheduleAsync(int aniListId, CancellationToken ct = default)

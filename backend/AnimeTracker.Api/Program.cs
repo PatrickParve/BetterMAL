@@ -171,6 +171,7 @@ builder.Services.AddScoped<IAnimeUpdateRelevance, AnimeUpdateRelevance>();
 builder.Services.AddScoped<IAnimeUpdateRecorder, AnimeUpdateRecorder>();
 builder.Services.AddScoped<IAnimeScoreRecorder, AnimeScoreRecorder>();
 builder.Services.AddScoped<IScoreHistoryService, ScoreHistoryService>();
+builder.Services.AddScoped<IScoreHistoryRefreshService, ScoreHistoryRefreshService>();
 builder.Services.AddScoped<IAnimeMetadataChangeDetector, AnimeMetadataChangeDetector>();
 builder.Services.AddScoped<IAnnouncementResolutionService, AnnouncementResolutionService>();
 builder.Services.AddScoped<IAnimeUpdateService, AnimeUpdateService>();

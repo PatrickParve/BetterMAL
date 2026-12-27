@@ -1,18 +1,18 @@
-import type { ScoreHistoryMarkerDto, ScoreHistoryPointDto } from '../api/types.ts'
+import type { ScoreHistoryAiringDto, ScoreHistoryDto, ScoreHistoryMarkerDto } from '../api/types.ts'
+import { formatEpisodeRange, mediaTypeLabel, pickDisplayTitle } from './anime.ts'
 
-// The geometry behind the score history graph (add-score-history-graph design.md
-// D9): scales, ticks, date labels, year marks and the marker rail as plain
-// functions with no React and no DOM, so ScoreHistoryChart only draws what they
-// return. The frontend has no test runner, so these are checked in headless
-// Chrome (tasks.md 8.3).
+// The rules behind the Score history graph (redesign-score-history design.md D2,
+// D8-D10) as plain functions with no React and no DOM: which days can be picked
+// and what they read out, the line, and what gives way where there is no room.
+// ScoreHistoryChart and ScoreHistoryOverlay only draw what they return.
 
 const MS_PER_DAY = 86_400_000
 
 // A score history's dates are calendar dates (yyyy-MM-dd), not instants. They
 // are split by hand and counted in days from a fixed UTC origin, never passed
 // to `new Date(string)`, so the viewer's timezone cannot move a point across
-// midnight (design.md D6).
-export function parseIsoDate(iso: string): { year: number; month: number; day: number } {
+// midnight.
+function parseIsoDate(iso: string): { year: number; month: number; day: number } {
   const [year, month, day] = iso.split('-').map(Number)
   return { year, month, day }
 }
@@ -22,7 +22,7 @@ function civilDay(year: number, month: number, day: number): number {
 }
 
 /** Whole days from a fixed origin: the horizontal axis is proportional to this. */
-export function dayNumber(iso: string): number {
+function dayNumber(iso: string): number {
   const { year, month, day } = parseIsoDate(iso)
   return civilDay(year, month, day)
 }
@@ -31,14 +31,14 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
 
-/** `dd.mm`, the axis's and the list's date. A year appears on its own. */
+/** `dd.mm`, the axis's date. A year appears on its own. */
 export function formatDayMonth(iso: string): string {
   const { month, day } = parseIsoDate(iso)
   return `${pad2(day)}.${pad2(month)}`
 }
 
-/** `dd.mm.yyyy`, for the tooltip, where no year mark may be near. */
-export function formatFullDate(iso: string): string {
+/** `dd.mm.yyyy`, for a date read away from the axis, where no year mark may be near. */
+function formatFullDate(iso: string): string {
   const { year } = parseIsoDate(iso)
   return `${formatDayMonth(iso)}.${year}`
 }
@@ -47,33 +47,192 @@ export function formatScore(score: number): string {
   return score.toFixed(2)
 }
 
-// U+2212, as the design draws it, so a move reads the same as a figure in a
-// table rather than a hyphen.
-export function formatMove(move: number): string {
-  return `${move < 0 ? '−' : '+'}${Math.abs(move).toFixed(2)}`
+// U+2212 rather than a hyphen, so a fall is as wide as a rise.
+function formatMove(move: number): string {
+  const sign = move === 0 ? '±' : move < 0 ? '−' : '+'
+  return `${sign}${Math.abs(move).toFixed(2)}`
 }
 
-export type Scale = (value: number) => number
+// Scores are read with two decimals, and so is the difference of two.
+function difference(from: number, to: number): number {
+  return Math.round((to - from) * 100) / 100
+}
+
+/** One date the history carries: what can be picked on the graph. */
+export type ScoreHistoryDay = {
+  date: string
+  /** The score the line first reaches: the one what aired that day carries. Null when nothing aired. */
+  held: number | null
+  /** The score the day ended at. */
+  score: number
+  /** How far the day moved the score; null when it never moved. */
+  move: number | null
+  /** The episodes that aired; null on a series' history. */
+  airing: ScoreHistoryAiringDto | null
+  /** The main-line entries marked on it; none on an anime's history. */
+  markers: ScoreHistoryMarkerDto[]
+}
 
 /**
- * The horizontal scale: proportional to time, from the first point to the
- * last, so the axis ends at the last change rather than at today and a month
- * of silence looks longer than a day (design.md D10). A history of one day has
- * no span to be proportional to and sits in the middle.
+ * Every date the history carries, oldest first: its points and what aired.
+ * A date without a point ended where the one before did, even if an episode on
+ * it carries another score: the score can move and come back within a day.
+ * Before the first date there is no score to move from, so that day's move
+ * counts from where its line begins.
  */
-export function timeScale(startDay: number, endDay: number, width: number): Scale {
+export function historyDays({ points, airings, markers }: ScoreHistoryDto): ScoreHistoryDay[] {
+  const scores = new Map(points.map((point) => [point.date, point.score]))
+  const airingOn = new Map(airings.map((airing) => [airing.date, airing]))
+  const dates = [...new Set([...points, ...airings, ...markers].map((entry) => entry.date))].sort()
+
+  let before: number | null = null
+  return dates.map((date) => {
+    const airing = airingOn.get(date) ?? null
+    const marked = markers.filter((marker) => marker.date === date)
+    const held = airing?.score ?? marked[0]?.score ?? null
+    const from: number = before ?? held ?? scores.get(date) ?? 0
+    const score = scores.get(date) ?? from
+    before = score
+    const moved = score !== from || (held !== null && held !== from)
+    return { date, held, score, move: moved ? difference(from, score) : null, airing, markers: marked }
+  })
+}
+
+/** The line above the graph: a picked day, or the whole history while none is. */
+type ScoreHistoryReadout = {
+  score: string
+  move: string | null
+  /** What aired, each on its own: an anime's episodes, or every season of the date. */
+  aired: string[]
+  date: string
+}
+
+function episodeNumbers({ first, last }: ScoreHistoryAiringDto): string {
+  return last > first ? `${first}-${last}` : `${first}`
+}
+
+export function dayReadout(day: ScoreHistoryDay): ScoreHistoryReadout {
+  const { airing, markers } = day
+  const aired = markers.map(
+    (marker) => `${wasOnAir(marker) ? 'On air' : 'Premiere'}: ${pickDisplayTitle(marker.title, marker.englishTitle)}`,
+  )
+  if (airing !== null) aired.unshift(`${airing.last > airing.first ? 'Episodes' : 'Episode'} ${episodeNumbers(airing)}`)
+  return {
+    score: formatScore(day.score),
+    move: day.move === null ? null : formatMove(day.move),
+    aired,
+    date: formatFullDate(day.date),
+  }
+}
+
+/** What stands there while no day is picked: the last score, and the move since the first. */
+export function restReadout(days: ScoreHistoryDay[]): ScoreHistoryReadout {
+  const first = days[0]
+  const last = days[days.length - 1]
+  return {
+    score: formatScore(last.score),
+    move: formatMove(difference(first.score, last.score)),
+    aired: [],
+    date: `since ${formatFullDate(first.date)}`,
+  }
+}
+
+/** The readout as one string, for a screen reader. */
+export function readoutText({ score, move, aired, date }: ScoreHistoryReadout): string {
+  return [score, move, ...aired, date].filter((part) => part !== null).join(', ')
+}
+
+/** What the graph is called: where the history starts and where it stands. */
+export function describeHistory(days: ScoreHistoryDay[]): string {
+  const standing = ({ date, score }: ScoreHistoryDay) => `${formatScore(score)} on ${formatFullDate(date)}`
+  return `Score history: ${standing(days[0])} to ${standing(days[days.length - 1])}`
+}
+
+/** Whether an entry was on air when the line began, so stands on the line's first date and not on its own. */
+function wasOnAir(marker: ScoreHistoryMarkerDto): boolean {
+  return marker.airedFrom < marker.date
+}
+
+/** The line under the title in a picture's caption: "Movie · 16.10.2026", "TV · started 03.10.2026". */
+export function captionDetails(marker: ScoreHistoryMarkerDto): string {
+  return `${mediaTypeLabel(marker.mediaType)} · ${wasOnAir(marker) ? 'started ' : ''}${formatFullDate(marker.airedFrom)}`
+}
+
+// The sizes the graph is drawn at, in px (design.md D9). Positions are counted
+// from the plot's top left corner, y downwards.
+
+/** The plot and the margins around it: the scale on the left, year marks above, the dates below. */
+export const PLOT = { height: 200, left: 38, right: 2, top: 20, dateRow: 24, inset: 15 }
+/** An episode's point: a ring, stretched into a pill by longer text. `edge` is centred on its outline. */
+export const EPISODE = { height: 22, edge: 2 }
+/** A graph with no pictures under it, its margins included: the room kept while a history loads. */
+export const GRAPH_HEIGHT = PLOT.top + PLOT.height + PLOT.dateRow
+export const SMALL_DOT_SIZE = 6
+export const END_DOT_SIZE = 10
+export const SEASON_RING_SIZE = 12
+/** A season's picture, in rows from `top` below the axis. */
+export const PICTURE = { width: 44, height: 62, top: 30, rowPitch: 70, gap: 6 }
+/** A picture's caption, `gap` beside it. */
+export const CAPTION = { gap: 10, minWidth: 104, maxWidth: 220 }
+
+// Text at the graph's 11px and, in a point, 11.5px.
+const DATE_LABEL_WIDTH = 31
+const YEAR_LABEL = { width: 28, offset: 5 }
+const EPISODE_CHARACTER_WIDTH = 7
+const EPISODE_TEXT_PADDING = 12
+// The details of a caption, at 12px: never less than they take, whatever the type.
+const DETAILS_CHARACTER_WIDTH = 5.4
+const DETAILS_TEXT_PADDING = 20
+
+// The room kept clear (design.md D10).
+const DATE_GAP = 9
+const EPISODE_GAP = 4
+// Both to a small dot's centre: from a numbered point's outline, and from the
+// episode before. Where episodes stand closer than that, none is a dot.
+const SMALL_DOT_TO_NUMBER = 6
+const SMALL_DOT_TO_EPISODE = 9
+const CAPTION_CLEARANCE = 12
+const LEADER_TO_DATE = 2
+
+// Weekly dates often land exactly as far apart as they have to: 13 weeks on a
+// desktop's plot are 40px each. A division can leave such a pair a hair short, and
+// one label in an even row would go missing.
+const ROUNDING = 1e-6
+
+function isApart(a: number, b: number, distance: number): boolean {
+  return Math.abs(a - b) >= distance - ROUNDING
+}
+
+const MIN_PLOT_WIDTH = 60
+
+/** The plot's width in a box this wide. */
+export function plotWidthIn(boxWidth: number): number {
+  return Math.max(boxWidth - PLOT.left - PLOT.right, MIN_PLOT_WIDTH)
+}
+
+type Position = { x: number; y: number }
+
+type Scale = (value: number) => number
+
+/**
+ * The horizontal scale: proportional to time, from the first date to the last,
+ * so the axis ends where the history does and a month of silence looks longer
+ * than a day. It keeps clear of both edges, which leaves room for a point there.
+ * A history of one day has no span to be proportional to and sits in the middle.
+ */
+function timeScale(startDay: number, endDay: number, width: number): Scale {
   const span = endDay - startDay
-  return (day) => (span <= 0 ? width / 2 : ((day - startDay) / span) * width)
+  return (day) => (span <= 0 ? width / 2 : PLOT.inset + ((day - startDay) / span) * (width - 2 * PLOT.inset))
 }
 
 // A move of 0.01 must not fill the graph and look like a collapse, so the
-// vertical axis never spans less than this (design.md D10).
-export const MIN_SCORE_SPAN = 0.2
+// vertical axis never spans less than this.
+const MIN_SCORE_SPAN = 0.2
 
 // Breathing room above and below the scores, as a fraction of the range.
 const SCORE_PADDING = 0.1
 
-export type ScoreScale = {
+type ScoreScale = {
   min: number
   max: number
   /** Top of the plot is `max`. */
@@ -81,7 +240,7 @@ export type ScoreScale = {
 }
 
 /** The vertical scale: around the scores rather than from zero, never narrower than MIN_SCORE_SPAN. */
-export function scoreScale(scores: number[], height: number): ScoreScale {
+function scoreScale(scores: number[], height: number): ScoreScale {
   let min = Math.min(...scores)
   let max = Math.max(...scores)
   if (max - min < MIN_SCORE_SPAN) {
@@ -113,10 +272,10 @@ function ticksAt(min: number, max: number, step: number): number[] {
 
 /**
  * The gridline values: the smallest of 0.05, 0.1, 0.2, 0.5 or 1 that leaves
- * three to five of them in the range (design.md D10). The final 2 is only a
- * safety for a range spanning most of the scale, which scores seldom do.
+ * three to five of them in the range. The final 2 is only a safety for a range
+ * spanning most of the scale, which scores seldom do.
  */
-export function chooseTicks(min: number, max: number): number[] {
+function chooseTicks(min: number, max: number): number[] {
   let best: number[] = []
   for (const step of TICK_STEPS) {
     const ticks = ticksAt(min, max, step)
@@ -131,87 +290,127 @@ export function chooseTicks(min: number, max: number): number[] {
  * labels touch. The first and last always stay, and the others are taken
  * greedily from the left, which keeps as many as can fit.
  */
-export function thinLabels(xs: number[], labelWidth: number, gap: number): number[] {
+function thinLabels(xs: number[], labelWidth: number, gap: number): number[] {
   const count = xs.length
   if (count <= 1) return count === 0 ? [] : [0]
 
   const needed = labelWidth + gap
   const kept = [0]
   for (let i = 1; i < count - 1; i++) {
-    if (xs[i] - xs[kept[kept.length - 1]] >= needed && xs[count - 1] - xs[i] >= needed) kept.push(i)
+    if (isApart(xs[i], xs[kept[kept.length - 1]], needed) && isApart(xs[count - 1], xs[i], needed)) kept.push(i)
   }
   kept.push(count - 1)
   return kept
 }
 
-export type YearMark = {
+type YearMark = {
   year: number
-  /** Where the mark sits, as a day number: the first point for the first year, 1 January for each later one. */
+  /** 1 January, as a day number. */
   day: number
 }
 
 /**
- * One mark per year that holds a point, in order (design.md D10). The first
- * year marks the start of the axis; each later year marks where it begins,
- * which always falls inside the axis because a point of that year follows it.
- * A year holding no point has none. `dates` need not be sorted.
+ * One mark for each year after the first that holds one of the dates, where that
+ * year begins. That always falls inside the axis, because one of its dates
+ * follows it. The first year is read beside the score above the graph. `dates`
+ * need not be sorted.
  */
-export function yearMarks(dates: string[]): YearMark[] {
-  if (dates.length === 0) return []
-
-  const startDay = Math.min(...dates.map(dayNumber))
+function yearMarks(dates: string[]): YearMark[] {
   const years = [...new Set(dates.map((date) => parseIsoDate(date).year))].sort((a, b) => a - b)
-  return years.map((year, index) => ({
-    year,
-    day: index === 0 ? startDay : civilDay(year, 1, 1),
-  }))
+  return years.slice(1).map((year) => ({ year, day: civilDay(year, 1, 1) }))
 }
 
-export type YearLabelPlacement = {
+type YearLabel = {
   year: number
+  /** Where the year's line crosses the graph. */
   x: number
+  labelX: number
   /** `start` writes the year to the right of its line, `end` to the left. */
   anchor: 'start' | 'end'
 }
 
-/**
- * Places each year's text beside its line. The first year's mark can sit
- * within a label's width of the next year's, when the history starts days
- * before a new year, so it is written to the left of the axis's start instead
- * of running into the next one. Later years are a whole year apart.
- */
-export function placeYearLabels(marks: YearMark[], x: Scale, labelWidth: number, gap: number): YearLabelPlacement[] {
-  return marks.map((mark, index) => {
-    const position = x(mark.day)
-    const next = marks[index + 1]
-    const crowded = index === 0 && next !== undefined && x(next.day) - position < labelWidth + 2 * gap
-    return { year: mark.year, x: position, anchor: crowded ? 'end' : 'start' }
+/** Each year stands to the right of its line, or to the left where it began too near the graph's end. */
+function placeYears(dates: string[], x: Scale, plotWidth: number): YearLabel[] {
+  return yearMarks(dates).map(({ year, day }) => {
+    const at = x(day)
+    const fits = at + YEAR_LABEL.offset + YEAR_LABEL.width <= plotWidth + PLOT.right
+    return { year, x: at, labelX: at + (fits ? YEAR_LABEL.offset : -YEAR_LABEL.offset), anchor: fits ? 'start' : 'end' }
   })
 }
 
-export type RailPlacement = {
+type EpisodePoint = Position & {
+  date: string
+  /** What is written in it; null for a small dot. */
+  label: string | null
+  width: number
+}
+
+/**
+ * The episodes' points. The last keeps its number, then from left to right every
+ * one that stays clear of those before it, so the first does too unless it stands
+ * right beside the last. The first numbered one says that these are episodes. An
+ * episode without a number is a small dot where there is room for one and left
+ * out where there is not. A pill that would pass the graph's edge moves inwards.
+ */
+function placeEpisodes(days: (ScoreHistoryDay & Position)[], plotWidth: number): EpisodePoint[] {
+  const aired = days.flatMap(({ date, x, y, airing }) => (airing === null ? [] : [{ date, x, y, airing }]))
+  if (aired.length === 0) return []
+
+  const numbered = ({ date, x, y, airing }: (typeof aired)[number], isFirst: boolean) => {
+    const label = isFirst ? formatEpisodeRange(airing.first, airing.last) : episodeNumbers(airing)
+    const width = label.length <= 2 ? EPISODE.height : label.length * EPISODE_CHARACTER_WIDTH + EPISODE_TEXT_PADDING
+    const leftmost = width / 2 - 4
+    const rightmost = plotWidth + PLOT.right - width / 2
+    return { date, x: Math.min(Math.max(x, leftmost), rightmost), y, label, width }
+  }
+
+  const last = aired[aired.length - 1]
+  let end = numbered(last, false)
+  const kept: EpisodePoint[] = []
+  for (const episode of aired.slice(0, -1)) {
+    const point = numbered(episode, kept.length === 0)
+    const isClear = [...kept, end].every((other) => isApart(point.x, other.x, (point.width + other.width) / 2 + EPISODE_GAP))
+    if (isClear) kept.push(point)
+  }
+  if (kept.length === 0) end = numbered(last, true)
+  kept.push(end)
+
+  const dots = aired
+    .filter(({ x }, index) => index === 0 || isApart(x, aired[index - 1].x, SMALL_DOT_TO_EPISODE))
+    .filter(({ x }) => kept.every((point) => isApart(x, point.x, point.width / 2 + SMALL_DOT_TO_NUMBER)))
+    .map(({ date, x, y }) => ({ date, x, y, label: null, width: SMALL_DOT_SIZE }))
+  return [...dots, ...kept]
+}
+
+/** Whether an episode's point, its edge included, reaches the dot at the line's end. */
+function coversEnd(point: EpisodePoint, end: Position): boolean {
+  const dx = Math.max(Math.abs(end.x - point.x) - (point.width - EPISODE.height) / 2, 0)
+  return Math.hypot(dx, end.y - point.y) < (EPISODE.height + EPISODE.edge + END_DOT_SIZE) / 2
+}
+
+type RailPlacement = {
   /** The picture's left edge, within the plot. */
   left: number
-  /** 0 is the row nearest the plot. */
+  /** 0 is the row nearest the axis. */
   row: number
 }
 
 /**
- * Where each marker's picture goes in the rail above the plot (design.md D11).
- * A picture stays over its own date, moved sideways only as far as needed to
- * stay inside the plot. Markers are taken left to right, each into the first
- * row where it clears the previous picture, or into a new row above, so no two
- * pictures overlap however many there are and two on one date stack. `xs` is
- * each marker's date position, and the result follows the same order.
+ * Where each marker's picture goes in the rail below the graph. A picture stays
+ * under its own date, moved sideways only as far as needed to stay inside the
+ * plot. Markers are taken left to right, each into the first row where it clears
+ * the previous picture, or into a new row below, so no two pictures overlap
+ * however many there are and two on one date stack. `xs` is each marker's date
+ * position, and the result follows the same order.
  */
-export function placeRail(xs: number[], plotWidth: number, boxWidth: number, gap: number): RailPlacement[] {
+function placeRail(xs: number[], plotWidth: number, boxWidth: number, gap: number): RailPlacement[] {
   const order = xs.map((_, index) => index).sort((a, b) => xs[a] - xs[b] || a - b)
   const rowRight: number[] = []
   const placements: RailPlacement[] = new Array(xs.length)
 
   for (const index of order) {
     const left = Math.min(Math.max(xs[index] - boxWidth / 2, 0), Math.max(plotWidth - boxWidth, 0))
-    let row = rowRight.findIndex((right) => left >= right + gap)
+    let row = rowRight.findIndex((right) => left >= right + gap - ROUNDING)
     if (row === -1) row = rowRight.length
     rowRight[row] = left + boxWidth
     placements[index] = { left, row }
@@ -219,12 +418,168 @@ export function placeRail(xs: number[], plotWidth: number, boxWidth: number, gap
   return placements
 }
 
-/** Whether a dot per point fits: below 12px a point on average, a long airing run stays a line. */
-export function dotsFit(pointCount: number, plotWidth: number): boolean {
-  return pointCount > 0 && plotWidth / pointCount >= 12
+type Caption = {
+  side: 'right' | 'left'
+  /** The most its text can take. */
+  width: number
 }
 
-/** The index of the entry of `xs` nearest `x`; what the crosshair snaps to. */
+/**
+ * How many lines a caption's title can take. Where the details below it need two
+ * themselves, one is left, so the caption is never taller than its picture.
+ */
+function titleLines(marker: ScoreHistoryMarkerDto, { width }: Caption): number {
+  return captionDetails(marker).length * DETAILS_CHARACTER_WIDTH + DETAILS_TEXT_PADDING <= width ? 2 : 1
+}
+
+/**
+ * Which side of its picture each caption stands on, and how wide it can be: the
+ * right first, then the left, or null where neither has the room. The plot's
+ * edges, the pictures and captions in its row and the lines running down past
+ * them to deeper rows (at `x`) all block it.
+ */
+function placeCaptions(pictures: (RailPlacement & { x: number })[], plotWidth: number): (Caption | null)[] {
+  const taken = pictures.map(({ left, row }) => ({ row, from: left, to: left + PICTURE.width }))
+
+  return pictures.map(({ left, row }) => {
+    const walls = [
+      ...taken.filter((span) => span.row === row),
+      ...pictures.filter((other) => other.row > row).map(({ x }) => ({ from: x, to: x })),
+    ]
+    const right = left + PICTURE.width
+    const wallsRight = walls.filter((wall) => wall.from >= right).map((wall) => wall.from - CAPTION_CLEARANCE)
+    const wallsLeft = walls.filter((wall) => wall.to <= left).map((wall) => wall.to + CAPTION_CLEARANCE)
+    const startRight = right + CAPTION.gap
+    const endLeft = left - CAPTION.gap
+    const roomRight = Math.min(plotWidth, ...wallsRight) - startRight
+    const roomLeft = endLeft - Math.max(0, ...wallsLeft)
+
+    const side = roomRight >= CAPTION.minWidth ? 'right' : roomLeft >= CAPTION.minWidth ? 'left' : null
+    if (side === null) return null
+    const width = Math.min(side === 'right' ? roomRight : roomLeft, CAPTION.maxWidth)
+    const from = side === 'right' ? startRight : endLeft - width
+    taken.push({ row, from, to: from + width })
+    return { side, width }
+  })
+}
+
+/** A season's point on the line, one for each marked date. */
+type SeasonPoint = Position & {
+  date: string
+  /** The stretches of the line down to its lowest picture, broken where a date is written. */
+  leader: { from: number; to: number }[]
+}
+
+type SeasonPicture = {
+  marker: ScoreHistoryMarkerDto
+  left: number
+  top: number
+  caption: (Caption & { titleLines: number }) | null
+}
+
+type DateLabel = { date: string; x: number }
+
+function placeSeasons(days: (ScoreHistoryDay & Position)[], dates: DateLabel[], plotWidth: number) {
+  const marked = days.flatMap(({ x, markers }) => markers.map((marker) => ({ marker, x })))
+  const rail = placeRail(
+    marked.map(({ x }) => x),
+    plotWidth,
+    PICTURE.width,
+    PICTURE.gap,
+  ).map((placement, index) => ({ ...placement, x: marked[index].x }))
+  const captions = placeCaptions(rail, plotWidth)
+  const topOf = (row: number) => PLOT.height + PICTURE.top + row * PICTURE.rowPitch
+
+  const pictures: SeasonPicture[] = marked.map(({ marker }, index) => {
+    const caption = captions[index]
+    return {
+      marker,
+      left: rail[index].left,
+      top: topOf(rail[index].row),
+      caption: caption && { ...caption, titleLines: titleLines(marker, caption) },
+    }
+  })
+
+  const seasons: SeasonPoint[] = days
+    .filter(({ markers }) => markers.length > 0)
+    .map(({ date, x, y }) => {
+      const row = Math.max(...rail.filter((_, index) => marked[index].marker.date === date).map((placement) => placement.row))
+      const bottom = topOf(row) - 2
+      const isWrittenOver = dates.some((label) => Math.abs(label.x - x) < DATE_LABEL_WIDTH / 2 + LEADER_TO_DATE)
+      if (!isWrittenOver) return { date, x, y, leader: [{ from: y, to: bottom }] }
+      const belowDate = row === 0 ? [] : [{ from: PLOT.height + PLOT.dateRow - 1, to: bottom }]
+      return { date, x, y, leader: [{ from: y, to: PLOT.height + 4 }, ...belowDate] }
+    })
+
+  const rows = rail.reduce((count, { row }) => Math.max(count, row + 1), 0)
+  return { seasons, pictures, bottom: rows === 0 ? PLOT.height + PLOT.dateRow : topOf(rows) }
+}
+
+type ScoreHistoryLayout = {
+  /** From the top of the margin above the plot to below the lowest picture. */
+  height: number
+  ticks: { value: number; y: number }[]
+  years: YearLabel[]
+  line: Position[]
+  /** Where each day ends on the line, in the order of the days given. */
+  days: Position[]
+  /** The dot at the line's end; null where the last episode's point covers it. */
+  end: Position | null
+  episodes: EpisodePoint[]
+  seasons: SeasonPoint[]
+  pictures: SeasonPicture[]
+  dates: DateLabel[]
+}
+
+/**
+ * Everything the graph draws, for a history of at least one day. On a day when
+ * something aired the line first reaches the score that carries, and what aired
+ * stands there, so what the score did next visibly starts at it (design.md D2).
+ */
+export function layoutHistory(days: ScoreHistoryDay[], plotWidth: number): ScoreHistoryLayout {
+  const dayNumbers = days.map((day) => dayNumber(day.date))
+  const x = timeScale(dayNumbers[0], dayNumbers[dayNumbers.length - 1], plotWidth)
+  const { min, max, y } = scoreScale(
+    days.flatMap(({ held, score }) => (held === null ? [score] : [held, score])),
+    PLOT.height,
+  )
+
+  const placed = days.map((day, index) => ({ ...day, x: x(dayNumbers[index]), y: y(day.held ?? day.score) }))
+  const line = placed.flatMap(({ held, score, ...at }) =>
+    held === null || held === score ? [{ x: at.x, y: at.y }] : [{ x: at.x, y: at.y }, { x: at.x, y: y(score) }],
+  )
+
+  const hasAired = days.some((day) => day.held !== null)
+  const datable = placed.filter((day, index) => !hasAired || day.held !== null || index === 0 || index === placed.length - 1)
+  const dates = thinLabels(
+    datable.map((day) => day.x),
+    DATE_LABEL_WIDTH,
+    DATE_GAP,
+  ).map((index) => ({ date: datable[index].date, x: datable[index].x }))
+
+  const episodes = placeEpisodes(placed, plotWidth)
+  const { seasons, pictures, bottom } = placeSeasons(placed, dates, plotWidth)
+  const end = line[line.length - 1]
+
+  return {
+    height: PLOT.top + bottom,
+    ticks: chooseTicks(min, max).map((value) => ({ value, y: y(value) })),
+    years: placeYears(
+      days.map((day) => day.date),
+      x,
+      plotWidth,
+    ),
+    line,
+    days: placed.map((day) => ({ x: day.x, y: y(day.score) })),
+    end: episodes.some((point) => coversEnd(point, end)) ? null : end,
+    episodes,
+    seasons,
+    pictures,
+    dates,
+  }
+}
+
+/** The index of the entry of `xs` nearest `x`: the day a pointer picks. */
 export function nearestIndex(xs: number[], x: number): number {
   let best = 0
   for (let i = 1; i < xs.length; i++) {
@@ -233,50 +588,13 @@ export function nearestIndex(xs: number[], x: number): number {
   return best
 }
 
-export function linePath(xs: number[], ys: number[]): string {
-  return xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ')
+export function linePath(line: Position[]): string {
+  return line.map(({ x, y }, index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
 }
 
-export type ChangeRow = {
-  date: string
-  score: number
-  /** The move from the point before, null for the first point. */
-  move: number | null
-  /** The entries whose first episode aired on this date. */
-  markers: ScoreHistoryMarkerDto[]
-}
-
-export type ChangeYear = {
-  year: number
-  rows: ChangeRow[]
-}
-
-/**
- * The changes list: every point, newest first, under a heading for each year
- * that holds one. Points arrive oldest first, as the read gives them.
- */
-export function changesByYear(points: ScoreHistoryPointDto[], markers: ScoreHistoryMarkerDto[]): ChangeYear[] {
-  const years: ChangeYear[] = []
-  for (let i = points.length - 1; i >= 0; i--) {
-    const point = points[i]
-    const year = parseIsoDate(point.date).year
-    const row: ChangeRow = {
-      date: point.date,
-      score: point.score,
-      move: i === 0 ? null : Math.round((point.score - points[i - 1].score) * 100) / 100,
-      markers: markers.filter((marker) => marker.date === point.date),
-    }
-    const last = years[years.length - 1]
-    if (last?.year === year) last.rows.push(row)
-    else years.push({ year, rows: [row] })
-  }
-  return years
-}
-
-/** The one-line summary the graph's `role="img"` carries; the list below is the full alternative. */
-export function describeHistory(points: ScoreHistoryPointDto[]): string {
-  if (points.length === 0) return 'Score history'
-  const first = points[0]
-  const last = points[points.length - 1]
-  return `Score history, ${points.length} points: ${formatScore(first.score)} on ${formatFullDate(first.date)} to ${formatScore(last.score)} on ${formatFullDate(last.date)}.`
+/** The shape between the line and the axis, for the fill under it. */
+export function areaPath(line: Position[]): string {
+  if (line.length === 0) return ''
+  const [start, end] = [line[0], line[line.length - 1]].map(({ x }) => x.toFixed(2))
+  return `${linePath(line)} L${end},${PLOT.height} L${start},${PLOT.height} Z`
 }

@@ -7,6 +7,7 @@ import {
   getAnimeScoreHistory,
   refreshAnime,
   refreshAnimePictures,
+  refreshAnimeScoreHistory,
   refreshAnimeTmdbPictures,
   resetAnimePicture,
   setAnimePicture,
@@ -684,7 +685,9 @@ export function AnimeDetailPage() {
       {showScoreHistory && (
         <ScoreHistoryOverlay
           title={pickDisplayTitle(detail.title, detail.englishTitle)}
+          subtitle="MAL"
           load={() => getAnimeScoreHistory(detail.animeId)}
+          loadEpisodes={() => refreshAnimeScoreHistory(detail.animeId)}
           visible={
             !hidden ||
             historyRevealed ||

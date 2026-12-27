@@ -31,6 +31,19 @@
   max-width: 640px;
 }
 
+/* The Score history overlay: 640px with its border and padding, and closer padding on
+   a phone, where the graph needs the width. */
+.modal--score-history {
+  box-sizing: border-box;
+  max-width: 640px;
+}
+
+@media (max-width: 520px) {
+  .modal--score-history {
+    padding: 18px 16px;
+  }
+}
+
 .modal--board {
   max-width: min(1080px, 100%);
 }

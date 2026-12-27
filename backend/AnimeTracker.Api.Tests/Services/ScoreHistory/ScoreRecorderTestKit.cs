@@ -1,8 +1,13 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Services.Airing;
+using AnimeTracker.Api.Services.Airing.AniList;
+using AnimeTracker.Api.Services.Infrastructure;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.ScoreHistory;
+using AnimeTracker.Api.Tests.Services.Airing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.ScoreHistory;
 
@@ -26,4 +31,16 @@ internal static class ScoreHistoryServiceTestKit
         var localTime = new BroadcastLocalTimeConverter();
         return new ScoreHistoryService(db, localTime, new EpisodeScheduleService(new EpisodeAiringRepository(db), localTime));
     }
+}
+
+// The fetch of a history's missing episode dates (redesign-score-history task 2.1):
+// the real history reads and the real airing refresh over one context, as one
+// request has them, with AniList scripted. Give calls that overlap the same gate.
+internal static class ScoreHistoryRefreshTestKit
+{
+    public static ScoreHistoryRefreshService Create(
+        AnimeTrackerDbContext db, IAniListClient aniList, RefreshGate? gate = null, ILogger<ScoreHistoryRefreshService>? logger = null,
+        TimeSpan? fetchLimit = null) =>
+        new(ScoreHistoryServiceTestKit.Create(db), AiringRefreshTestKit.CreateService(db, aniList), gate ?? new RefreshGate(),
+            logger ?? NullLogger<ScoreHistoryRefreshService>.Instance, fetchLimit);
 }

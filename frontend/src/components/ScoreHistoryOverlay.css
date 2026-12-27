@@ -1,34 +1,42 @@
-/* The Score history overlay (add-score-history-graph design.md D10). It sits in
-   `modal--wide modal--column`, so the box never scrolls: the graph stays in
-   view and only the list of changes does. The wrapper scrolls only if the
-   graph and its picture rail are ever taller than the box can hold. */
+/* The Score history overlay (redesign-score-history design.md D8, D9). The box is
+   `.modal--score-history` in Modal.css. */
 .score-history {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  --readout-height: 38px;
+  --readout-top: 14px;
+  --readout-bottom: 10px;
 }
 
 .score-history__header {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
   gap: 12px;
 }
 
 .score-history__title {
   margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
 }
 
+/* What the graph is of, and whose score it is. */
+.score-history__subtitle {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Out by the cross's own margin, so the cross and not its hover box is in line with
+   the text. */
 .score-history__close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
+  flex: none;
   width: 32px;
   height: 32px;
+  margin: -4px -6px 0 0;
   border-radius: 6px;
   border: 1px solid transparent;
   background: none;
@@ -47,82 +55,90 @@
   outline-offset: -2px;
 }
 
-/* What the graph is of: the title, and for a series the chip's own label. */
-.score-history__subtitle {
-  margin: -8px 0 0;
-  color: var(--text);
-  font-size: 14px;
-  overflow-wrap: anywhere;
+/* The score with what it stands for beside it: the whole history at rest, or the day
+   being read. Its height is the same for both, so nothing below it moves. */
+.score-history__readout {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: var(--readout-height);
+  margin: var(--readout-top) 0 var(--readout-bottom);
+  font-variant-numeric: tabular-nums;
 }
 
-.score-history__hidden,
-.score-history__empty {
+.score-history__score {
+  flex: none;
+  color: var(--mal);
+  font-size: 38px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+
+.score-history__words {
+  display: flex;
+  gap: 0 10px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.score-history__move,
+.score-history__aired {
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+/* A long title gives way, and never the move or the date. */
+.score-history__move,
+.score-history__date {
+  flex: none;
+}
+
+.score-history__aired {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* While it loads, or when that failed: as tall as the score and a graph without
+   pictures, so the box doesn't jump when they arrive. */
+.score-history__waiting {
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--readout-top) + var(--readout-height) + var(--readout-bottom) + var(--graph-height));
+}
+
+.score-history__message {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 0;
   padding: 24px 0;
-  color: var(--text);
-  opacity: 0.85;
 }
 
-/* The changes list scrolls on its own, below the graph. A floor keeps it from
-   shrinking to nothing, and lets the wrapper take over the scrolling instead. */
-.score-history__changes {
-  flex: 1 1 auto;
-  min-height: 120px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px 12px 8px;
-}
+/* A phone: the words take lines of their own beside the score, what aired first. */
+@media (max-width: 520px) {
+  .score-history {
+    --readout-height: 40px;
+  }
 
-.score-history__year-heading {
-  margin: 10px 0 4px;
-  color: var(--text-h);
-  font-size: 14px;
-  font-weight: 600;
-}
+  .score-history__readout {
+    align-items: center;
+    gap: 10px;
+    min-height: max(var(--readout-height), calc((var(--aired-lines) + 1) * 1.35 * 13px));
+  }
 
-.score-history__rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
+  .score-history__words {
+    flex: 1;
+    flex-wrap: wrap;
+    column-gap: 7px;
+    font-size: 13px;
+  }
 
-.score-history__row {
-  display: grid;
-  grid-template-columns: 3.4em 3.6em 1fr;
-  align-items: baseline;
-  column-gap: 12px;
-  padding: 4px 0;
-  border-top: 1px solid var(--border);
-  font-variant-numeric: tabular-nums;
-}
-
-.score-history__year-heading + .score-history__rows > .score-history__row:first-child {
-  border-top: none;
-}
-
-.score-history__date {
-  color: var(--text);
-}
-
-.score-history__score {
-  font-weight: 600;
-}
-
-.score-history__move {
-  color: var(--text);
-  opacity: 0.8;
-  font-size: 13px;
-}
-
-/* On a marked date, beneath the score: the entry whose first episode aired. */
-.score-history__first {
-  grid-column: 2 / -1;
-  color: var(--text);
-  font-size: 13px;
-  overflow-wrap: anywhere;
+  .score-history__aired {
+    order: -1;
+    flex: 1 0 100%;
+  }
 }

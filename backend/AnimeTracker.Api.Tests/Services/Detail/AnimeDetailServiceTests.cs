@@ -788,7 +788,7 @@ public class AnimeDetailServiceTests
         await SeedRankingAsync(db);
         var ranking = new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db));
         var controller = new AnimeDetailController(
-            detailService: null!, scoreHistoryService: null!, artworkSelectionService: null!, pictureRefreshService: null!,
+            detailService: null!, scoreHistoryService: null!, scoreHistoryRefreshService: null!, artworkSelectionService: null!, pictureRefreshService: null!,
             tmdbArtwork: null!, metadataRepository: null!, rankingService: ranking);
 
         var body = Assert.IsType<MyRankDto>(Assert.IsType<OkObjectResult>(await controller.GetMyRank(animeId, CancellationToken.None)).Value);

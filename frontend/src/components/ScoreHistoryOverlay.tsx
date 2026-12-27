@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ScoreHistoryDto } from '../api/types.ts'
 import { useReconnectRetry } from '../hooks/useReconnectRetry.ts'
-import { changesByYear, formatDayMonth, formatMove, formatScore } from '../utils/scoreHistoryChart.ts'
-import { pickDisplayTitle } from '../utils/anime.ts'
+import { GRAPH_HEIGHT, dayReadout, historyDays, readoutText, restReadout } from '../utils/scoreHistoryChart.ts'
 import { LoadFailedNotice } from './LoadFailedNotice.tsx'
 import { LoadingNotice } from './LoadingNotice.tsx'
 import { Modal } from './Modal.tsx'
@@ -13,9 +12,11 @@ import './ScoreHistoryOverlay.css'
 type ScoreHistoryOverlayProps = {
   /** The anime's or the series' title, which says what the graph is of. */
   title: string
-  /** What is plotted, when the title alone doesn't say: "MAL · Main series" for a series. */
-  subtitle?: string
+  /** Whose score is plotted: "MAL", or "MAL · Main series". */
+  subtitle: string
   load: () => Promise<ScoreHistoryDto>
+  /** Fetches the episode dates a loaded history says it lacks, and answers with all of it again. Only an anime's can lack any. */
+  loadEpisodes?: () => Promise<ScoreHistoryDto>
   /** Whether the history may be shown; decided by the page afresh on each render. */
   visible: boolean
   onReveal: () => void
@@ -25,31 +26,42 @@ type ScoreHistoryOverlayProps = {
 type LoadState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; history: ScoreHistoryDto }
 
 // The Score history overlay for an anime and for a series' main line
-// (add-score-history-graph design.md D10, D12): a graph above a list of every
-// dated change, newest first. While the history may not be shown, a reveal
-// control stands in for both and nothing is requested, so a hidden score is
-// never in the page or on the wire. Whether it may be shown, and the reveal
-// itself, belong to the page: they have to survive closing and reopening this
-// overlay, and be dropped when the page is left.
-export function ScoreHistoryOverlay({ title, subtitle, load, visible, onReveal, onClose }: ScoreHistoryOverlayProps) {
+// (redesign-score-history design.md D7-D9). While the history may not be shown, a
+// reveal control stands in for it and nothing is requested, so a hidden score is
+// never in the page or on the wire. Whether it may be shown, and the reveal itself,
+// belong to the page: they have to survive closing and reopening this overlay, and
+// be dropped when the page is left.
+export function ScoreHistoryOverlay({ title, subtitle, load, loadEpisodes, visible, onReveal, onClose }: ScoreHistoryOverlayProps) {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const askedForEpisodes = useRef(false)
 
-  const loadRef = useRef(load)
-  loadRef.current = load
+  const readsRef = useRef({ load, loadEpisodes })
+  readsRef.current = { load, loadEpisodes }
 
   useEffect(() => {
     if (!visible) return
 
+    // Closing only turns the answers away. The server goes on fetching, so the
+    // episodes are there at the next opening.
     let cancelled = false
-    loadRef
-      .current()
-      .then((history) => {
-        if (!cancelled) setState({ status: 'ready', history })
-      })
-      .catch(() => {
-        if (!cancelled) setState({ status: 'failed' })
-      })
+    function show(history: ScoreHistoryDto) {
+      if (!cancelled) setState({ status: 'ready', history })
+    }
+
+    async function read() {
+      const history = await readsRef.current.load()
+      show(history)
+
+      // Once an opening: an answer that still lacks them is a fetch that failed.
+      const { loadEpisodes } = readsRef.current
+      if (cancelled || !history.episodesPending || !loadEpisodes || askedForEpisodes.current) return
+      askedForEpisodes.current = true
+      loadEpisodes().then(show, () => {})
+    }
+    read().catch(() => {
+      if (!cancelled) setState({ status: 'failed' })
+    })
     return () => {
       cancelled = true
     }
@@ -62,70 +74,78 @@ export function ScoreHistoryOverlay({ title, subtitle, load, visible, onReveal, 
     setAttempt((count) => count + 1)
   }
 
-  const years = useMemo(
-    () => (state.status === 'ready' ? changesByYear(state.history.points, state.history.markers) : []),
-    [state],
-  )
-
   return (
-    <Modal onClose={onClose} labelledBy="score-history-title" className="modal--wide modal--column">
-      <div className="score-history">
+    <Modal onClose={onClose} labelledBy="score-history-title" className="modal--score-history">
+      <div className="score-history" style={{ '--graph-height': `${GRAPH_HEIGHT}px` } as CSSProperties}>
         <div className="score-history__header">
-          <h2 id="score-history-title" className="score-history__title">
-            Score history
-          </h2>
+          <div>
+            <h2 id="score-history-title" className="score-history__title">
+              Score history
+            </h2>
+            {/* A dot stays with the word before it, so none begins a line. */}
+            <p className="score-history__subtitle">{`${title} · ${subtitle}`.replaceAll(' ·', '\u00a0·')}</p>
+          </div>
           <button type="button" className="score-history__close" aria-label="Close score history" onClick={onClose}>
             <CloseIcon />
           </button>
         </div>
-        <p className="score-history__subtitle">{subtitle ? `${title} · ${subtitle}` : title}</p>
 
         {!visible ? (
-          <div className="score-history__hidden">
+          <div className="score-history__message">
             <span>Scores are hidden</span>
             <RevealControl onReveal={onReveal} label="Reveal score history" />
           </div>
         ) : state.status === 'loading' ? (
-          <LoadingNotice className="score-history__empty" />
+          <div className="score-history__waiting">
+            <LoadingNotice />
+          </div>
         ) : state.status === 'failed' ? (
-          <LoadFailedNotice
-            what="the score history"
-            compact
-            onRetry={() => {
-              rearm()
-              retry()
-            }}
-          />
+          <div className="score-history__waiting">
+            <LoadFailedNotice
+              what="the score history"
+              onRetry={() => {
+                rearm()
+                retry()
+              }}
+            />
+          </div>
         ) : state.history.points.length === 0 ? (
-          <p className="score-history__empty">No score history yet.</p>
+          <p className="score-history__message">No score history yet.</p>
         ) : (
-          <>
-            <ScoreHistoryChart points={state.history.points} markers={state.history.markers} />
-            <div className="score-history__changes scroll-hidden">
-              {years.map((year) => (
-                <section key={year.year} className="score-history__year">
-                  <h3 className="score-history__year-heading">{year.year}</h3>
-                  <ul className="score-history__rows">
-                    {year.rows.map((row) => (
-                      <li key={row.date} className="score-history__row">
-                        <span className="score-history__date">{formatDayMonth(row.date)}</span>
-                        <span className="score--mal score-history__score">{formatScore(row.score)}</span>
-                        <span className="score-history__move">{row.move === null ? '' : formatMove(row.move)}</span>
-                        {row.markers.map((marker) => (
-                          <span key={marker.animeId} className="score-history__first">
-                            First episode of {pickDisplayTitle(marker.title, marker.englishTitle)}
-                          </span>
-                        ))}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          </>
+          <History history={state.history} />
         )}
       </div>
     </Modal>
+  )
+}
+
+/** The score, which reads out the picked day, and the graph a day is picked on. */
+function History({ history }: { history: ScoreHistoryDto }) {
+  // Kept as a date, so it stays picked when the episodes join the history.
+  const [picked, setPicked] = useState<string | null>(null)
+
+  const days = useMemo(() => historyDays(history), [history])
+  const day = days.find(({ date }) => date === picked)
+  const readout = day ? dayReadout(day) : restReadout(days)
+  // On a phone each season of a date takes a line, so room is kept for the most there are.
+  const airedLines = Math.max(1, ...days.map(({ markers }) => markers.length))
+
+  return (
+    <>
+      <p className="score-history__readout" style={{ '--aired-lines': airedLines } as CSSProperties}>
+        <span className="score-history__score">{readout.score}</span>
+        <span className="score-history__words">
+          {readout.move !== null && <span className="score-history__move">{readout.move}</span>}
+          {readout.aired.map((words, index) => (
+            <span key={index} className="score-history__aired">
+              {words}
+            </span>
+          ))}
+          <span className="score-history__date">{readout.date}</span>
+        </span>
+      </p>
+      <ScoreHistoryChart days={days} picked={picked} valueText={readoutText(readout)} onPick={setPicked} />
+    </>
   )
 }
 

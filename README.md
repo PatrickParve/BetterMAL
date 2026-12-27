@@ -46,8 +46,9 @@ its own.
 - **Hide scores**: hide MyAnimeList's scores everywhere, so they don't sway
   yours.
 - **Score history**: a graph of how an anime's MyAnimeList score, or a
-  franchise's average, has moved. It starts when the app does, as MyAnimeList
-  keeps no history of its own.
+  franchise's average, has moved, with each episode or new season marked where
+  it came out. It starts when the app does, as MyAnimeList keeps no history of
+  its own.
 - **Games**: Higher or Lower, a quick game of guessing which of two anime has
   the higher MyAnimeList score, and how many you can get in a row; Guess the
   Anime, where you find a hidden anime in ten guesses, each one showing how close

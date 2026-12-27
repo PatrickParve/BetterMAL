@@ -57,9 +57,10 @@ public class SeriesController(
         Ok(await seriesRankService.GetAsync(seriesId, ranking: null, ct));
 
     /// <summary>A series' MAL score history: its main line's average over
-    /// time, with a marker for each entry that first aired while it was
-    /// recorded (add-score-history-graph design.md D6, D7). A stored-data read:
-    /// it makes no MyAnimeList request, builds nothing and writes nothing.</summary>
+    /// time, with a marker for each entry that came out while it was recorded or
+    /// was already on air when it began (add-score-history-graph design.md D7,
+    /// redesign-score-history design.md D3, D6). A stored-data read: it makes no
+    /// MyAnimeList request, builds nothing and writes nothing.</summary>
     [HttpGet("api/series/{seriesId:int}/score-history")]
     public async Task<IActionResult> GetScoreHistory(int seriesId, CancellationToken ct)
     {

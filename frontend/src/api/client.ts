@@ -618,6 +618,13 @@ export function getSeriesScoreHistory(seriesId: number): Promise<ScoreHistoryDto
   return fetchJson<ScoreHistoryDto>(`/api/series/${seriesId}/score-history`)
 }
 
+// Fetches the episode dates an anime's history says it lacks (episodesPending), then
+// answers with the whole history again (redesign-score-history design.md D7). A fetch
+// that fails answers too, with what is stored and episodesPending still true.
+export function refreshAnimeScoreHistory(animeId: number): Promise<ScoreHistoryDto> {
+  return fetchJson<ScoreHistoryDto>(`/api/anime/${animeId}/score-history/refresh`, { method: 'POST' })
+}
+
 export function refreshAnime(animeId: number): Promise<void> {
   return fetchVoid(`/api/anime/${animeId}/refresh`, { method: 'POST' })
 }
