@@ -9,6 +9,7 @@ import type {
   AnimeUpdateDto,
   AppStatusDto,
   AppStatusSeenRequest,
+  AppTimeDto,
   CompareAnimeDto,
   CompareAnimeLookupDto,
   CompareMalListDto,
@@ -210,11 +211,31 @@ export function retrySetupNow(): Promise<void> {
   return fetchVoid('/api/setup/retry-now', { method: 'POST' })
 }
 
+// Saves this browser's time zone while the app has none (add-time-zone-setting-and-fix-dates
+// design.md D7). Answers with the time as it now stands, whichever browser saved it, and is let
+// through while setup runs.
+export function saveFirstTimeZone(zone: string): Promise<AppTimeDto> {
+  return fetchJson<AppTimeDto>('/api/time-zone/first', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zone }),
+  })
+}
+
+// Sets the app's time zone, from now on or, with `allDays`, for past days too.
+export function setTimeZone(zone: string, allDays: boolean): Promise<AppTimeDto> {
+  return fetchJson<AppTimeDto>('/api/time-zone', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zone, allDays }),
+  })
+}
+
 // One cheap read of every job's state, the MyAnimeList connection state, the
-// weekly check's last outcome, and the sync group's figures (design.md D15 of
-// report-jobs-and-lost-mal-connection, extended by navbar-settings-status-
-// indicator design.md D1) — cheap enough for AppStatusContext to repeat every
-// second while a job runs.
+// weekly check's last outcome, the sync group's figures, and the app's time
+// (design.md D15 of report-jobs-and-lost-mal-connection, extended by
+// navbar-settings-status-indicator design.md D1) — cheap enough for
+// AppStatusContext to repeat every second while a job runs.
 export function getAppStatus(): Promise<AppStatusDto> {
   return fetchJson<AppStatusDto>('/api/app-status')
 }

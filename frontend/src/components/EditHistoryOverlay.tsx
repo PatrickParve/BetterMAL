@@ -22,6 +22,7 @@ import type { ActivityDeletionResultDto, ActivityHistoryItemDto } from '../api/t
 import { useActionFailure } from '../context/ActionFailureContext.tsx'
 import { useReconnectRetry } from '../hooks/useReconnectRetry.ts'
 import { formatTimestamp, pickDisplayTitle } from '../utils/anime.ts'
+import { localDay } from '../utils/appTime.ts'
 import './EditHistoryOverlay.css'
 
 type EditHistoryOverlayProps = {
@@ -76,13 +77,6 @@ function drawnPlaces(count: number, anchor: number, focused: number): number[] {
     for (let place = Math.max(0, focused - 1); place <= Math.min(count - 1, focused + 1); place++) places.add(place)
   }
   return [...places].sort((a, b) => a - b)
-}
-
-// A row's local calendar day in the same YYYY-MM-DD shape an
-// `<input type="date">` value uses, so a date bound compares lexically
-// against it as an inclusive whole day in the viewer's own timezone.
-function toLocalDateString(timestamp: string): string {
-  return new Date(timestamp).toLocaleDateString('en-CA')
 }
 
 // Full edit history — everything the "Latest updates" box trims down to its
@@ -158,7 +152,9 @@ export function EditHistoryOverlay({ onClose, onDeleted }: EditHistoryOverlayPro
         if (!matchesTitle && !matchesEnglishTitle) return false
       }
 
-      const day = toLocalDateString(item.timestamp)
+      // The same YYYY-MM-DD shape an `<input type="date">` value uses, so a bound
+      // compares lexically against it as an inclusive whole day.
+      const day = localDay(item.timestamp)
       if (fromDate && day < fromDate) return false
       if (toDate && day > toDate) return false
 

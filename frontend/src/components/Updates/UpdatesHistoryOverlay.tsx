@@ -7,18 +7,11 @@ import { useSeenTracking } from './useSeenTracking.ts'
 import { useUpdatesSeen, flushSeenReports } from './updatesSeenStore.ts'
 import { getUpdatesHistory } from '../../api/client.ts'
 import type { AnimeUpdateDto } from '../../api/types.ts'
+import { localDay } from '../../utils/appTime.ts'
 import './UpdatesHistoryOverlay.css'
 
 type UpdatesHistoryOverlayProps = {
   onClose: () => void
-}
-
-// A row's local calendar day in the same YYYY-MM-DD shape an
-// `<input type="date">` value uses, so a date bound compares lexically
-// against it as an inclusive whole day in the viewer's own timezone —
-// mirrors EditHistoryOverlay's own toLocalDateString.
-function toLocalDateString(timestamp: string): string {
-  return new Date(timestamp).toLocaleDateString('en-CA')
 }
 
 // The whole updates log (anime-updates spec, "The updates history is
@@ -55,7 +48,9 @@ export function UpdatesHistoryOverlay({ onClose }: UpdatesHistoryOverlayProps) {
         if (!matchesTitle && !matchesEnglishTitle) return false
       }
 
-      const day = toLocalDateString(item.detectedAt)
+      // The same YYYY-MM-DD shape an `<input type="date">` value uses, so a bound
+      // compares lexically against it as an inclusive whole day.
+      const day = localDay(item.detectedAt)
       if (fromDate && day < fromDate) return false
       if (toDate && day > toDate) return false
 

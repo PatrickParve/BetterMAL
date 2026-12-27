@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getAppStatus } from '../api/client.ts'
 import type { AppStatusDto, AppStatusJobsDto, JobStatusDto } from '../api/types.ts'
 import { useReconnectRetry } from '../hooks/useReconnectRetry.ts'
+import { setAppTime } from '../utils/appTime.ts'
 
 type AppStatusContextValue = {
   status: AppStatusDto | null
@@ -26,7 +27,8 @@ const AppStatusContext = createContext<AppStatusContextValue | null>(null)
 // hooks/useAppStatus.ts. Mounted once in AppShell around the navbar and the
 // routes, so the navbar and the Settings page share one poll and one
 // snapshot — a press or a report shows up in both in the same render instead
-// of the two disagreeing for up to a second.
+// of the two disagreeing for up to a second. Each read also hands utils/appTime.ts
+// the app's time, so a page left open over midnight goes on to the new day.
 export function AppStatusProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AppStatusDto | null>(null)
   const [failed, setFailed] = useState(false)
@@ -35,6 +37,7 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const next = await getAppStatus()
+      setAppTime(next.time)
       statusRef.current = next
       setStatus(next)
       setFailed(false)

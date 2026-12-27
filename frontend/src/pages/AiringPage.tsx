@@ -8,22 +8,10 @@ import { PosterPicture } from '../components/PosterPicture.tsx'
 import { useDelayedFlag } from '../hooks/useDelayedFlag.ts'
 import { useHeldData } from '../hooks/useHeldData.ts'
 import { usePageData } from '../hooks/usePageData.ts'
-import { formatEpisodeRange, pickDisplayTitle } from '../utils/anime.ts'
+import { addDaysIso, formatEpisodeRange, isoWeekdayOf, pickDisplayTitle } from '../utils/anime.ts'
+import { formatPlainDate, thisYear, todayIso } from '../utils/appTime.ts'
 import { EARLIEST_YEAR, yearsInRange } from '../utils/browseRange.ts'
 import './AiringPage.css'
-
-// Local calendar date, formatted without ever going through toISOString
-// (which converts to UTC and can land on the wrong day for any non-UTC zone).
-function toLocalIso(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function todayIso(): string {
-  return toLocalIso(new Date())
-}
 
 // Mirrors the backend's AiringWeekRange.YearsAhead: the schedule reaches
 // this many years past the current one — at least a full year beyond
@@ -44,7 +32,7 @@ function ceilingIso(currentYear: number): string {
 // floorIso and ceilingIso(currentYear), inclusive. Never goes through
 // Date.parse (design D7): the range check is a plain string comparison,
 // which zero-padded four-digit ISO dates sort correctly under, and which
-// rejects a year like 0000 before any Date is constructed — new Date(y, ...)
+// rejects a year like 0000 before any Date is constructed — Date.UTC(y, ...)
 // would otherwise map a year below 100 onto 1900-something.
 function isAddressableWeekDate(value: string | null, today: string): value is string {
   if (value === null || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -52,7 +40,7 @@ function isAddressableWeekDate(value: string | null, today: string): value is st
   const month = Number(value.slice(5, 7))
   if (month < 1 || month > 12) return false
   const day = Number(value.slice(8, 10))
-  return day >= 1 && day <= new Date(Number(value.slice(0, 4)), month, 0).getDate()
+  return day >= 1 && day <= new Date(Date.UTC(Number(value.slice(0, 4)), month, 0)).getUTCDate()
 }
 
 // Twelve month names in the viewer's locale, built from a fixed reference
@@ -66,7 +54,7 @@ const MONTH_LABELS = Array.from({ length: 12 }, (_, index) =>
 // lands on the 28th/29th rather than overflowing into March).
 function dateForMonthYear(referenceDate: string, year: number, month: number): string {
   const day = Number(referenceDate.slice(8, 10))
-  const lastDayOfMonth = new Date(year, month, 0).getDate()
+  const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const clampedDay = Math.min(day, lastDayOfMonth)
   return `${year}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
 }
@@ -78,25 +66,15 @@ function formatEpisodeLabel(slot: AiringSlotDto): string {
   return formatEpisodeRange(slot.episodeNumber, slot.episodeNumberEnd)
 }
 
-function addDaysIso(iso: string, days: number): string {
-  const date = new Date(`${iso}T00:00:00`)
-  date.setDate(date.getDate() + days)
-  return toLocalIso(date)
-}
-
-// Monday of the local week containing the given date — used to tell whether the
+// Monday of the week containing the given date — used to tell whether the
 // displayed week is the current one (so "current" can be disabled).
 function weekStartIso(iso: string): string {
-  const date = new Date(`${iso}T00:00:00`)
-  const daysSinceMonday = (date.getDay() + 6) % 7
-  return addDaysIso(iso, -daysSinceMonday)
+  return addDaysIso(iso, 1 - isoWeekdayOf(iso))
 }
 
 // "Jul 6 – Jul 12, 2026": the year is shown once, at the end of the range.
 function formatWeekRange(weekStart: string, weekEnd: string): string {
-  const start = new Date(weekStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-  const end = new Date(weekEnd).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-  return `${start} – ${end}`
+  return `${formatPlainDate(weekStart, { year: false })} – ${formatPlainDate(weekEnd)}`
 }
 
 // Route guard (design D1/D7 of bound-recap-and-airing-range): validates the
@@ -173,10 +151,9 @@ function AiringPageView({ referenceDate }: { referenceDate: string }) {
   const isEmptyWeek = week !== null && week.days.every((day) => day.slots.length === 0)
   const today = todayIso()
 
-  // Sliced, not `new Date(referenceDate)` — see toLocalIso above.
   const selectedYear = Number(referenceDate.slice(0, 4))
   const selectedMonth = Number(referenceDate.slice(5, 7))
-  const currentYear = new Date().getFullYear()
+  const currentYear = thisYear()
   const ceiling = ceilingIso(currentYear)
   const jumpYears = yearsInRange(EARLIEST_YEAR, currentYear + AIRING_YEARS_AHEAD)
 
@@ -265,7 +242,7 @@ function AiringPageView({ referenceDate }: { referenceDate: string }) {
                 <div key={day.localDate} className="airing-day">
                   {/* Sliced, not `new Date(day.localDate)` — parsing a bare ISO date
                       with the Date constructor reads it as UTC and can land on the
-                      wrong local day (see toLocalIso above). */}
+                      wrong day in the browser's zone. */}
                   <div
                     className={isToday ? 'airing-day__header airing-day__header--today' : 'airing-day__header'}
                     aria-current={isToday ? 'date' : undefined}

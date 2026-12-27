@@ -2,6 +2,7 @@ import { SearchBar } from '../SearchBar.tsx'
 import { UpdatesMenu } from '../Updates/UpdatesMenu.tsx'
 import { useScoreVisibility } from '../../context/ScoreVisibilityContext.tsx'
 import { measureNavbar, useNavbarHidden } from '../../state/navbarReveal.ts'
+import { thisYear } from '../../utils/appTime.ts'
 import { currentSeasonTarget } from '../../utils/browseRange.ts'
 import { NavbarPageLink } from './NavbarPageLink.tsx'
 import { SettingsLink } from './SettingsLink.tsx'
@@ -50,11 +51,11 @@ export function Navbar() {
   // NavbarPageLink's underlying NavLink match compares pathname only, so
   // this is marked active — and current for the click rule above — on
   // /recap whatever period is actually showing.
-  const recapLink = `/recap?mode=yearly&year=${new Date().getFullYear()}&filter=aired`
+  const recapLink = `/recap?mode=yearly&year=${thisYear()}&filter=aired`
   // Same reasoning as recapLink above, and for the Season link below — built
   // at render so the link always targets the current year/season, even in a
   // tab left open across New Year or a season boundary (design D7).
-  const yearLink = `/year?year=${new Date().getFullYear()}`
+  const yearLink = `/year?year=${thisYear()}`
   // The current season's address, in the same year-then-season parameter
   // order as SeasonPage's own replacementUrl — so this link's string equals
   // the address the page sits at once there, and a click at the top replaces

@@ -1,5 +1,6 @@
 import type { WatchStatus } from '../api/types.ts'
 import { formatIsoDay } from './anime.ts'
+import { localDay } from './appTime.ts'
 
 // Reads a list file for the compare page, in the browser (add-list-comparison design.md D3): a
 // BetterMAL list backup, or MyAnimeList's anime list export as plain XML or as the gzip
@@ -209,7 +210,7 @@ function readBackup(root: Record<string, unknown>): ReadResult {
   }
 
   const device = isRecord(root.device) ? root.device : {}
-  const day = localIsoDay(root.exportedAt)
+  const day = exportDay(root.exportedAt)
   return {
     ok: true,
     kind: 'listBackup',
@@ -314,12 +315,10 @@ function malStatus(text: string | null): WatchStatus | null {
   return text === null ? null : MAL_STATUSES.get(text.toLowerCase().replace(/[\s_-]+/g, '')) ?? null
 }
 
-// The local day a timestamp falls on, as an ISO day. The fraction of a second is cut to
+// The local day the backup was made on, as an ISO day. The fraction of a second is cut to
 // milliseconds first: the backup writes up to seven digits, more than the format Date must read.
-function localIsoDay(value: unknown): string | null {
+function exportDay(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  const date = new Date(value.replace(/(\.\d{3})\d+/, '$1'))
-  if (Number.isNaN(date.getTime())) return null
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  const moment = value.replace(/(\.\d{3})\d+/, '$1')
+  return Number.isNaN(Date.parse(moment)) ? null : localDay(moment)
 }

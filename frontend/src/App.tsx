@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import './App.css'
-import { getSetupStatus } from './api/client.ts'
+import { getSetupStatus, saveFirstTimeZone } from './api/client.ts'
 import { HEALTH_POLL_INTERVAL_MS } from './api/connectionStatus.ts'
 import type { ConnectError, SetupStatusDto } from './api/types.ts'
 import { AppShell } from './AppShell.tsx'
 import { LoadingNotice } from './components/LoadingNotice.tsx'
 import { SetupScreen } from './components/Setup/SetupScreen.tsx'
 import { setupScreenKind } from './components/Setup/setupFormat.ts'
+import { setAppTime } from './utils/appTime.ts'
 
 // How often the progress screen re-reads setup's status (first-run-setup design D18):
 // the same cheap, no-outside-call read Settings' Library data entry repeats, at the
@@ -33,6 +34,20 @@ function clearConnectErrorFromUrl() {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
+// The first read, which also settles the app's time zone (add-time-zone-setting-and-fix-dates
+// design.md D7). While none is saved, the first page to open saves its browser's and waits for the
+// answer, so no day or clock time is shown before it. If that fails the app opens all the same, by
+// the zone the server works by meanwhile, and the next page load tries again.
+async function readFirstStatus(): Promise<SetupStatusDto> {
+  const status = await getSetupStatus()
+  if (status.time.saved) return status
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+  return saveFirstTimeZone(timeZone).then(
+    (time) => ({ ...status, time }),
+    () => status,
+  )
+}
+
 function App() {
   const navigate = useNavigate()
   const [status, setStatus] = useState<SetupStatusDto | null>(null)
@@ -54,6 +69,7 @@ function App() {
   navigateRef.current = navigate
 
   const applyStatus = useCallback((next: SetupStatusDto) => {
+    setAppTime(next.time)
     if (setupScreenKind(next) !== null) {
       sawSetupScreenRef.current = true
       clearConnectErrorFromUrl()
@@ -72,7 +88,7 @@ function App() {
   // "First-load failure keeps its full-page message"). Concurrent calls are one
   // GET, since fetchRaw joins identical in-flight requests (api/client.ts).
   const readStatus = useCallback(() => {
-    getSetupStatus()
+    readFirstStatus()
       .then(applyStatus)
       .catch(() => setStatusError(true))
   }, [applyStatus])

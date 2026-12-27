@@ -55,12 +55,6 @@ export function formatCountdown(ms: number): string {
   return seconds === 0 ? `${minutes}${nb}min` : `${minutes}${nb}min ${seconds}${nb}s`
 }
 
-// "14:32" in the viewer's own clock: when a paused queue or a waiting anime is tried
-// again.
-export function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-}
-
 // What the three ?connectError= codes say (first-run-setup "The connect screen starts
 // setup"). Shared by the connect screen, the progress screen's Reconnect and Settings'
 // Account section, so a failed sign-in is worded the same wherever it lands.

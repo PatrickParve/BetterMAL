@@ -40,6 +40,7 @@ import {
   studioLinkHref,
   studioPageHref,
 } from '../utils/anime.ts'
+import { todayIso } from '../utils/appTime.ts'
 import { watchedLink } from '../utils/myListLinks.ts'
 import {
   bestUnseen,
@@ -53,7 +54,6 @@ import {
   isStudioShow,
   isStudioSort,
   labelledYears,
-  localIsoDay,
   myFavourites,
   premiereYear,
   showsMalScore,
@@ -473,9 +473,9 @@ function StudioRankingOverlay({
 // Every section in its order; one with nothing to show isn't drawn and the rest close up
 // (studio-pages "The studio page's sections and their order").
 function StudioSections({ name, anime, hideNsfw }: { name: string; anime: StudioAnimeDto[]; hideNsfw: boolean }) {
-  // Today in the browser's own calendar, read once per visit, so what is airing, what is
-  // to come and their labels can't change under the reader mid-visit.
-  const [today] = useState(() => localIsoDay(new Date()))
+  // Today, read once per visit, so what is airing, what is to come and their labels can't
+  // change under the reader mid-visit.
+  const [today] = useState(todayIso)
   const favourites = useMemo(() => myFavourites(anime), [anime])
   const airing = useMemo(() => currentlyAiring(anime, today), [anime, today])
   const coming = useMemo(() => comingNext(anime, today), [anime, today])

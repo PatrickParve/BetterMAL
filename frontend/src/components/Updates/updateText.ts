@@ -1,4 +1,5 @@
 import type { AnimeUpdateDto, AnimeUpdateKind } from '../../api/types.ts'
+import { formatPlainDate } from '../../utils/appTime.ts'
 
 // The one place either surface (the navbar dropdown, the history overlay)
 // derives an update's text — the role `buildHeadline`/`formatShortDate`
@@ -9,7 +10,7 @@ import type { AnimeUpdateDto, AnimeUpdateKind } from '../../api/types.ts'
 // Day, short month and year — schedule news is routinely about next year,
 // and `5 Oct` alone doesn't say which October (design.md D7).
 export function formatUpdateDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  return formatPlainDate(value)
 }
 
 function formatTime(value: string): string {

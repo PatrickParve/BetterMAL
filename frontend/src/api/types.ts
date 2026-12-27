@@ -59,6 +59,21 @@ export type SetupSkippedDto = {
   malStatus: string | null
 }
 
+// The app's time zone and today in it (add-time-zone-setting-and-fix-dates design.md D6),
+// mirroring backend Services/Scheduling/AppTimeDto.cs: carried by both status reads, and the
+// answer of both time zone saves. zones is in the order they apply, the current one last and the
+// first from null. While saved is false it holds the one the app works by until a zone is saved.
+export type AppTimeDto = {
+  saved: boolean
+  zones: AppTimeZoneDto[]
+  today: string
+}
+
+export type AppTimeZoneDto = {
+  zone: string
+  from: string | null
+}
+
 export type SetupStatusDto = {
   finished: boolean
   // The .env names (MAL_CLIENT_ID, MAL_CLIENT_SECRET) with no value.
@@ -72,6 +87,7 @@ export type SetupStatusDto = {
   airingDraining: boolean
   services: SetupServiceDto[]
   skipped: SetupSkippedDto[]
+  time: AppTimeDto
 }
 
 // The failure the OAuth callback carries back in ?connectError= (backend
@@ -915,6 +931,7 @@ export type AppStatusDto = {
   weeklyCheck: WeeklyCheckDto | null
   sync: AppStatusSyncDto
   appVersion: AppVersionDto
+  time: AppTimeDto
   jobs: AppStatusJobsDto
 }
 

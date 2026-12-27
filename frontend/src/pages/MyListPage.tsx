@@ -31,6 +31,7 @@ import {
 } from '../utils/anime.ts'
 import type { AiringStatus, SortDirection, SortKey } from '../utils/anime.ts'
 import { MAL_SOURCE_KEYS, UNKNOWN_FILTER_KEY, eraChoiceLabel, eraOf, sourceChoiceLabel, sourceKeyOf } from '../utils/anime.ts'
+import { thisYear } from '../utils/appTime.ts'
 import { buildBoardOptions, passesTicked } from '../utils/boardFilter.ts'
 import './MyListPage.css'
 
@@ -349,7 +350,7 @@ export function MyListPage() {
   const recapFilter: RecapTimeFilter = searchParams.get('recapFilter') === 'aired' ? 'aired' : 'watched'
   const recapType = searchParams.get('recapType') ?? 'all'
 
-  const nowYear = new Date().getFullYear()
+  const nowYear = thisYear()
   const recapStartYear =
     recapMode === 'multiYear'
       ? Number.isInteger(recapFromParam) && recapFromParam > 0

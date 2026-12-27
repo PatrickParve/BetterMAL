@@ -1,5 +1,6 @@
 import { RECAP_SEASONS, type RecapSeasonName } from '../api/types.ts'
 import { seasonPointIndex, shiftSeason } from './anime.ts'
+import { thisYear, todayIso } from './appTime.ts'
 
 export type SeasonTarget = { year: number; season: RecapSeasonName }
 
@@ -24,8 +25,8 @@ export function isSeasonName(value: string | null): value is RecapSeasonName {
 }
 
 export function currentSeasonTarget(): SeasonTarget {
-  const now = new Date()
-  return { year: now.getFullYear(), season: RECAP_SEASONS[Math.floor(now.getMonth() / 3)] }
+  const month = Number(todayIso().slice(5, 7))
+  return { year: thisYear(), season: RECAP_SEASONS[Math.floor((month - 1) / 3)] }
 }
 
 // The season the horizon probe targets for a given current season — fixed

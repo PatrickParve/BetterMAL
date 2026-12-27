@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useWrappedYears } from '../../hooks/useWrappedYears.ts'
+import { todayIso } from '../../utils/appTime.ts'
 import { wrappedAvailable } from '../../utils/wrapped.ts'
 import { pointedAtWithFinger } from '../../wrapped/stage/finger.ts'
 
@@ -11,9 +12,9 @@ import { pointedAtWithFinger } from '../../wrapped/stage/finger.ts'
 // (redesign-wrapped-scenes design.md D10).
 export function useWrappedOffer(year?: number): { year: number; offered: boolean } {
   // The page reads today once, as it mounts.
-  const [today] = useState(() => new Date())
+  const [today] = useState(todayIso)
   const [onPhone] = useState(pointedAtWithFinger)
-  const offeredYear = year ?? today.getFullYear()
+  const offeredYear = year ?? Number(today.slice(0, 4))
   const available = !onPhone && wrappedAvailable(offeredYear, today)
   const years = useWrappedYears(available)
   const listed = years ? years.some((one) => one.year === offeredYear) : year === undefined

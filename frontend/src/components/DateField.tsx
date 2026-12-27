@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { todayIso } from '../utils/appTime.ts'
 import './DateField.css'
 
 const MONTH_LABELS = [
@@ -17,12 +18,12 @@ function parseValue(value: string): Parts {
 
 function daysInMonth(year: Parts['year'], month: Parts['month']): number {
   if (year === '' || month === '') return 31
-  return new Date(year, month, 0).getDate()
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
 function today(): { year: number; month: number; day: number } {
-  const now = new Date()
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }
+  const [year, month, day] = todayIso().split('-').map(Number)
+  return { year, month, day }
 }
 
 function formatValue(parts: Parts): string {

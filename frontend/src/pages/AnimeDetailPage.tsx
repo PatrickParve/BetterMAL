@@ -63,6 +63,7 @@ import {
   sourceLabel,
   STATUS_LABELS,
 } from "../utils/anime.ts";
+import { formatPlainDate } from "../utils/appTime.ts";
 import "./AnimeDetailPage.css";
 
 const AIRING_STATUS_LABELS: Record<string, string> = {
@@ -84,11 +85,7 @@ const RATING_LABELS: Record<string, string> = {
 
 function formatDate(value: string | null): string {
   if (!value) return NO_INFO;
-  return new Date(value).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatPlainDate(value);
 }
 
 // A movie or special that aired in a single day reads better as one date

@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { retrySetupNow } from '../../api/client.ts'
 import type { ConnectError, SetupStatusDto } from '../../api/types.ts'
 import { useNow } from '../../hooks/useNow.ts'
-import { CONNECT_ERROR_MESSAGES, SETUP_STEPS, formatClock, formatCountdown } from './setupFormat.ts'
+import { formatClock } from '../../utils/appTime.ts'
+import { CONNECT_ERROR_MESSAGES, SETUP_STEPS, formatCountdown } from './setupFormat.ts'
 import './SetupIssues.css'
 
 type Issue = { key: string; text: string }

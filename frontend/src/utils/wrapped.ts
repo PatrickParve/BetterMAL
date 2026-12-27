@@ -1,20 +1,20 @@
 // A year's Wrapped: the calendar rule that says when it is offered, and the names it
 // carries (add-year-wrapped design.md D3, D13), and the address it lives at and the rule that
 // guards that address (make-wrapped-a-full-screen-page design.md D1, D2). Pure functions over
-// a `Date`, read from the browser's local calendar as the recap's own period controls are
+// today as an ISO day (todayIso), which the recap's own period controls go by too
 // (currentSeasonTarget).
 import { isAddressableYear } from './browseRange.ts'
 
 // Whether the current calendar year's Wrapped may be offered: from 20 December, the day
-// after its period ends, through the year's last day. The device's own calendar decides.
-function wrappedWindowOpen(today: Date): boolean {
-  return today.getMonth() === 11 && today.getDate() >= 20
+// after its period ends, through the year's last day.
+function wrappedWindowOpen(today: string): boolean {
+  return today.slice(5) >= '12-20'
 }
 
 // Whether a year's Wrapped is available: every earlier year always, the current year from
 // 20 December on, and a later year never.
-export function wrappedAvailable(year: number, today: Date): boolean {
-  const current = today.getFullYear()
+export function wrappedAvailable(year: number, today: string): boolean {
+  const current = Number(today.slice(0, 4))
   return year < current || (year === current && wrappedWindowOpen(today))
 }
 
@@ -36,10 +36,10 @@ export function wrappedRecapPath(year: number | string): string {
 // Wrapped must be available; nothing is read or drawn before this has answered.
 export type WrappedPageGuard = { year: number; redirect: null } | { year: null; redirect: string }
 
-export function guardWrappedYear(yearText: string | undefined, today: Date): WrappedPageGuard {
+export function guardWrappedYear(yearText: string | undefined, today: string): WrappedPageGuard {
   const text = yearText ?? ''
   const year = /^\d{1,9}$/.test(text) ? Number(text) : Number.NaN
-  if (Number.isInteger(year) && isAddressableYear(year, today.getFullYear()) && wrappedAvailable(year, today)) {
+  if (Number.isInteger(year) && isAddressableYear(year, Number(today.slice(0, 4))) && wrappedAvailable(year, today)) {
     return { year, redirect: null }
   }
   return { year: null, redirect: wrappedRecapPath(text) }

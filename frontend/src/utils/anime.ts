@@ -8,6 +8,7 @@ import {
   type WatchStatus,
 } from '../api/types.ts'
 import { type FilterMultiSelectOption } from '../components/FilterMultiSelect.tsx'
+import { formatMoment, thisYear } from './appTime.ts'
 
 // Prefer the English title wherever an anime title is displayed, falling
 // back to the default (usually romaji/native) title when MAL has none.
@@ -304,7 +305,7 @@ function trimTrailingZeros(value: string): string {
 // elsewhere, so callers that don't want it pass a null value instead.
 export function formatTimestamp(value: string | null): string {
   if (!value) return 'Never'
-  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return formatMoment(value)
 }
 
 // Shared comparators for the "sort by X" dropdowns on My list and Current
@@ -915,13 +916,15 @@ export function eraChoiceLabel(key: string): string {
 }
 
 // Every choice the Era filter could ever offer: the decades from the 1910s to the
-// current one, newest first, then Unknown. Width reservation only.
-export const ERA_FILTER_OPTIONS: FilterMultiSelectOption[] = [
-  ...Array.from({ length: Math.floor(new Date().getFullYear() / 10) - 190 }, (_, i) => `${(Math.floor(new Date().getFullYear() / 10) - i) * 10}s`).map(
-    (value) => ({ value, label: value }),
-  ),
-  { value: UNKNOWN_FILTER_KEY, label: 'Unknown' },
-]
+// current one, newest first, then Unknown. Width reservation only. A function where the
+// other lists are constants, because the current year isn't known yet at import.
+export function eraFilterOptions(): FilterMultiSelectOption[] {
+  const currentDecade = Math.floor(thisYear() / 10)
+  return [
+    ...Array.from({ length: currentDecade - 190 }, (_, i) => `${(currentDecade - i) * 10}s`).map((value) => ({ value, label: value })),
+    { value: UNKNOWN_FILTER_KEY, label: 'Unknown' },
+  ]
+}
 
 // Monday-first: index isoWeekday - 1.
 export const ISO_WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -931,6 +934,13 @@ export function isoWeekdayOf(isoDay: string): number {
   const [year, month, day] = isoDay.split('-').map(Number)
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
   return weekday === 0 ? 7 : weekday
+}
+
+// The ISO day `days` days after an ISO day.
+export function addDaysIso(isoDay: string, days: number): string {
+  const date = new Date(`${isoDay}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
 }
 
 // An ISO day as "Tuesday 15 Sep 2026", spelled out like formatIsoDay.

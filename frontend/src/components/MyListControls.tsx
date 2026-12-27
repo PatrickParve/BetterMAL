@@ -1,13 +1,13 @@
 import { useRef } from 'react'
 import {
   AIRING_FILTER_OPTIONS,
-  ERA_FILTER_OPTIONS,
   GENRE_FILTER_OPTIONS,
   MEDIA_TYPE_FILTER_OPTIONS,
   SCORE_FILTER_OPTIONS,
   SOURCE_FILTER_OPTIONS,
   STUDIO_FILTER_MAX_CHARS,
   STUDIO_FILTER_OPTIONS,
+  eraFilterOptions,
   type SortDirection,
   type SortKey,
 } from '../utils/anime.ts'
@@ -235,7 +235,7 @@ export function MyListControls({
         <FilterMultiSelect
           label="Era"
           options={eraOptions}
-          widthOptions={ERA_FILTER_OPTIONS}
+          widthOptions={eraFilterOptions()}
           selected={filters.eraFilters}
           onChange={filters.onEraFiltersChange}
         />

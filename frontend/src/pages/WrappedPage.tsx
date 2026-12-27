@@ -1,5 +1,6 @@
 import { Navigate, useParams } from 'react-router-dom'
 import { useLeaveWrapped } from '../hooks/useLeaveWrapped.ts'
+import { todayIso } from '../utils/appTime.ts'
 import { guardWrappedYear, wrappedName } from '../utils/wrapped.ts'
 import { openEdition } from '../wrapped/editions/index.ts'
 import { WrappedStage } from '../wrapped/WrappedStage.tsx'
@@ -12,7 +13,7 @@ import { WrappedStage } from '../wrapped/WrappedStage.tsx'
 // not one.
 export function WrappedPage() {
   const { year: yearText } = useParams()
-  const guard = guardWrappedYear(yearText, new Date())
+  const guard = guardWrappedYear(yearText, todayIso())
   if (guard.redirect !== null) return <Navigate replace to={guard.redirect} />
   // Keyed by year, so a different year's address is always a fresh visit with its own state.
   return <WrappedVisit key={guard.year} year={guard.year} />

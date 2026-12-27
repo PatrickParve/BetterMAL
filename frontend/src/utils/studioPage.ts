@@ -1,6 +1,7 @@
 import type { StudioAnimeDto, StudioEntryDto } from '../api/types.ts'
 import type { FilterMultiSelectOption } from '../components/FilterMultiSelect.tsx'
 import {
+  addDaysIso,
   formatIsoDay,
   isScoreRevealableStatus,
   mediaTypeFilterOptions,
@@ -47,14 +48,6 @@ function premiereDay(item: StudioAnimeDto): string | null {
 export function premiereYear(item: StudioAnimeDto): number | null {
   const day = premiereDay(item)
   return day === null ? null : Number(day.slice(0, 4))
-}
-
-// A date's ISO day in the browser's own calendar, which is the calendar "today" and
-// "this season" are read in.
-export function localIsoDay(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
 }
 
 // The first day of the season holding an ISO day, by the season calendar the app uses
@@ -109,18 +102,11 @@ function airingStatusOf(item: StudioAnimeDto): string | null {
   return item.airingStatus ? item.airingStatus : null
 }
 
-// The ISO day `days` days after an ISO day.
-function addDays(isoDay: string, days: number): string {
-  const date = new Date(`${isoDay}T00:00:00Z`)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-
 // Airing today by what is stored: a stored status of airing; or, with no status stored
 // (an anime known only from a list), a premiere on or before today and a last episode,
 // one a week from the premiere, today or later, so an anime of one episode airs on its
 // premiere day alone. With no episode count stored either, it counts as airing through
-// the season it premiered in. `today` is the browser's ISO day (localIsoDay).
+// the season it premiered in. `today` is the app's ISO day (todayIso).
 export function isAiringNow(item: StudioAnimeDto, today: string): boolean {
   const status = airingStatusOf(item)
   if (status !== null) return status === 'currently_airing'
@@ -128,7 +114,7 @@ export function isAiringNow(item: StudioAnimeDto, today: string): boolean {
   if (day === null || day > today) return false
   const episodes = item.totalEpisodes
   if (episodes === null || episodes <= 0) return day >= seasonStartOf(today)
-  return addDays(day, 7 * (episodes - 1)) >= today
+  return addDaysIso(day, 7 * (episodes - 1)) >= today
 }
 
 // Still to come by what is stored: a stored status of not yet aired, or, with no status
