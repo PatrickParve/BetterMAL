@@ -195,6 +195,12 @@ export type IncrementTarget = {
   pictureUrl: string | null
   episodesWatched: number
   previousStatus: WatchStatus
+  // The entry's finish date and the anime's airing facts, which decide whether a
+  // count typed to the end asks when I finished it (utils/anime.ts asksWhenFinished).
+  completedAt: string | null
+  totalEpisodes: number | null
+  airingStatus: string | null
+  episodesAired: number | null
   currentScore: number | null
   // The anime's raw media type — carried into the completion prompt so it
   // can decide whether save-and-rank is offered for the chosen score

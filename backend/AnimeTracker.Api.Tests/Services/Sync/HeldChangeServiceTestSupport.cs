@@ -22,7 +22,8 @@ internal sealed class RecordingProgressSink : IJobProgressSink
 // Shared across the HeldChangeService test files (9.4-9.7): a configurable
 // IMalClient covering exactly what HeldChangeService/EntryPushService need —
 // a per-anime GetMyListStatusAsync result (or read failure) and a
-// recorded/optionally-failing push.
+// recorded/optionally-failing push. The date tests of UserAnimeEntryEditService
+// read what a push sent from it too.
 internal sealed class FakeHeldChangeMalClient : IMalClient
 {
     private readonly Dictionary<int, MalListStatus?> _statuses = new();
@@ -30,6 +31,7 @@ internal sealed class FakeHeldChangeMalClient : IMalClient
     private readonly HashSet<int> _failPushes = [];
 
     public List<int> UpdatedAnimeIds { get; } = [];
+    public List<MalListStatusUpdate> Updates { get; } = [];
     public List<int> DeletedAnimeIds { get; } = [];
 
     public void SetStatus(int animeId, MalListStatus? status) => _statuses[animeId] = status;
@@ -48,6 +50,7 @@ internal sealed class FakeHeldChangeMalClient : IMalClient
         if (_failPushes.Contains(animeId))
             throw new InvalidOperationException("Simulated push failure.");
         UpdatedAnimeIds.Add(animeId);
+        Updates.Add(update);
         return Task.FromResult(new MalListStatus());
     }
 

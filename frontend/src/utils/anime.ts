@@ -5,6 +5,8 @@ import {
   type SeriesProgressBadge,
   type SeriesStatus,
   type TmdbLanguage,
+  type UserAnimeEntryDto,
+  type UserAnimeEntryEditRequest,
   type WatchStatus,
 } from '../api/types.ts'
 import { type FilterMultiSelectOption } from '../components/FilterMultiSelect.tsx'
@@ -97,6 +99,60 @@ export function hasAiredEpisodes(airingStatus: string | null, episodesAired: num
 // applies when neither is.
 export function episodeCeiling(episodesAired: number | null, totalEpisodes: number | null): number | null {
   return episodesAired !== null && totalEpisodes !== null ? Math.min(episodesAired, totalEpisodes) : episodesAired ?? totalEpisodes
+}
+
+// Mirrors backend/AnimeTracker.Api/Services/Entries/AiredEpisodeGate.cs
+// EverythingHasAired: a union, not a replacement, of MAL's own airing status
+// with the aired-so-far count reaching the total — a stale "currently airing"
+// status is overruled by airing data that has already run to the total, while
+// an anime with incomplete AniList rows still falls back to the status arm.
+export function everythingHasAired(airingStatus: string | null, totalEpisodes: number | null, episodesAired: number | null): boolean {
+  return airingStatus !== 'currently_airing' || (totalEpisodes !== null && episodesAired !== null && episodesAired >= totalEpisodes)
+}
+
+// Whether an edit has to ask "When did you finish it?" first (list-editing,
+// "Completing an anime I had not started asks when I finished it"): it
+// completes an entry with no episode watched and no finish date, or an anime
+// that isn't in my list. The one rule for the entry editor and the three
+// progress rows. An edit completes on the backend's own terms
+// (UserAnimeEntryEditService.cs): by choosing Completed, or by a count that
+// reaches the total while the status is left as it was.
+export function asksWhenFinished(
+  anime: { totalEpisodes: number | null; airingStatus: string | null; episodesAired: number | null },
+  entry: Pick<UserAnimeEntryDto, 'status' | 'episodesWatched' | 'completedAt'> | null,
+  edited: { status: WatchStatus; episodesWatched: number },
+): boolean {
+  if (entry && (entry.status === 'Completed' || entry.episodesWatched > 0 || entry.completedAt !== null)) return false
+  const { totalEpisodes, airingStatus, episodesAired } = anime
+  const canComplete =
+    totalEpisodes !== null &&
+    hasAiredEpisodes(airingStatus, episodesAired) &&
+    everythingHasAired(airingStatus, totalEpisodes, episodesAired)
+  const reachesTotal = edited.status === (entry?.status ?? 'PlanToWatch') && edited.episodesWatched === totalEpisodes
+  return canComplete && (edited.status === 'Completed' || reachesTotal)
+}
+
+export type FinishAnswer = 'today' | 'date' | 'unknown'
+
+// What the answered edit sends (add-time-zone-setting-and-fix-dates design
+// D10). Today sends it as it stands, and the server fills the day in. The other
+// two choose Completed and leave a typed count out: it would be logged as
+// episodes watched today, and would fill in today as the start date. A rewatch
+// typed to its end counts as one either way.
+export function withFinishAnswer(
+  edit: UserAnimeEntryEditRequest,
+  answer: FinishAnswer,
+  date: string,
+  statusBefore: WatchStatus,
+): UserAnimeEntryEditRequest {
+  if (answer === 'today') return edit
+  return {
+    ...edit,
+    status: 'Completed',
+    episodesWatched: undefined,
+    completedAt: answer === 'date' ? date : null,
+    countsAsRewatch: edit.countsAsRewatch ?? (statusBefore === 'Rewatching' ? true : undefined),
+  }
 }
 
 // Compact airing-status labels for the My list Plan-to-watch badge. The

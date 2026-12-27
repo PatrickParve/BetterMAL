@@ -8,6 +8,7 @@ using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using AnimeTracker.Api.Tests.Services.AppVersion;
 using AnimeTracker.Api.Tests.Services.Scheduling;
+using AnimeTracker.Api.Tests.Services.Sync;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -335,6 +336,33 @@ public class UserAnimeEntryEditServiceDateTests
             1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CompletedAt = null });
 
         await AssertCompletedInFullWithNoDatesAsync(db, result, ActivityChangeType.Completed);
+    }
+
+    // Both dates have to be in the request, as empty fields: MyAnimeList keeps a date it isn't sent.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(WatchStatus.PlanToWatch)]
+    [InlineData(WatchStatus.Rewatching)]
+    public async Task IDontKnowSendsMyAnimeListBothDatesEmpty(WatchStatus? statusBefore)
+    {
+        using var db = CreateDb();
+        if (statusBefore is { } status)
+            await SeedAsync(db, 1, status: status, episodesWatched: 0);
+        else
+            db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1", TotalEpisodes = 24, AiringStatus = "finished_airing" });
+        await db.SaveChangesAsync();
+
+        await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CompletedAt = null });
+
+        var malClient = new FakeHeldChangeMalClient();
+        await new EntryPushService(db, malClient, new FakeEntrySyncScheduler(), NullLogger<EntryPushService>.Instance).PushIfPendingAsync(1);
+
+        var sent = Assert.Single(malClient.Updates).ToFormFields().ToDictionary();
+        Assert.Equal("completed", sent["status"]);
+        Assert.Equal("24", sent["num_watched_episodes"]);
+        Assert.Equal("", sent["start_date"]);
+        Assert.Equal("", sent["finish_date"]);
     }
 
     private static async Task AssertCompletedInFullWithNoDatesAsync(

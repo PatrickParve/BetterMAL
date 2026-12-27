@@ -31,6 +31,12 @@
   max-width: 640px;
 }
 
+/* The box that asks when I finished an anime (FinishDateOverlay): it holds one
+   question, so it is no wider than its three answers need. */
+.modal--finish-date {
+  max-width: 340px;
+}
+
 /* The Score history overlay: 640px with its border and padding, and closer padding on
    a phone, where the graph needs the width. */
 .modal--score-history {

@@ -1,10 +1,19 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { DateField } from './DateField.tsx'
+import { FinishDateQuestion, type FinishDateQuestionHandle } from './FinishDateQuestion.tsx'
 import { Modal } from './Modal.tsx'
 import { ApiError, deleteEntry, updateEntry } from '../api/client.ts'
 import type { EntryEditorTarget, UserAnimeEntryDto, UserAnimeEntryEditRequest, WatchStatus } from '../api/types.ts'
 import { useAnimeRank } from '../context/AnimeRankContext.tsx'
-import { episodeCeiling, hasAiredEpisodes, isHandOrderable } from '../utils/anime.ts'
+import {
+  asksWhenFinished,
+  episodeCeiling,
+  everythingHasAired,
+  hasAiredEpisodes,
+  isHandOrderable,
+  withFinishAnswer,
+  type FinishAnswer,
+} from '../utils/anime.ts'
 import './EntryEditorOverlay.css'
 
 const STATUS_OPTIONS: { value: WatchStatus; label: string }[] = [
@@ -15,15 +24,6 @@ const STATUS_OPTIONS: { value: WatchStatus; label: string }[] = [
   { value: 'Completed', label: 'Completed' },
   { value: 'Dropped', label: 'Dropped' },
 ]
-
-// Mirrors backend Services/Entries/AiredEpisodeGate.cs EverythingHasAired: a
-// union, not a replacement, of MAL's own airing status with the aired-so-far
-// count reaching the total — a stale "currently airing" status is overruled
-// by airing data that has already run to the total, while an anime with
-// incomplete AniList rows still falls back to the status arm.
-function everythingHasAired(airingStatus: string | null, totalEpisodes: number | null, episodesAired: number | null): boolean {
-  return airingStatus !== 'currently_airing' || (totalEpisodes !== null && episodesAired !== null && episodesAired >= totalEpisodes)
-}
 
 // design.md D0: Rewatching is reachable only for an anime that has aired in
 // full, and only for an entry with durable evidence of having finished it at
@@ -79,6 +79,11 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // to not counting, since an abandoned rewatch is the situation that produces
   // this transition (design.md D2).
   const [countsAsRewatch, setCountsAsRewatch] = useState(false)
+  // "When did you finish it?" (add-time-zone-setting-and-fix-dates design D10):
+  // the answer given to the question itself. A date answers it from either
+  // place, since the question's date is this form's finish date.
+  const [finishAnswer, setFinishAnswer] = useState<FinishAnswer | null>(null)
+  const questionRef = useRef<FinishDateQuestionHandle>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -108,14 +113,34 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // reaching the total) asks this question — never from any other status.
   const endingRewatchEarly = initialStatus === 'Rewatching' && status === 'Completed'
 
+  const asksFinishDate = asksWhenFinished(target, entry, { status, episodesWatched })
+  const shownAnswer = completedAt ? 'date' : finishAnswer
+  // Taking the completion back takes the answer with it, its date included. A
+  // date entered under Dates stays, as any other date does.
+  if (!asksFinishDate && finishAnswer !== null) {
+    setFinishAnswer(null)
+    setCompletedAt('')
+  }
+
   // anime-ranking: whether the entry as currently shown in the form (not
   // necessarily saved yet) would get a row in the ranking editor — gates the
   // Rank action (list-editing spec, "Ranking an entry from its editor").
   const rankScore = myScore === 0 ? null : myScore
   const canRank = isHandOrderable(rankScore, status, mediaType, hasAired)
 
+  function handleFinishAnswer(answer: FinishAnswer, date: string) {
+    setFinishAnswer(answer)
+    setCompletedAt(date)
+  }
+
+  function handleFinishDateChange(date: string) {
+    setCompletedAt(date)
+    // It takes the place of an earlier answer, so clearing it again leaves none.
+    if (date) setFinishAnswer(null)
+  }
+
   function buildRequest(): UserAnimeEntryEditRequest {
-    return {
+    const request: UserAnimeEntryEditRequest = {
       // Sent whenever the count is being raised, whatever `status` ends up
       // showing — not just when it differs from initialStatus — so that
       // re-picking the original status from the editor suppresses the
@@ -129,16 +154,23 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
       completedAt: completedAt !== initialCompletedAt ? completedAt || null : undefined,
       countsAsRewatch: endingRewatchEarly ? countsAsRewatch : undefined,
     }
+    return asksFinishDate && shownAnswer ? withFinishAnswer(request, shownAnswer, completedAt, initialStatus) : request
+  }
+
+  // What Save and Rank both stop for.
+  function canSave(): boolean {
+    setError(null)
+    if (questionRef.current?.checkAnswered() === false) return false
+    if (startedAt && completedAt && completedAt < startedAt) {
+      setError('Finish date cannot be earlier than start date.')
+      return false
+    }
+    return true
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setError(null)
-
-    if (startedAt && completedAt && completedAt < startedAt) {
-      setError('Finish date cannot be earlier than start date.')
-      return
-    }
+    if (!canSave()) return
 
     setSaving(true)
     try {
@@ -156,12 +188,7 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // on, per "Ranking follows a score just changed" — then opens the ranking
   // editor over this one rather than closing it.
   async function handleRank() {
-    setError(null)
-
-    if (startedAt && completedAt && completedAt < startedAt) {
-      setError('Finish date cannot be earlier than start date.')
-      return
-    }
+    if (!canSave()) return
 
     // Opens on the whole-library ('all') scope — the entry's own media type
     // gates whether Rank is offered at all (canRank above), not which
@@ -262,6 +289,10 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
             </label>
           )}
 
+          {asksFinishDate && (
+            <FinishDateQuestion ref={questionRef} answer={shownAnswer} date={completedAt} onAnswer={handleFinishAnswer} />
+          )}
+
           <label className="entry-editor__field">
             <span>Episodes watched</span>
             <input
@@ -322,7 +353,7 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
             </div>
             <div className="entry-editor__field">
               <span>Finish date</span>
-              <DateField value={completedAt} onChange={setCompletedAt} label="finish date" idPrefix="entry-editor-finish-date" />
+              <DateField value={completedAt} onChange={handleFinishDateChange} label="finish date" idPrefix="entry-editor-finish-date" />
             </div>
           </details>
         </fieldset>

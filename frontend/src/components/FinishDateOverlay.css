@@ -1,0 +1,50 @@
+.finish-date {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.finish-date__title {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.finish-date__fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.finish-date__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.finish-date__buttons button {
+  font: inherit;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+}
+
+.finish-date__buttons button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.finish-date__buttons button.finish-date__save {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.finish-date__buttons button.finish-date__save:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}

@@ -38,6 +38,8 @@ type DateFieldProps = {
   onChange: (next: string) => void
   label?: string
   idPrefix: string
+  /** Leaves out Today and Clear, where the choice beside the field already offers both. */
+  dropdownsOnly?: boolean
 }
 
 // design.md D3: holds { year, month, day } itself rather than deriving them
@@ -45,7 +47,7 @@ type DateFieldProps = {
 // states ('year picked, month not') that map to no date at all, and a purely
 // derived field would throw the user's first pick away the moment it
 // emitted ''. Re-seeds from `value` only when it changes from outside.
-export function DateField({ value, onChange, label, idPrefix }: DateFieldProps) {
+export function DateField({ value, onChange, label, idPrefix, dropdownsOnly }: DateFieldProps) {
   const [parts, setParts] = useState<Parts>(() => parseValue(value))
 
   useEffect(() => {
@@ -148,23 +150,27 @@ export function DateField({ value, onChange, label, idPrefix }: DateFieldProps) 
           </option>
         ))}
       </select>
-      <button
-        type="button"
-        className="date-field__today"
-        aria-label={`Set ${fieldLabel} to today`}
-        onClick={handleToday}
-      >
-        Today
-      </button>
-      <button
-        type="button"
-        className="date-field__clear"
-        aria-label={`Clear ${fieldLabel}`}
-        disabled={isEmpty}
-        onClick={() => commit(EMPTY_PARTS)}
-      >
-        Clear
-      </button>
+      {!dropdownsOnly && (
+        <>
+          <button
+            type="button"
+            className="date-field__today"
+            aria-label={`Set ${fieldLabel} to today`}
+            onClick={handleToday}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            className="date-field__clear"
+            aria-label={`Clear ${fieldLabel}`}
+            disabled={isEmpty}
+            onClick={() => commit(EMPTY_PARTS)}
+          >
+            Clear
+          </button>
+        </>
+      )}
     </div>
   )
 }

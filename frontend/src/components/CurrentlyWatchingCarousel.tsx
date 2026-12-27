@@ -154,6 +154,10 @@ export function CurrentlyWatchingCarousel({ items, onEpisodesWatchedChange, onCo
       // reflects the entry's real status, which the undo below relies on
       // (design D6).
       previousStatus: item.status,
+      completedAt: item.completedAt,
+      totalEpisodes: item.totalEpisodes,
+      airingStatus: item.airingStatus,
+      episodesAired: item.episodesAired,
       currentScore: item.myScore,
       // CurrentlyWatchingItemDto carries no media type — the completion
       // prompt's save-and-rank action stays hidden for a Music/CM/PV entry

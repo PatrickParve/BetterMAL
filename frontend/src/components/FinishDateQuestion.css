@@ -1,0 +1,108 @@
+/* Laid out as the entry editor's fields are (label over control, the same text
+   size and control height), since that is where it sits among them. */
+.finish-question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* The answers joined into one control, the look of the search page's mode switch
+   (.search-mode-switch): a rule between them, the chosen one filled with the
+   accent tint, a hovered one tinted neutrally so it never looks chosen, and the
+   focus ring drawn inside, since the rounded corners clip anything outside. */
+.finish-question__answers {
+  display: flex;
+  height: var(--entry-editor-control-height, 38px);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  outline: none;
+}
+
+.finish-question__answers:hover {
+  border-color: var(--accent-border);
+}
+
+.finish-question__answer {
+  position: relative;
+  flex: 1 1 auto;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.finish-question__answer:first-child {
+  border-left: none;
+}
+
+/* The radio button lies unseen over its whole answer. */
+.finish-question__answer input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.finish-question__answer:hover {
+  background: var(--code-bg);
+  color: var(--text-h);
+}
+
+.finish-question__answer:has(:checked) {
+  background: var(--accent-bg);
+  color: var(--text-h);
+}
+
+.finish-question__answer:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Forced colours drop the tint, so the chosen answer takes the selection colours,
+   as the search page's mode does. */
+@media (forced-colors: active) {
+  .finish-question__answer:has(:checked) {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+.finish-question select {
+  box-sizing: border-box;
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+}
+
+/* Year, month and day fill the width of the answers above them. The class is
+   doubled to outrank DateField.css, which sizes the parts to their content. */
+.finish-question .date-field {
+  margin-top: 4px;
+}
+
+.finish-question .date-field__part.date-field__part {
+  flex: 1 1 0;
+}
+
+/* Save was pressed without an answer: the app's error colour on the question and
+   on what is still missing, the choice or the date. */
+.finish-question--missed .finish-question__label {
+  color: #e5484d;
+}
+
+.finish-question--missed .finish-question__answers:not(:has(:checked)),
+.finish-question--missed .date-field__part {
+  border-color: #e5484d;
+}

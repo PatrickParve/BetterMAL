@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import type { IncrementTarget, UserAnimeEntryDto } from '../api/types.ts'
+import type { IncrementTarget, UserAnimeEntryDto, UserAnimeEntryEditRequest } from '../api/types.ts'
 import { ApiError, updateEntry } from '../api/client.ts'
 import { CompletionScoreOverlay } from '../components/CompletionScoreOverlay.tsx'
+import { FinishDateOverlay } from '../components/FinishDateOverlay.tsx'
+import { asksWhenFinished, withFinishAnswer, type FinishAnswer } from '../utils/anime.ts'
 import { useActionFailure } from './ActionFailureContext.tsx'
 
 type PromptState = {
@@ -17,6 +19,12 @@ type PromptState = {
   onClosed: (saved: UserAnimeEntryDto | null) => void
 }
 
+type QuestionState = {
+  target: IncrementTarget
+  onAnswer: (answer: FinishAnswer, date: string) => void
+  onClose: () => void
+}
+
 type CompletionPromptContextValue = {
   increment: (target: IncrementTarget) => Promise<void>
   setEpisodesWatched: (target: IncrementTarget, value: number) => Promise<void>
@@ -28,18 +36,21 @@ const CompletionPromptContext = createContext<CompletionPromptContextValue | nul
 // EntryEditorContext. Both the "+" button and the inline episode-count edit
 // route through here — via useEpisodeIncrement() or useSetEpisodesWatched()
 // — instead of calling updateEntry directly, so the completion prompt can't
-// be forgotten at a new call site.
+// be forgotten at a new call site. A typed count also asks "When did you finish
+// it?" here first, where it has to (add-time-zone-setting-and-fix-dates design
+// D10).
 export function CompletionPromptProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<PromptState | null>(null)
+  const [question, setQuestion] = useState<QuestionState | null>(null)
   const reportFailure = useActionFailure()
 
   // Closes over reportFailure alongside setPrompt; both are stable for the
   // life of the app (reportFailure via ActionFailureProvider's own stable
   // useCallback chain), so this identity still never changes.
-  const setEpisodesWatched = useCallback(async (target: IncrementTarget, value: number) => {
+  const save = useCallback(async (target: IncrementTarget, edit: UserAnimeEntryEditRequest) => {
     let saved: UserAnimeEntryDto
     try {
-      saved = await updateEntry(target.animeId, { ...target.extraEdit, episodesWatched: value })
+      saved = await updateEntry(target.animeId, { ...target.extraEdit, ...edit })
     } catch (err) {
       // Leave the count as-is; the notice is what accounts for it
       // (action-failure-notices: "The system SHALL NOT silently roll an
@@ -90,10 +101,35 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     })
   }, [reportFailure])
 
+  // Never asks, though "+" also takes a film from 0 to its total: watching the
+  // last episode now is what it says.
   const increment = useCallback(
-    (target: IncrementTarget) => setEpisodesWatched(target, target.episodesWatched + 1),
-    [setEpisodesWatched],
+    (target: IncrementTarget) => save(target, { episodesWatched: target.episodesWatched + 1 }),
+    [save],
   )
+
+  // The row stays locked until this settles, so closing the question settles it
+  // too, with nothing saved.
+  const setEpisodesWatched = useCallback(async (target: IncrementTarget, value: number) => {
+    const edit = { episodesWatched: value }
+    const entry = { status: target.previousStatus, episodesWatched: target.episodesWatched, completedAt: target.completedAt }
+    if (!asksWhenFinished(target, entry, { status: target.previousStatus, episodesWatched: value })) return save(target, edit)
+
+    const answered = await new Promise<UserAnimeEntryEditRequest | null>((resolve) =>
+      setQuestion({
+        target,
+        onAnswer: (answer, date) => resolve(withFinishAnswer(edit, answer, date, target.previousStatus)),
+        onClose: () => {
+          setQuestion(null)
+          resolve(null)
+        },
+      }),
+    )
+    if (answered === null) return
+    await save(target, answered)
+    // Not another row's, opened since this one was closed while it was saving.
+    setQuestion((shown) => (shown?.target === target ? null : shown))
+  }, [save])
 
   function handleClose(saved: UserAnimeEntryDto | null) {
     const onClosed = prompt?.onClosed
@@ -106,6 +142,9 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
   return (
     <CompletionPromptContext.Provider value={value}>
       {children}
+      {question && (
+        <FinishDateOverlay animeTitle={question.target.animeTitle} onAnswer={question.onAnswer} onClose={question.onClose} />
+      )}
       {prompt && (
         <CompletionScoreOverlay
           key={prompt.animeId}

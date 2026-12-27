@@ -473,6 +473,10 @@ export function AnimeDetailPage() {
       pictureUrl: detail!.pictureUrl,
       episodesWatched: entry.episodesWatched,
       previousStatus: entry.status,
+      completedAt: entry.completedAt,
+      totalEpisodes: detail!.totalEpisodes,
+      airingStatus: detail!.airingStatus,
+      episodesAired: detail!.episodesAired,
       currentScore: entry.myScore,
       mediaType: detail!.mediaType,
       onSaved: (saved) =>
