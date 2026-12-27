@@ -276,6 +276,50 @@ public class ActivityLogRepositoryTests
         Assert.Null(await ((IActivityLogRepository)new WholeLogOnly([])).GetFirstTimestampAsync());
     }
 
+    // --- What I watched is counted from ----------------------------------------------------------
+
+    [Fact]
+    public async Task WatchRecordsAreTheCountsCompletionsRemovalsAndMovesToRewatchingOfEveryAnimeOldestFirst()
+    {
+        using var db = await SeedRewatchLogAsync();
+
+        var rows = await new ActivityLogRepository(db).GetWatchRecordsAsync();
+
+        // 3 is a count change, 13 a completion, 17 a removal, and 6, 9, 5 and 11 moves to
+        // Rewatching. Every other kind is left out, a status change to anything else included.
+        Assert.Equal([3, 6, 9, 5, 13, 17, 11], rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task WatchRecordsSharingATimestampComeById()
+    {
+        // Each day is read from its first record to its last, so the order within one instant is fixed.
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1" });
+        var at = new DateTimeOffset(2026, 1, 5, 12, 0, 0, TimeSpan.Zero);
+        db.ActivityLogs.AddRange(
+            new ActivityLog { Id = 3, AnimeId = 1, Timestamp = at, ChangeType = ActivityChangeType.Completed, ChangeDetail = "Completed" },
+            new ActivityLog { Id = 1, AnimeId = 1, Timestamp = at, ChangeType = ActivityChangeType.EpisodeIncremented, ChangeDetail = "Episode 3" },
+            new ActivityLog { Id = 2, AnimeId = 1, Timestamp = at, ChangeType = ActivityChangeType.EpisodeIncremented, ChangeDetail = "Episode 6" },
+            new ActivityLog { Id = 4, AnimeId = 1, Timestamp = at.AddMinutes(-1), ChangeType = ActivityChangeType.Removed });
+        await db.SaveChangesAsync();
+
+        var rows = await new ActivityLogRepository(db).GetWatchRecordsAsync();
+
+        Assert.Equal([4, 1, 2, 3], rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task ADoubleThatHandsOutTheWholeLogAnswersTheWatchReadAsTheRepositoryDoes()
+    {
+        using var db = await SeedRewatchLogAsync();
+        IActivityLogRepository wholeLog = new WholeLogOnly(RewatchLog().OrderBy(l => l.Timestamp).ThenBy(l => l.Id).ToList());
+
+        Assert.Equal(
+            (await new ActivityLogRepository(db).GetWatchRecordsAsync()).Select(r => r.Id),
+            (await wholeLog.GetWatchRecordsAsync()).Select(r => r.Id));
+    }
+
     private sealed class WholeLogOnly(List<ActivityLog> oldestFirst) : IActivityLogRepository
     {
         public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => Task.FromResult(oldestFirst);

@@ -38,6 +38,20 @@ public interface IActivityLogRepository
     /// does that reduction.</summary>
     Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default);
 
+    /// <summary>The records that what I watched is counted from (<see
+    /// cref="AnimeTracker.Api.Services.Watching.WatchedEpisodes"/>), oldest first (Timestamp,
+    /// then Id): every change of an episode count, every completion and removal, and every move
+    /// to Rewatching. No range: the whole log, whatever period is asked about, because a later
+    /// day can take back an earlier one's episodes. The default implementation is as <see
+    /// cref="GetFirstTimestampAsync"/>'s.</summary>
+    async Task<List<ActivityLog>> GetWatchRecordsAsync(CancellationToken ct = default) =>
+        (await GetAllOldestFirstAsync(ct))
+            .Where(l => l.ChangeType is ActivityChangeType.EpisodeIncremented
+                    or ActivityChangeType.Completed
+                    or ActivityChangeType.Removed
+                || ActivityDetail.MovesToRewatching(l))
+            .ToList();
+
     /// <summary>Every record, oldest first: <see cref="GetRecentAsync"/> and
     /// <see cref="GetAllAsync"/>'s <c>(Timestamp, Id)</c> descending order,
     /// reversed. That order is what lets an import reproduce each save's
