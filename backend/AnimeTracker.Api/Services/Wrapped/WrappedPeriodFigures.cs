@@ -1,5 +1,4 @@
 using AnimeTracker.Api.Models;
-using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Series;
@@ -15,9 +14,8 @@ internal sealed record WrappedSeriesTime(
     int Id, string Title, string? EnglishTitle, long Seconds, int Episodes, List<int> AnimeIds);
 
 /// <summary>What the parts of a year's story share in working out a period
-/// (redesign-wrapped-data design.md D4): an anime's time, the top series, my ranking's order
-/// and which rewatches began. Pure, like <see cref="WrappedStoryFacts"/> and <see
-/// cref="WrappedStoryPicks"/>.</summary>
+/// (redesign-wrapped-data design.md D4): an anime's time, the top series and my ranking's
+/// order. Pure, like <see cref="WrappedStoryFacts"/> and <see cref="WrappedStoryPicks"/>.</summary>
 internal static class WrappedPeriodFigures
 {
     /// <summary>A longest streak is told from this many days on.</summary>
@@ -63,12 +61,4 @@ internal static class WrappedPeriodFigures
             .OrderBy(e => GroupRanking.RankKey(snapshot, e.AnimeId))
             .ThenBy(e => e.Anime.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.AnimeId);
-
-    /// <summary>The anime the given log rows move to Rewatching. "Rewatching -> Completed"
-    /// is never logged, so the start of a rewatch is its only dated signal.</summary>
-    public static HashSet<int> RewatchStartIds(IEnumerable<ActivityLog> logRows) =>
-        logRows
-            .Where(ActivityDetail.MovesToRewatching)
-            .Select(row => row.AnimeId)
-            .ToHashSet();
 }

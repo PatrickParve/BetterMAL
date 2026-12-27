@@ -351,13 +351,14 @@ public class WrappedStoryPicksTests
 
     private static readonly DateTimeOffset LogBegan = On(2026, 7, 9);
 
-    // An anime scored 9, moved to Rewatching on the given day of 2026 and all watched again
-    // the day after.
+    // An anime scored 9, moved to Rewatching on the given day of 2026 and watched to its end
+    // again the day after.
     private static List<ActivityLog> WatchedAgain(int animeId, int month, int day) =>
     [
         StatusChange(animeId, On(2026, month, day), "Completed -> Rewatching"),
         Episodes(animeId, On(2026, month, day), 12, 0),
         Episodes(animeId, On(2026, month, day + 1), 0, 12),
+        Completion(animeId, On(2026, month, day + 1)),
     ];
 
     [Fact]
@@ -474,7 +475,7 @@ public class WrappedStoryPicksTests
     }
 
     [Fact]
-    public async Task AFirstRewatchStillUnderWayHasNoNumberAndOneNeverBegunIsNone()
+    public async Task ARewatchIHaveNotFinishedIsNone()
     {
         var picks = await PicksAsync(
             [
@@ -482,14 +483,57 @@ public class WrappedStoryPicksTests
                 Entry(Anime(1), 9, WatchStatus.Rewatching, new DateOnly(2026, 3, 1), episodesWatched: 2),
                 // Moved to Rewatching with nothing watched since: the period doesn't hold it.
                 Entry(Anime(2), 9, WatchStatus.Rewatching, new DateOnly(2020, 3, 1), episodesWatched: 0),
+                // Backed out of after 2 episodes.
+                Entry(Anime(3), 9, WatchStatus.Completed, new DateOnly(2020, 3, 1)),
+                // Set back to Completed a month later, with nothing watched. It is in the period
+                // for its first watch.
+                Entry(Anime(4), 9, WatchStatus.Completed, new DateOnly(2026, 3, 1)),
             ],
             [
                 StatusChange(1, On(2026, 10, 1), "Completed -> Rewatching"), Episodes(1, On(2026, 10, 1), 12, 0),
                 Episodes(1, On(2026, 10, 2), 0, 2),
                 StatusChange(2, On(2026, 11, 30), "Completed -> Rewatching"), Episodes(2, On(2026, 11, 30), 12, 0),
+                StatusChange(3, On(2026, 8, 1), "Completed -> Rewatching"),
+                Episodes(3, On(2026, 8, 2), 0, 2),
+                StatusChange(3, On(2026, 8, 3), "Rewatching -> Completed"),
+                StatusChange(4, On(2026, 8, 1), "Completed -> Rewatching"),
+                Completion(4, On(2026, 9, 1)),
             ]);
 
-        Assert.Equal([new(1, null)], picks.Rewatched!.Anime);
+        Assert.Null(picks.Rewatched);
+    }
+
+    [Fact]
+    public async Task ARewatchBegunInOneYearAndFinishedInTheNextIsTheNextOnes()
+    {
+        List<UserAnimeEntry> entries = [TopShow(), Entry(Anime(1), 9, WatchStatus.Completed, new DateOnly(2020, 3, 1))];
+        List<ActivityLog> log =
+        [
+            StatusChange(1, On(2027, 12, 10), "Completed -> Rewatching"),
+            Episodes(1, On(2027, 12, 11), 0, 11),
+            Episodes(1, On(2028, 1, 5), 11, 12), Completion(1, On(2028, 1, 5), "Completed from Rewatching"),
+            CountSet(1, On(2028, 1, 5), 1),
+        ];
+
+        Assert.Null((await PicksAsync(entries, log, year: 2027)).Rewatched);
+        Assert.Equal([new(1, null)], (await PicksAsync(entries, log, year: 2028)).Rewatched!.Anime);
+    }
+
+    [Theory]
+    // Eleven in the evening of the 2026 period's last day here, and an hour later the next.
+    [InlineData(21, 2026)]
+    [InlineData(22, 2027)]
+    public async Task ARewatchIsOfThePeriodItsLastDayHereIsIn(int hourUtc, int year)
+    {
+        List<UserAnimeEntry> entries = [TopShow(), Entry(Anime(1), 9, WatchStatus.Completed, new DateOnly(2020, 3, 1))];
+        List<ActivityLog> log =
+        [
+            StatusChange(1, On(2026, 12, 19, 8), "Completed -> Rewatching"),
+            Episodes(1, On(2026, 12, 19, hourUtc), 0, 12), Completion(1, On(2026, 12, 19, hourUtc)),
+        ];
+
+        foreach (var asked in new[] { 2026, 2027 })
+            Assert.Equal(asked == year, (await PicksAsync(entries, log, year: asked)).Rewatched is not null);
     }
 
     [Fact]

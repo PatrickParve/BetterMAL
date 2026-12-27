@@ -1,6 +1,5 @@
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
-using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Wrapped;
@@ -38,9 +37,6 @@ public class RecapWatchedPeriodTests
     private static List<int> Ids(RecapDto recap) => recap.Items.Select(i => i.AnimeId).Order().ToList();
 
     private static int DayEpisodes(RecapDto recap) => recap.Highlights.WatchingDays?.Days.Sum(d => d.Episodes) ?? 0;
-
-    private static ActivityLog Completion(int animeId, DateTimeOffset at) =>
-        new() { AnimeId = animeId, Timestamp = at, ChangeType = ActivityChangeType.Completed, ChangeDetail = ActivityDetail.Completed };
 
     // A 12-episode anime moved to Rewatching in September and watched to its end again.
     private static List<ActivityLog> Rewatch(int animeId, int year) =>
@@ -356,6 +352,160 @@ public class RecapWatchedPeriodTests
         Assert.Equal(10, before.Stats.EpisodesWatched);
         Assert.Equal([1], Ids(after));
         Assert.Equal(0, after.Stats.EpisodesWatched);
+    }
+
+    // --- Larger steps, and episodes filled in with a finish date ---
+
+    [Fact]
+    public async Task ABigStepToTheEndCountsWholeInTheYearAndItsLastEpisodeOnTheDay()
+    {
+        List<UserAnimeEntry> entries = [Entry(Anime(1, totalEpisodes: 201), completedAt: new DateOnly(2027, 1, 5))];
+        List<ActivityLog> log = [Episodes(1, On(2027, 1, 5), 138, 201), Completion(1, On(2027, 1, 5), "Completed from OnHold")];
+
+        var recap = await RecapAsync(RecapPeriod.Yearly(2027), entries, log);
+        var story = await FactsAsync(entries, log, year: 2027);
+
+        Assert.Equal((63, 63 * Episode), (recap.Stats.EpisodesWatched, recap.Stats.TimeSpentSeconds));
+        Assert.Equal(63, story.Hours!.Episodes);
+        var day = Assert.Single(recap.Highlights.WatchingDays!.Days);
+        Assert.Equal((new DateOnly(2027, 1, 5), 1), (day.Date, day.Episodes));
+        Assert.True(Assert.Single(day.Anime).Finished);
+        Assert.Equal(1, recap.Highlights.BiggestDay!.Episodes);
+    }
+
+    [Theory]
+    [InlineData(52, 0)] // over the day's limit: the finish date counts it whole
+    [InlineData(24, 24)] // within it: the log does
+    public async Task CompletedFrom0ItCountsOnceWhicheverHoldsIt(int episodes, int onTheDay)
+    {
+        List<UserAnimeEntry> entries = [Entry(Anime(1, totalEpisodes: episodes), completedAt: new DateOnly(2027, 1, 5))];
+        List<ActivityLog> log = [Episodes(1, On(2027, 1, 5), 0, episodes), Completion(1, On(2027, 1, 5), "Completed from PlanToWatch")];
+
+        var recap = await RecapAsync(RecapPeriod.Yearly(2027), entries, log);
+
+        Assert.Equal((episodes, onTheDay), (recap.Stats.EpisodesWatched, DayEpisodes(recap)));
+    }
+
+    [Fact]
+    public async Task AnAnimeAddedWhereIWasCountsFromItsNextEpisode()
+    {
+        var recap = await RecapAsync(
+            RecapPeriod.Yearly(2027),
+            [Entry(Anime(1, totalEpisodes: 201), status: WatchStatus.Watching, episodesWatched: 139)],
+            [Episodes(1, On(2027, 1, 5), 0, 138), Episodes(1, On(2027, 1, 12), 138, 139)]);
+
+        Assert.Equal((1, 1), (recap.Stats.EpisodesWatched, DayEpisodes(recap)));
+    }
+
+    [Fact]
+    public async Task AWholeRewatchInOneStepCountsInTheYearBesideTheFirstWatch()
+    {
+        List<UserAnimeEntry> entries =
+            [Entry(Anime(1, totalEpisodes: 201), completedAt: new DateOnly(2027, 1, 2), rewatchCount: 1)];
+        var recap = await RecapAsync(
+            RecapPeriod.Yearly(2027),
+            entries,
+            [
+                StatusChange(1, On(2027, 3, 1), "Completed -> Rewatching"),
+                Episodes(1, On(2027, 3, 2), 0, 201), Completion(1, On(2027, 3, 2), "Completed from Rewatching"),
+                CountSet(1, On(2027, 3, 2), 1),
+            ]);
+
+        Assert.Equal((201 + 201, 1), (recap.Stats.EpisodesWatched, DayEpisodes(recap)));
+    }
+
+    [Fact]
+    public async Task AYearWhoseOnlyStepWasHeldBackHasARecapAndAWrappedButNoCalendar()
+    {
+        List<UserAnimeEntry> entries =
+            [Entry(Anime(1, totalEpisodes: 201), status: WatchStatus.Watching, episodesWatched: 190)];
+        List<ActivityLog> log = [Episodes(1, On(2027, 1, 5), 138, 190)];
+
+        var recap = await RecapAsync(RecapPeriod.Yearly(2027), entries, log);
+        var story = await FactsAsync(entries, log, year: 2027);
+
+        Assert.Equal((2027, 1), Assert.Single((await AvailabilityAsync(entries, log)).Years.Select(y => (y.Year, y.WatchedCount))));
+        Assert.Equal([new WrappedYearDto(2027, 1)], await WrappedYearsAsync(entries, log));
+        Assert.Equal([1], Ids(recap));
+        Assert.Equal(52, recap.Stats.EpisodesWatched);
+        Assert.Equal(52, story.Hours!.Episodes);
+        Assert.Null(recap.Highlights.WatchingDays);
+        Assert.Null(recap.Highlights.BiggestDay);
+        Assert.Null(story.WatchingDays);
+        Assert.Empty(await CalendarDaysAsync(entries, log));
+    }
+
+    [Fact]
+    public async Task FinishedEarlierInTheYearTheEpisodesFilledInCountOnNoDay()
+    {
+        var recap = await RecapAsync(
+            RecapPeriod.Yearly(2027),
+            [Entry(Anime(1), completedAt: new DateOnly(2027, 2, 10))],
+            [
+                Episodes(1, On(2027, 1, 5), 0, 5),
+                Episodes(1, On(2027, 3, 1), 5, 12), Completion(1, On(2027, 3, 1), "Completed from Watching"),
+                FinishDate(1, On(2027, 3, 1), "2027-02-10"),
+            ]);
+
+        Assert.Equal(12, recap.Stats.EpisodesWatched);
+        Assert.Equal([(new DateOnly(2027, 1, 5), 5)], recap.Highlights.WatchingDays!.Days.Select(d => (d.Date, d.Episodes)));
+    }
+
+    [Theory]
+    [InlineData(null, 5, 7)] // 28 December, which is in the 2027 Wrapped
+    [InlineData("2026-12-10", 12, 0)] // corrected to a day in the 2026 one
+    public async Task FinishedLastYearTheEpisodesFilledInAreInTheYearsOfTheFinishDate(string? corrected, int in2026, int in2027)
+    {
+        List<UserAnimeEntry> entries = [Entry(Anime(1), completedAt: DateOnly.Parse(corrected ?? "2026-12-28"))];
+        List<ActivityLog> log =
+        [
+            Episodes(1, On(2026, 12, 1), 0, 5),
+            Episodes(1, On(2027, 1, 5), 5, 12), Completion(1, On(2027, 1, 5), "Completed from Watching"),
+            FinishDate(1, On(2027, 1, 5), "2026-12-28"),
+            .. corrected is null ? Array.Empty<ActivityLog>() : [FinishDate(1, On(2027, 1, 6), corrected)],
+        ];
+
+        var before = await RecapAsync(RecapPeriod.Yearly(2026), entries, log);
+        var after = await RecapAsync(RecapPeriod.Yearly(2027), entries, log);
+
+        Assert.Equal(12, before.Stats.EpisodesWatched);
+        Assert.Empty(after.Items);
+        Assert.Equal(in2026, (await FactsAsync(entries, log)).Hours!.Episodes);
+        Assert.Equal(in2027, (await FactsAsync(entries, log, year: 2027)).Hours?.Episodes ?? 0);
+        Assert.Equal([new DateOnly(2026, 12, 1)], await CalendarDaysAsync(entries, log));
+    }
+
+    [Fact]
+    public async Task CompletedFrom0WithAnOlderFinishDateItCountsInThatYearAlone()
+    {
+        List<UserAnimeEntry> entries = [Entry(Anime(1), completedAt: new DateOnly(2019, 5, 3))];
+        List<ActivityLog> log =
+        [
+            Episodes(1, On(2027, 1, 5), 0, 12), Completion(1, On(2027, 1, 5), "Completed from PlanToWatch"),
+            FinishDate(1, On(2027, 1, 5), "2019-05-03"),
+        ];
+
+        Assert.Equal(12, (await RecapAsync(RecapPeriod.Yearly(2019), entries, log)).Stats.EpisodesWatched);
+        Assert.Empty((await RecapAsync(RecapPeriod.Yearly(2027), entries, log)).Items);
+        Assert.Equal([2019], (await AvailabilityAsync(entries, log)).Years.Select(y => y.Year));
+        Assert.Empty(await CalendarDaysAsync(entries, log));
+    }
+
+    [Fact]
+    public async Task ARewatchFilledInWithAFinishDateCountsOnItBesideTheFirstWatch()
+    {
+        List<ActivityLog> log =
+        [
+            StatusChange(1, On(2027, 1, 4), "Completed -> Rewatching"),
+            Episodes(1, On(2027, 3, 1), 0, 12), Completion(1, On(2027, 3, 1), "Completed from Rewatching"),
+            FinishDate(1, On(2027, 3, 1), "2027-02-10"), CountSet(1, On(2027, 3, 1), 1),
+        ];
+        List<UserAnimeEntry> entries = [Entry(Anime(1), completedAt: new DateOnly(2027, 2, 10), rewatchCount: 1)];
+
+        // As many whether the log has the first watch or not.
+        Assert.Equal(24, (await RecapAsync(RecapPeriod.Yearly(2027), entries, log)).Stats.EpisodesWatched);
+        Assert.Equal(24, (await RecapAsync(
+            RecapPeriod.Yearly(2027), entries, [Episodes(1, On(2027, 1, 2), 0, 12), .. log])).Stats.EpisodesWatched);
     }
 
     // --- Films ---

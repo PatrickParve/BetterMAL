@@ -1,5 +1,4 @@
 using AnimeTracker.Api.Models;
-using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Taste;
 using AnimeTracker.Api.Services.Wrapped;
 using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
@@ -170,7 +169,7 @@ public class WrappedStoryFactsTests
                 Entry(Anime(7), 8, WatchStatus.OnHold, day),
                 Entry(Anime(8), 8, WatchStatus.PlanToWatch, day, episodesWatched: 0),
             ],
-            [Episodes(4, On(2026, 3, 10), 0, 12), Episodes(5, On(2026, 3, 10), 0, 12), Episodes(6, On(2026, 3, 10), 0, 12)]);
+            [Episodes(4, On(2026, 3, 10), 0, 12), Episodes(5, On(2026, 3, 10), 0, 12), Episodes(6, On(2026, 3, 11), 0, 12)]);
 
         Assert.Equal([1, 2, 3, 4, 5, 6, 7], facts.ByTime.Select(t => t.AnimeId).Order());
         // The one with an episode logged that day stands after those with none.
@@ -252,9 +251,6 @@ public class WrappedStoryFactsTests
         Assert.Equal([first, past.AddSeconds(-1)], data.LogRows.Select(row => row.Timestamp));
     }
 
-    private static ActivityLog Completion(int animeId, DateTimeOffset at) =>
-        new() { AnimeId = animeId, Timestamp = at, ChangeType = ActivityChangeType.Completed, ChangeDetail = ActivityDetail.Completed };
-
     [Fact]
     public async Task TheBiggestMonthHasTheMostAnimeHoweverLittleTimeTheyTook()
     {
@@ -331,6 +327,44 @@ public class WrappedStoryFactsTests
 
         Assert.Equal(0, facts.Months!.BiggestIndex);
         Assert.Equal(episodes, facts.Months.BiggestEpisodes);
+    }
+
+    [Fact]
+    public async Task TheBiggestMonthHoldsTheEpisodesOfAStepHeldBackAndOfAFinishDateInIt()
+    {
+        var facts = await FactsAsync(
+            [
+                Finished(Anime(1), 8, new DateOnly(2026, 8, 5)),
+                Finished(Anime(2, totalEpisodes: 201), 8, new DateOnly(2026, 8, 20)),
+                Entry(Anime(3), 8, WatchStatus.Completed, new DateOnly(2026, 8, 7)),
+            ],
+            [
+                Episodes(3, On(2026, 7, 20), 0, 5),
+                Episodes(2, On(2026, 8, 20), 138, 201), Completion(2, On(2026, 8, 20), "Completed from OnHold"),
+                // Filled in in September, with a day in August as the finish date.
+                Episodes(3, On(2026, 9, 1), 5, 12), Completion(3, On(2026, 9, 1), "Completed from Watching"),
+                FinishDate(3, On(2026, 9, 1), "2026-08-07"),
+                // No longer on my list.
+                Episodes(98, On(2026, 8, 9), 0, 4),
+            ],
+            logStart: On(2026, 7, 9));
+
+        Assert.Equal(8, facts.Months!.BiggestIndex);
+        Assert.Equal(63 + 7, facts.Months.BiggestEpisodes);
+        // On the days, August has the one that completed anime 2.
+        Assert.Equal([(new DateOnly(2026, 7, 20), 5), (new DateOnly(2026, 8, 20), 1)], facts.WatchingDays!.Days.Select(d => (d.Date, d.Episodes)));
+    }
+
+    [Fact]
+    public async Task AMonthWithNothingOnItsDaysStillGivesTheEpisodesHeldBack()
+    {
+        var facts = await FactsAsync(
+            [Finished(Anime(1), 8, new DateOnly(2026, 8, 5)), Entry(Anime(2), 8, WatchStatus.Watching, episodesWatched: 190)],
+            [Episodes(2, On(2026, 8, 10), 138, 190)],
+            logStart: On(2026, 7, 9));
+
+        Assert.Null(facts.WatchingDays);
+        Assert.Equal(52, facts.Months!.BiggestEpisodes);
     }
 
     [Fact]

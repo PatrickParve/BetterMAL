@@ -861,20 +861,20 @@ public class TasteStatsBuilderTests
     [Fact]
     public void TheBusiestDayWinsWithTheEpisodesOfEveryAnimeThatDay()
     {
-        // 15 September: 20 + 15 + 10 + 6 = 51 episodes across four anime. 3 October holds 30.
+        // 15 September: 12 + 8 + 6 + 3 = 29 episodes across four anime. 3 October holds 28.
         List<UserAnimeEntry> counted = Enumerable.Range(1, 5).Select(i => Entry(i, score: 8)).ToList();
         List<ActivityLog> log =
         [
-            Log(1, NoonUtc(2026, 9, 15), 0, 20), Log(2, NoonUtc(2026, 9, 15), 0, 15),
-            Log(3, NoonUtc(2026, 9, 15), 0, 10), Log(4, NoonUtc(2026, 9, 15), 0, 6),
-            Log(5, NoonUtc(2026, 10, 3), 0, 30),
+            Log(1, NoonUtc(2026, 9, 15), 0, 12), Log(2, NoonUtc(2026, 9, 15), 0, 8),
+            Log(3, NoonUtc(2026, 9, 15), 0, 6), Log(4, NoonUtc(2026, 9, 15), 0, 3),
+            Log(5, NoonUtc(2026, 10, 3), 0, 28),
         ];
 
         var day = BiggestDay(log, counted, NoRanking);
 
         Assert.NotNull(day);
         Assert.Equal(new DateOnly(2026, 9, 15), day.Date);
-        Assert.Equal(51, day.Episodes);
+        Assert.Equal(29, day.Episodes);
         Assert.Equal([1, 2, 3], day.Posters.Select(p => p.AnimeId)); // most episodes that day first, three at most
     }
 
@@ -1350,6 +1350,40 @@ public class TasteStatsBuilderTests
 
         Assert.False(days[0].Anime[0].Finished);
         Assert.True(days[1].Anime[0].Finished);
+    }
+
+    [Fact]
+    public void AStepHeldBackShowsTheLastEpisodeAsFinishingTheAnime()
+    {
+        // Gintama from 138 to its end in one step, which is over the day's limit.
+        var at = NoonUtc(2027, 1, 5);
+        List<UserAnimeEntry> counted = [Entry(1, totalEpisodes: 201)];
+        List<ActivityLog> log =
+        [
+            Log(1, at, 138, 201),
+            new() { AnimeId = 1, Timestamp = at, ChangeType = ActivityChangeType.Completed, ChangeDetail = "Completed from OnHold" },
+        ];
+
+        var days = WatchingDays(log, counted)!;
+
+        var anime = Assert.Single(Assert.Single(days.Days).Anime);
+        Assert.Equal([(201, 201)], RunsOf(anime));
+        Assert.True(anime.Finished);
+        Assert.Equal((1, 1), (anime.Episodes, days.BiggestBinge.Episodes));
+    }
+
+    [Fact]
+    public void AnEpisodeThatIsNotOnItsDayMakesNoWatchingDay()
+    {
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2027, 1, 4), 0, 2), Log(1, NoonUtc(2027, 1, 5), 2, 50), Log(1, NoonUtc(2027, 1, 6), 50, 51)];
+
+        var days = WatchingDays(log, counted)!;
+
+        Assert.Equal([new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 6)], days.Days.Select(d => d.Date));
+        Assert.Equal((2, 1), (days.DaysWatched, days.LongestStreak.Days));
+        // Nothing but the step held back.
+        Assert.Null(WatchingDays([Log(1, NoonUtc(2027, 1, 5), 2, 50)], counted));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using AnimeTracker.Api.Models;
 
 namespace AnimeTracker.Api.Services.Entries;
@@ -16,6 +17,10 @@ public static class ActivityDetail
 
     public const string Completed = "Completed";
 
+    /// <summary>A completion that names the status the anime had before it. One from an earlier
+    /// version of the app is <see cref="Completed"/> alone.</summary>
+    public static string CompletedFrom(WatchStatus from) => $"{Completed} from {from}";
+
     public static string StatusChange(WatchStatus from, WatchStatus to) => $"{from} -> {to}";
 
     /// <summary>How a <see cref="StatusChange"/> to Rewatching ends, whatever the status was
@@ -26,6 +31,13 @@ public static class ActivityDetail
     public static bool MovesToRewatching(ActivityLog row) =>
         row.ChangeType == ActivityChangeType.StatusChanged
         && row.ChangeDetail?.EndsWith(ToRewatching, StringComparison.Ordinal) == true;
+
+    /// <summary>Whether a row of the log takes a rewatch back to Completed unfinished, which is
+    /// the only <see cref="StatusChange"/> to Completed. Every other way there is a
+    /// completion.</summary>
+    public static bool BacksOutOfRewatch(ActivityLog row) =>
+        row.ChangeType == ActivityChangeType.StatusChanged
+        && row.ChangeDetail?.EndsWith($"-> {nameof(WatchStatus.Completed)}", StringComparison.Ordinal) == true;
 
     public static string Score(int? score) => score is { } value ? $"Score {value}" : "Score cleared";
 
@@ -43,7 +55,18 @@ public static class ActivityDetail
 
     public static string StartDate(DateOnly? date) => date is { } value ? $"Start date {value:yyyy-MM-dd}" : "Start date cleared";
 
-    public static string FinishDate(DateOnly? date) => date is { } value ? $"Finish date {value:yyyy-MM-dd}" : "Finish date cleared";
+    private const string FinishDatePrefix = "Finish date ";
+
+    public static string FinishDate(DateOnly? date) => date is { } value ? $"{FinishDatePrefix}{value:yyyy-MM-dd}" : $"{FinishDatePrefix}cleared";
+
+    /// <summary>The date a <see cref="FinishDate"/> detail gives, or null when it was cleared or
+    /// the detail is any other.</summary>
+    public static DateOnly? ParseFinishDate(string? detail) =>
+        detail?.StartsWith(FinishDatePrefix, StringComparison.Ordinal) == true
+        && DateOnly.TryParseExact(
+            detail[FinishDatePrefix.Length..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
 
     public const string Removed = "Removed from list";
 }

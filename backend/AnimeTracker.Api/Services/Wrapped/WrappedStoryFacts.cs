@@ -73,7 +73,7 @@ public sealed record WrappedStoryFacts(
                 : null,
             finished.Count > 0
                 ? MonthsOf(
-                    data.Period, finished, firstFinished[0], lastFinished.FirstOrDefault(), periodTime, watchingDays,
+                    data, finished, firstFinished[0], lastFinished.FirstOrDefault(), periodTime,
                     logStart is { } began ? localTimeConverter.GetLocalDate(began) : null)
                 : null,
             firstFinished,
@@ -131,10 +131,10 @@ public sealed record WrappedStoryFacts(
     }
 
     private static WrappedStoryMonthsDto MonthsOf(
-        RecapPeriod period, List<WrappedStoryFinishDto> finished, WrappedStoryFinishDto first, WrappedStoryFinishDto? last,
-        Dictionary<int, (long Seconds, int Episodes)> periodTime, RecapWatchingDaysDto? watchingDays, DateOnly? logStart)
+        RecapPeriodData data, List<WrappedStoryFinishDto> finished, WrappedStoryFinishDto first, WrappedStoryFinishDto? last,
+        Dictionary<int, (long Seconds, int Episodes)> periodTime, DateOnly? logStart)
     {
-        var (start, end) = period.DateRange;
+        var (start, end) = data.Period.DateRange;
         var finishedInMonth = finished.ToLookup(f => (f.Date.Year, f.Date.Month), f => f.AnimeId);
         var months = new List<WrappedStoryMonthDto>();
         for (var month = new DateOnly(start.Year, start.Month, 1); month <= end; month = month.AddMonths(1))
@@ -148,21 +148,22 @@ public sealed record WrappedStoryFacts(
             .ThenBy(i => i)
             .First();
         return new WrappedStoryMonthsDto(
-            months, biggest, EpisodesIn(months[biggest], start, watchingDays, logStart), first, last);
+            months, biggest, EpisodesIn(months[biggest], data, logStart), first, last);
     }
 
-    // A month's episodes, from the watching days, and only when the log covers all of the
-    // month that lies in the period: a count of half a month would read as the whole one's.
-    private static int? EpisodesIn(
-        WrappedStoryMonthDto month, DateOnly periodStart, RecapWatchingDaysDto? watchingDays, DateOnly? logStart)
+    // A month's episodes, on a day or not, and only when the log covers all of the month that
+    // lies in the period: a count of half a month would read as the whole one's.
+    private static int? EpisodesIn(WrappedStoryMonthDto month, RecapPeriodData data, DateOnly? logStart)
     {
+        var (periodStart, _) = data.Period.DateRange;
         var monthStart = new DateOnly(month.Year, month.Month, 1);
-        if (watchingDays is null || logStart is null || logStart > (monthStart > periodStart ? monthStart : periodStart))
+        if (logStart is null || logStart > (monthStart > periodStart ? monthStart : periodStart))
             return null;
 
-        var episodes = watchingDays.Days
-            .Where(d => d.Date.Year == month.Year && d.Date.Month == month.Month)
-            .Sum(d => d.Episodes);
+        // An anime that has left my list still has its episodes in the log.
+        var includedIds = data.Included.Select(e => e.AnimeId).ToHashSet();
+        var episodes = data.PeriodEpisodes.Count(e =>
+            e.Day.Year == month.Year && e.Day.Month == month.Month && includedIds.Contains(e.AnimeId));
         return episodes > 0 ? episodes : null;
     }
 

@@ -200,15 +200,14 @@ public class ActivityLogRepositoryTests
     // --- What I watched is counted from ----------------------------------------------------------
 
     [Fact]
-    public async Task WatchRecordsAreTheCountsCompletionsRemovalsAndMovesToRewatchingOfEveryAnimeOldestFirst()
+    public async Task WatchRecordsAreEveryKindButScoresAndStartDatesOfEveryAnimeOldestFirst()
     {
         using var db = await SeedRewatchLogAsync();
 
         var rows = await new ActivityLogRepository(db).GetWatchRecordsAsync();
 
-        // 3 is a count change, 13 a completion, 17 a removal, and 6, 9, 5 and 11 moves to
-        // Rewatching. Every other kind is left out, a status change to anything else included.
-        Assert.Equal([3, 6, 9, 5, 13, 17, 11], rows.Select(r => r.Id));
+        // All but 2, a score, and 15, a start date. 4 and 9 are of one instant, and so are 5 and 7.
+        Assert.Equal([1, 3, 6, 4, 9, 5, 7, 8, 10, 13, 14, 16, 17, 11, 12], rows.Select(r => r.Id));
     }
 
     [Fact]

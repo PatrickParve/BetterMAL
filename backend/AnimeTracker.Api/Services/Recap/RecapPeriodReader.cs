@@ -12,8 +12,10 @@ namespace AnimeTracker.Api.Services.Recap;
 /// list read. <c>RankingSnapshot</c> is my whole-list ranking, not one scoped to the
 /// period. <c>LogRows</c> are the period's raw records, oldest first, of the kinds
 /// <see cref="IActivityLogRepository.GetWatchRecordsAsync"/> returns. <c>PeriodEpisodes</c>
-/// are the episodes that count on a day in the period (<see cref="WatchedEpisodes"/>), for
-/// every anime of the log, and <c>WatchedAnimeIds</c> their anime. <c>PeriodFigures</c> is
+/// are the episodes that count for a date in the period (<see cref="WatchedEpisodes"/>), for
+/// every anime of the log, and <c>WatchedAnimeIds</c> their anime.
+/// <c>RewatchFinishedIds</c> are the anime whose log has a rewatch finished in the period
+/// (<see cref="WatchedEpisodes.FinishedRewatches"/>). <c>PeriodFigures</c> is
 /// how many episodes the period holds of each anime under What I watched (<see
 /// cref="RecapPeriodReader.PeriodFigures"/>), and <c>Included</c> the entries the period
 /// holds under <c>Filter</c>.</summary>
@@ -26,6 +28,7 @@ public sealed record RecapPeriodData(
     List<CountedEpisode> PeriodEpisodes,
     Dictionary<int, int> PeriodFigures,
     IReadOnlySet<int> WatchedAnimeIds,
+    IReadOnlySet<int> RewatchFinishedIds,
     List<UserAnimeEntry> Included);
 
 /// <summary>The one place a period's anime are read and selected (add-year-wrapped
@@ -71,17 +74,21 @@ public class RecapPeriodReader(
         // design.md decision 3: an anime with an episode that counts in the period
         // belongs to it, whatever its completion date.
         var watchedAnimeIds = (IReadOnlySet<int>)periodEpisodes.Select(e => e.AnimeId).ToHashSet();
+        var rewatchFinishedIds = watched.FinishedRewatches
+            .Where(r => r.Day >= start && r.Day <= end)
+            .Select(r => r.AnimeId)
+            .ToHashSet();
         var periodFigures = PeriodFigures(wholeList, periodEpisodes, watched, period);
 
         var included = RecapEntrySelector.Select(wholeList, period, effectiveFilter, watchedAnimeIds);
 
         return new RecapPeriodData(
             period, effectiveFilter, wholeList, rankingSnapshot, logRows, periodEpisodes, periodFigures, watchedAnimeIds,
-            included);
+            rewatchFinishedIds, included);
     }
 
     /// <summary>How many episodes a period holds of each anime under What I watched
-    /// (episode-counting): its episodes that count on a day in it, and, where its completion
+    /// (episode-counting): its episodes that count for a date in it, and, where its completion
     /// date falls in it and the log doesn't hold the watch that ended then, that watch whole
     /// (<see cref="WatchMath.FinishDateEpisodes"/>). The two parts add up, and each
     /// watch is in one of them alone, so a range of years holds what its years hold. An anime

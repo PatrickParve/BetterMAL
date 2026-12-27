@@ -47,7 +47,7 @@ public class WrappedStoryPicturesTests
             Finished(Anime(6, mediaType: "movie", totalEpisodes: 1, malScore: 7.2), 7),
             Finished(Anime(7, genres: ["Drama"], malScore: 7.9), 8),
             Entry(Anime(8, airedFrom: new DateOnly(2026, 1, 8), malScore: 7.8), 8, WatchStatus.Completed, new DateOnly(2027, 2, 1)),
-            Entry(Anime(9, malScore: 8.0), 8, WatchStatus.Completed, new DateOnly(2020, 2, 1)),
+            Entry(Anime(9, totalEpisodes: 2, malScore: 8.0), 8, WatchStatus.Completed, new DateOnly(2020, 2, 1)),
             Finished(Anime(10, studios: ["Bones"]), null),
             Finished(Anime(11, studios: ["Bones"]), null),
             Finished(Anime(12, totalEpisodes: 100), null),
@@ -62,6 +62,7 @@ public class WrappedStoryPicturesTests
         [
             Episodes(13, On(2026, 8, 1), 0, 10),
             StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1, 11), 0, 2),
+            Completion(9, On(2026, 9, 1, 11)),
             Episodes(15, On(2026, 10, 1), 0, 1), Episodes(15, On(2026, 10, 2), 1, 2),
         ];
         return (entries, rows, StoredSeries(Member(12, 12, isMainLine: true)));

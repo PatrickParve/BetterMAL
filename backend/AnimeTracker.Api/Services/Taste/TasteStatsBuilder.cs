@@ -395,12 +395,12 @@ public static class TasteStatsBuilder
 
     /// <summary>A period's watching days and the figures read from them (taste-stats
     /// "A period's watching days" and "Watching-day figures"), or null when no episode of
-    /// the counted set's anime counts in the period. The days are built once, so the
+    /// the counted set's anime counts on a day of it. The days are built once, so the
     /// biggest day, the top days and every figure are read from one source and can never
     /// disagree.</summary>
     /// <param name="episodes">The period's episodes that count
-    /// (<see cref="WatchedEpisodes"/>). Which those are, and on which day, is decided
-    /// there, so this only makes days and runs of them.</param>
+    /// (<see cref="WatchedEpisodes"/>). Which those are, and which of them are on their
+    /// day, is decided there, so this only makes days and runs of them.</param>
     public static RecapWatchingDaysDto? WatchingDays(
         IEnumerable<CountedEpisode> episodes, IReadOnlyCollection<UserAnimeEntry> counted,
         AnimeRankingSnapshot rankingSnapshot)
@@ -408,7 +408,7 @@ public static class TasteStatsBuilder
         var countedById = counted.ToDictionary(e => e.AnimeId);
 
         var days = episodes
-            .Where(e => countedById.ContainsKey(e.AnimeId))
+            .Where(e => e.OnDay && countedById.ContainsKey(e.AnimeId))
             .GroupBy(e => e.Day)
             .OrderBy(day => day.Key)
             .Select(day => new RecapWatchingDayDto(

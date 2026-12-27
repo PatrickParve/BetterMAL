@@ -39,11 +39,8 @@ public class ActivityLogRepository(AnimeTrackerDbContext db) : IActivityLogRepos
 
     public Task<List<ActivityLog>> GetWatchRecordsAsync(CancellationToken ct = default) =>
         db.ActivityLogs.AsNoTracking()
-            .Where(l => l.ChangeType == ActivityChangeType.EpisodeIncremented
-                || l.ChangeType == ActivityChangeType.Completed
-                || l.ChangeType == ActivityChangeType.Removed
-                || (l.ChangeType == ActivityChangeType.StatusChanged
-                    && l.ChangeDetail != null && l.ChangeDetail.EndsWith(ActivityDetail.ToRewatching)))
+            .Where(l => l.ChangeType != ActivityChangeType.ScoreChanged
+                && l.ChangeType != ActivityChangeType.StartDateChanged)
             .OrderBy(l => l.Timestamp)
             // See the comment on the same ordering, reversed, in GetRecentAsync.
             .ThenBy(l => l.Id)

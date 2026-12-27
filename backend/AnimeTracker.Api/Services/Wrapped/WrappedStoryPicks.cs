@@ -194,14 +194,14 @@ public sealed record WrappedStoryPicks(
 
     // --- What I rewatched ---
 
-    // The period's anime the log moves to Rewatching in it, or that have a known count.
+    // The period's anime I finished a rewatch of in it, as the log has it, or that have a known
+    // count.
     private static WrappedStoryRewatchedDto? RewatchedIn(RecapPeriodData data, Dictionary<int, int> knownRewatches)
     {
-        var rewatchStarted = WrappedPeriodFigures.RewatchStartIds(data.LogRows);
         var rewatched = WrappedPeriodFigures.InRankOrder(
                 data.Included.Where(e =>
                     e.MyScore >= RewatchedMinimumScore
-                    && (rewatchStarted.Contains(e.AnimeId) || knownRewatches.ContainsKey(e.AnimeId))),
+                    && (data.RewatchFinishedIds.Contains(e.AnimeId) || knownRewatches.ContainsKey(e.AnimeId))),
                 data.RankingSnapshot)
             .Select(e => new WrappedStoryRewatchedAnimeDto(
                 e.AnimeId, knownRewatches.TryGetValue(e.AnimeId, out var times) ? times : null))

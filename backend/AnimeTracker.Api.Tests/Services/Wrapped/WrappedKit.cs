@@ -98,6 +98,23 @@ internal static class WrappedKit
         ChangeDetail = detail,
     };
 
+    /// <summary>A completion, as an earlier version logged it unless told otherwise.</summary>
+    public static ActivityLog Completion(int animeId, DateTimeOffset at, string detail = "Completed") => new()
+    {
+        AnimeId = animeId,
+        Timestamp = at,
+        ChangeType = ActivityChangeType.Completed,
+        ChangeDetail = detail,
+    };
+
+    public static ActivityLog FinishDate(int animeId, DateTimeOffset at, string date) => new()
+    {
+        AnimeId = animeId,
+        Timestamp = at,
+        ChangeType = ActivityChangeType.FinishDateChanged,
+        ChangeDetail = $"Finish date {date}",
+    };
+
     /// <summary>The row a rewatch count leaves when it is set. Watching a rewatch to its end
     /// raises the count too, but leaves none.</summary>
     public static ActivityLog CountSet(int animeId, DateTimeOffset at, int rewatchCount) => new()
@@ -186,7 +203,7 @@ internal static class WrappedKit
                 Finished(Anime(6, totalEpisodes: 60, malScore: 7.2), 7),
                 Finished(Anime(7, genres: ["Action"], malScore: 8.9), 3),
                 Finished(Anime(8, genres: ["Action"], malScore: 7.5), 7, new DateOnly(2026, 1, 15)),
-                Entry(Anime(9, malScore: 8.0), 8, WatchStatus.Completed, new DateOnly(2020, 2, 1)),
+                Entry(Anime(9, totalEpisodes: 2, malScore: 8.0), 8, WatchStatus.Completed, new DateOnly(2020, 2, 1)),
                 Entry(Anime(10, airedFrom: new DateOnly(2026, 1, 8), malScore: 7.8), 8, WatchStatus.Completed, new DateOnly(2027, 2, 1)),
                 Entry(Anime(11, malScore: 7.1), 7, WatchStatus.Completed, new DateOnly(2019, 2, 1)),
             ],
@@ -194,6 +211,7 @@ internal static class WrappedKit
                 Episodes(2, On(2026, 8, 1), 0, 9), Episodes(3, On(2026, 8, 1), 0, 2),
                 Episodes(2, On(2026, 8, 2), 9, 12),
                 StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1, 11), 0, 2),
+                Completion(9, On(2026, 9, 1, 11)),
             ]);
         TmdbTestData.AddSeries(db, seriesId: 6, mainLine: [6]);
         await db.SaveChangesAsync();
