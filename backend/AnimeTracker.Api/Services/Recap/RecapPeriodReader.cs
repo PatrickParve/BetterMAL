@@ -2,6 +2,7 @@ using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Scheduling;
+using AnimeTracker.Api.Services.Watching;
 
 namespace AnimeTracker.Api.Services.Recap;
 
@@ -9,17 +10,19 @@ namespace AnimeTracker.Api.Services.Recap;
 /// <c>Filter</c> is the filter actually applied: always "aired" for a season,
 /// whatever the caller asked. <c>WholeList</c> is every entry of my list, on the lean
 /// list read. <c>RankingSnapshot</c> is my whole-list ranking, not one scoped to the
-/// period. <c>LogRows</c> are the period's raw progress rows, oldest first, as
-/// <see cref="IActivityLogRepository.GetEpisodeProgressInRangeAsync"/> returns them, the
-/// moves to Rewatching and the removals included. <c>WatchLog</c> is their per-anime
-/// in-period episode count, <c>WatchedAnimeIds</c> its keys, and <c>Included</c> the
-/// entries the period holds under <c>Filter</c>.</summary>
+/// period. <c>LogRows</c> are the period's raw records, oldest first, of the kinds
+/// <see cref="IActivityLogRepository.GetWatchRecordsAsync"/> returns. <c>PeriodEpisodes</c>
+/// are the episodes that count on a day in the period (<see cref="WatchedEpisodes"/>), for
+/// every anime of the log. <c>WatchLog</c> is the rows' per-anime in-period episode count,
+/// <c>WatchedAnimeIds</c> its keys, and <c>Included</c> the entries the period holds under
+/// <c>Filter</c>.</summary>
 public sealed record RecapPeriodData(
     RecapPeriod Period,
     string Filter,
     List<UserAnimeEntry> WholeList,
     AnimeRankingSnapshot RankingSnapshot,
     List<ActivityLog> LogRows,
+    List<CountedEpisode> PeriodEpisodes,
     Dictionary<int, int> WatchLog,
     IReadOnlySet<int> WatchedAnimeIds,
     List<UserAnimeEntry> Included);
@@ -48,20 +51,29 @@ public class RecapPeriodReader(
         // that season, whatever filter (if any) the caller sent.
         var effectiveFilter = period.Mode == RecapMode.Season ? RecapTimeFilter.Aired : filter;
 
-        // design.md decision 3/5: the period's logged episode progress,
-        // fetched once and reused for both selection and the stat block's
-        // per-period episode figure — a half-open UTC instant range so a
-        // row on the period's exact last local instant is still included.
+        // The whole log in one read. What counts is worked out from all of it,
+        // because a later day can take back an earlier one's episodes, and the
+        // period is cut out afterwards.
+        var records = await activityLogRepository.GetWatchRecordsAsync(ct);
         var (start, end) = period.DateRange;
+        var periodEpisodes = WatchedEpisodes.From(records, localTimeConverter).Counted
+            .Where(e => e.Day >= start && e.Day <= end)
+            .ToList();
+
+        // design.md decision 3/5: the period's logged episode progress, reused
+        // for both selection and the stat block's per-period episode figure — a
+        // half-open UTC instant range so a row on the period's exact last local
+        // instant is still included.
         var fromUtc = localTimeConverter.LocalMidnightUtc(start);
         var toUtc = localTimeConverter.LocalMidnightUtc(end.AddDays(1));
-        var logRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(fromUtc, toUtc, ct);
+        var logRows = records.Where(r => r.Timestamp >= fromUtc && r.Timestamp < toUtc).ToList();
         var watchLog = RecapWatchLog.BuildMap(logRows);
         var watchedAnimeIds = (IReadOnlySet<int>)watchLog.Keys.ToHashSet();
 
         var included = RecapEntrySelector.Select(wholeList, period, effectiveFilter, watchedAnimeIds);
 
         return new RecapPeriodData(
-            period, effectiveFilter, wholeList, rankingSnapshot, logRows, watchLog, watchedAnimeIds, included);
+            period, effectiveFilter, wholeList, rankingSnapshot, logRows, periodEpisodes, watchLog, watchedAnimeIds,
+            included);
     }
 }

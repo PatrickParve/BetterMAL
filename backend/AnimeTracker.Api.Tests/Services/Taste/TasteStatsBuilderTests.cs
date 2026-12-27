@@ -3,6 +3,7 @@ using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Taste;
+using AnimeTracker.Api.Services.Watching;
 
 namespace AnimeTracker.Api.Tests.Services.Taste;
 
@@ -869,7 +870,7 @@ public class TasteStatsBuilderTests
             Log(5, NoonUtc(2026, 10, 3), 0, 30),
         ];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.NotNull(day);
         Assert.Equal(new DateOnly(2026, 9, 15), day.Date);
@@ -887,7 +888,7 @@ public class TasteStatsBuilderTests
             Log(2, NoonUtc(2026, 3, 9), 0, 8),
         ];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal((new DateOnly(2026, 3, 2), 9), (day!.Date, day.Episodes));
     }
@@ -899,10 +900,27 @@ public class TasteStatsBuilderTests
         List<UserAnimeEntry> counted = [Entry(1), Entry(2)];
         List<ActivityLog> log = [Log(1, NoonUtc(2026, 5, 4), 0, 10), Log(2, NoonUtc(2026, 5, 4), 8, 5)];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal(10, day!.Episodes);
         Assert.Equal([1], day.Posters.Select(p => p.AnimeId)); // the decrease puts anime 2 nowhere
+    }
+
+    [Fact]
+    public void ALoweringRaisedBackTheSameDayDoesNotMakeItBigger()
+    {
+        // 10 episodes of one anime, and another lowered by 3 and raised by 3 again: the day is 10.
+        List<UserAnimeEntry> counted = [Entry(1), Entry(2)];
+        List<ActivityLog> log =
+        [
+            Log(1, NoonUtc(2026, 5, 4), 0, 10),
+            Log(2, NoonUtc(2026, 5, 4), 8, 5), Log(2, NoonUtc(2026, 5, 4).AddMinutes(1), 5, 8),
+        ];
+
+        var day = BiggestDay(log, counted, NoRanking);
+
+        Assert.Equal(10, day!.Episodes);
+        Assert.Equal([1], day.Posters.Select(p => p.AnimeId));
     }
 
     [Fact]
@@ -911,7 +929,7 @@ public class TasteStatsBuilderTests
         List<UserAnimeEntry> counted = [Entry(1), Entry(2)];
         List<ActivityLog> log = [Log(2, NoonUtc(2026, 3, 9), 0, 20), Log(1, NoonUtc(2026, 3, 2), 0, 20)];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal(new DateOnly(2026, 3, 2), day!.Date);
     }
@@ -928,7 +946,7 @@ public class TasteStatsBuilderTests
             Log(2, new DateTimeOffset(2026, 9, 14, 23, 30, 0, TimeSpan.Zero), 0, 8),
         ];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal((new DateOnly(2026, 9, 15), 8), (day!.Date, day.Episodes));
     }
@@ -939,7 +957,7 @@ public class TasteStatsBuilderTests
         List<UserAnimeEntry> counted = [Entry(1)];
         List<ActivityLog> log = [Log(1, NoonUtc(2026, 4, 1), 0, 3), Log(99, NoonUtc(2026, 4, 2), 0, 40)];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var day = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal((new DateOnly(2026, 4, 1), 3), (day!.Date, day.Episodes));
     }
@@ -949,9 +967,9 @@ public class TasteStatsBuilderTests
     {
         List<UserAnimeEntry> counted = [Entry(1)];
 
-        Assert.Null(TasteStatsBuilder.BiggestDay([], counted, LocalTime, NoRanking));
-        Assert.Null(TasteStatsBuilder.BiggestDay([Log(1, NoonUtc(2026, 4, 1), 6, 2)], counted, LocalTime, NoRanking));
-        Assert.Null(TasteStatsBuilder.BiggestDay([Log(1, NoonUtc(2026, 4, 1), 5, 5)], counted, LocalTime, NoRanking));
+        Assert.Null(BiggestDay([], counted, NoRanking));
+        Assert.Null(BiggestDay([Log(1, NoonUtc(2026, 4, 1), 6, 2)], counted, NoRanking));
+        Assert.Null(BiggestDay([Log(1, NoonUtc(2026, 4, 1), 5, 5)], counted, NoRanking));
     }
 
     [Fact]
@@ -963,7 +981,7 @@ public class TasteStatsBuilderTests
         var noPrevious = Log(1, NoonUtc(2026, 4, 2), 0, 5);
         noPrevious.PreviousEpisodesWatched = null;
 
-        Assert.Null(TasteStatsBuilder.BiggestDay([unreadable, noPrevious], counted, LocalTime, NoRanking));
+        Assert.Null(BiggestDay([unreadable, noPrevious], counted, NoRanking));
     }
 
     [Fact]
@@ -981,7 +999,7 @@ public class TasteStatsBuilderTests
             Log(3, NoonUtc(2026, 6, 1), 0, 9), Log(4, NoonUtc(2026, 6, 1), 0, 5),
         ];
 
-        var day = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, snapshot);
+        var day = BiggestDay(log, counted, snapshot);
 
         Assert.Equal([3, 4, 1], day!.Posters.Select(p => p.AnimeId));
         Assert.Equal(24, day.Episodes);
@@ -989,13 +1007,22 @@ public class TasteStatsBuilderTests
 
     // --- Watching days -----------------------------------------------------------------------------
 
+    // What counts of a log, worked out as the app does it: the rows in time order, those of one
+    // instant as listed, which is the order the repository gives.
+    private static IReadOnlyList<CountedEpisode> CountedFrom(List<ActivityLog> log) =>
+        WatchedEpisodes.From(log.OrderBy(row => row.Timestamp), LocalTime).Counted;
+
     private static RecapWatchingDaysDto? WatchingDays(
         List<ActivityLog> log, List<UserAnimeEntry> counted, AnimeRankingSnapshot? ranking = null) =>
-        TasteStatsBuilder.WatchingDays(log, counted, LocalTime, ranking ?? NoRanking);
+        TasteStatsBuilder.WatchingDays(CountedFrom(log), counted, ranking ?? NoRanking);
 
-    // One episode of anime 1 on each of the given dates.
+    private static RecapBiggestDayDto? BiggestDay(
+        List<ActivityLog> log, List<UserAnimeEntry> counted, AnimeRankingSnapshot ranking) =>
+        TasteStatsBuilder.BiggestDay(CountedFrom(log), counted, ranking);
+
+    // One more episode of anime 1 on each of the given dates, counting up in date order.
     private static List<ActivityLog> OneEpisodeOn(params DateOnly[] dates) =>
-        dates.Select(d => Log(1, NoonUtc(d.Year, d.Month, d.Day), 0, 1)).ToList();
+        dates.Order().Select((d, i) => Log(1, NoonUtc(d.Year, d.Month, d.Day), i, i + 1)).ToList();
 
     private static DateOnly[] Dates(DateOnly first, int count) =>
         Enumerable.Range(0, count).Select(first.AddDays).ToArray();
@@ -1108,27 +1135,56 @@ public class TasteStatsBuilderTests
     }
 
     [Fact]
-    public void ALoweringOnALaterDayDoesNotReduceAnEarlierOne()
+    public void ALoweringThatStaysTakesTheEpisodeOffItsDay()
     {
+        // Left there, the lowering does take episode 6 off Monday. Raised back it doesn't (the next test).
         List<UserAnimeEntry> counted = [Entry(1)];
         List<ActivityLog> log = [Log(1, NoonUtc(2026, 5, 4), 0, 6), Log(1, NoonUtc(2026, 5, 5), 6, 5)];
 
         var watching = WatchingDays(log, counted)!;
 
         var day = Assert.Single(watching.Days);
+        Assert.Equal((new DateOnly(2026, 5, 4), 5), (day.Date, day.Episodes));
+        Assert.Equal([(1, 5)], RunsOf(Assert.Single(day.Anime)));
+    }
+
+    [Fact]
+    public void ALoweringRaisedBackOnALaterDayLeavesTheEarlierDayWhole()
+    {
+        // 0 to 6 on Monday; on Tuesday lowered to 5 and raised to 6 again, which ends where the day began.
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log =
+        [
+            Log(1, NoonUtc(2026, 5, 4), 0, 6),
+            Log(1, NoonUtc(2026, 5, 5), 6, 5), Log(1, NoonUtc(2026, 5, 5).AddMinutes(1), 5, 6),
+        ];
+
+        var day = Assert.Single(WatchingDays(log, counted)!.Days);
+
         Assert.Equal((new DateOnly(2026, 5, 4), 6), (day.Date, day.Episodes));
+    }
+
+    [Fact]
+    public void ADayWhoseOnlyEpisodeWasTakenBackIsNotAWatchingDay()
+    {
+        // Marked on 3 March and taken back on 5 March: neither is a watching day.
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 3, 3), 0, 1), Log(1, NoonUtc(2026, 3, 5), 1, 0)];
+
+        Assert.Null(WatchingDays(log, counted));
     }
 
     [Fact]
     public void ALoweringLeftOvernightCountsTheRaiseThatFollows()
     {
-        // The known limit (design D3): the count stood at 10, was lowered to 9 on one day and raised on the next.
+        // The count stood at 10, was lowered to 9 on one day and raised on the next: episode 10 comes off
+        // the first day and counts on the day it was marked again.
         List<UserAnimeEntry> counted = [Entry(1)];
         List<ActivityLog> log = [Log(1, NoonUtc(2026, 5, 4), 8, 10), Log(1, NoonUtc(2026, 5, 5), 10, 9), Log(1, NoonUtc(2026, 5, 6), 9, 10)];
 
         var days = WatchingDays(log, counted)!.Days;
 
-        Assert.Equal([(new DateOnly(2026, 5, 4), 2), (new DateOnly(2026, 5, 6), 1)], days.Select(d => (d.Date, d.Episodes)));
+        Assert.Equal([(new DateOnly(2026, 5, 4), 1), (new DateOnly(2026, 5, 6), 1)], days.Select(d => (d.Date, d.Episodes)));
     }
 
     [Fact]
@@ -1243,6 +1299,35 @@ public class TasteStatsBuilderTests
     }
 
     [Fact]
+    public void EpisodesMissingFromTheMiddleOfADayLeaveTwoRuns()
+    {
+        // 0 to 12 one episode at a time, with the records of episodes 5 to 8 deleted since.
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log = Enumerable.Range(0, 12)
+            .Where(p => p is < 4 or > 7)
+            .Select(p => Log(1, NoonUtc(2026, 5, 1).AddMinutes(p), p, p + 1))
+            .ToList();
+
+        var anime = Assert.Single(Assert.Single(WatchingDays(log, counted)!.Days).Anime);
+
+        Assert.Equal(8, anime.Episodes);
+        Assert.Equal([(1, 4), (9, 12)], RunsOf(anime));
+    }
+
+    [Fact]
+    public void ARunDoesNotCrossFromOneWatchIntoTheNext()
+    {
+        // Removed after 5 episodes and added again at 5: episodes 6 and 7 follow on, in a watch of their own.
+        var at = NoonUtc(2026, 5, 1);
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log = [Log(1, at, 0, 5), RemovedRow(1, at.AddMinutes(1)), Log(1, at.AddMinutes(5), 5, 7)];
+
+        var anime = Assert.Single(Assert.Single(WatchingDays(log, counted)!.Days).Anime);
+
+        Assert.Equal([(1, 5), (6, 7)], RunsOf(anime));
+    }
+
+    [Fact]
     public void RunsDoNotCrossDays()
     {
         List<UserAnimeEntry> counted = [Entry(1)];
@@ -1288,6 +1373,22 @@ public class TasteStatsBuilderTests
 
         Assert.Equal([new DateOnly(2026, 5, 3)], watching.Days.Select(d => d.Date));
         Assert.Equal(1, watching.DaysWatched);
+    }
+
+    [Fact]
+    public void ADayOfOnlyCorrectionsIsNotAWatchingDay()
+    {
+        // All that 4 May holds lowers the count by 2 and raises it by 2 again.
+        List<UserAnimeEntry> counted = [Entry(1)];
+        List<ActivityLog> log =
+        [
+            Log(1, NoonUtc(2026, 5, 3), 0, 4),
+            Log(1, NoonUtc(2026, 5, 4), 4, 2), Log(1, NoonUtc(2026, 5, 4).AddMinutes(1), 2, 4),
+        ];
+
+        var day = Assert.Single(WatchingDays(log, counted)!.Days);
+
+        Assert.Equal((new DateOnly(2026, 5, 3), 4), (day.Date, day.Episodes));
     }
 
     [Fact]
@@ -1337,8 +1438,9 @@ public class TasteStatsBuilderTests
     [Fact]
     public void DaysAreInDateOrderWhateverOrderTheRowsCameIn()
     {
-        List<UserAnimeEntry> counted = [Entry(1)];
-        List<ActivityLog> log = [Log(1, NoonUtc(2026, 3, 9), 0, 2), Log(1, NoonUtc(2026, 3, 2), 0, 5), Log(1, NoonUtc(2026, 3, 5), 0, 3)];
+        // The count hands the episodes over anime by anime, so these days arrive as 9, 2 and 5 March.
+        List<UserAnimeEntry> counted = [Entry(1), Entry(2), Entry(3)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 3, 9), 0, 2), Log(2, NoonUtc(2026, 3, 2), 0, 5), Log(3, NoonUtc(2026, 3, 5), 0, 3)];
 
         var days = WatchingDays(log, counted)!.Days;
 
@@ -1350,9 +1452,10 @@ public class TasteStatsBuilderTests
     {
         // Twelve days of 1 to 12 episodes, then a thirteenth with 12 as well on a later date.
         List<UserAnimeEntry> counted = [Entry(1)];
-        List<ActivityLog> log = Enumerable.Range(1, 12).Select(n => Log(1, NoonUtc(2026, 3, n), 0, n)).ToList();
-        log.Add(Log(1, NoonUtc(2026, 3, 20), 0, 12));
-        log.Insert(0, Log(1, NoonUtc(2026, 3, 18), 0, 12)); // an earlier-listed row of a later date must not matter
+        // Day n takes the count from 1 + ... + (n - 1) to 1 + ... + n.
+        List<ActivityLog> log = Enumerable.Range(1, 12).Select(n => Log(1, NoonUtc(2026, 3, n), n * (n - 1) / 2, n * (n + 1) / 2)).ToList();
+        log.Add(Log(1, NoonUtc(2026, 3, 20), 90, 102));
+        log.Insert(0, Log(1, NoonUtc(2026, 3, 18), 78, 90)); // an earlier-listed row of a later date must not matter
 
         var watching = WatchingDays(log, counted)!;
 
@@ -1368,10 +1471,10 @@ public class TasteStatsBuilderTests
     public void TheFirstTopDayIsTheBiggestDay()
     {
         List<UserAnimeEntry> counted = [Entry(1), Entry(2)];
-        List<ActivityLog> log = [Log(2, NoonUtc(2026, 3, 9), 0, 20), Log(1, NoonUtc(2026, 3, 2), 0, 20), Log(1, NoonUtc(2026, 3, 4), 0, 7)];
+        List<ActivityLog> log = [Log(2, NoonUtc(2026, 3, 9), 0, 20), Log(1, NoonUtc(2026, 3, 2), 0, 20), Log(1, NoonUtc(2026, 3, 4), 20, 27)];
 
         var watching = WatchingDays(log, counted)!;
-        var biggest = TasteStatsBuilder.BiggestDay(log, counted, LocalTime, NoRanking);
+        var biggest = BiggestDay(log, counted, NoRanking);
 
         Assert.Equal(biggest!.Date, watching.TopDays[0]);
         Assert.Equal(new DateOnly(2026, 3, 2), watching.TopDays[0]);
@@ -1383,8 +1486,9 @@ public class TasteStatsBuilderTests
     {
         // 87 watching days holding 365 episodes: 4.195... rounds to 4.2.
         List<UserAnimeEntry> counted = [Entry(1)];
+        // 21 the first day and 4 on each of the others.
         List<ActivityLog> log = Enumerable.Range(0, 87)
-            .Select(i => Log(1, NoonUtc(2026, 1, 1).AddDays(i * 2), 0, i == 0 ? 21 : 4)).ToList();
+            .Select(i => Log(1, NoonUtc(2026, 1, 1).AddDays(i * 2), i == 0 ? 0 : 17 + 4 * i, 21 + 4 * i)).ToList();
 
         var watching = WatchingDays(log, counted)!;
 
@@ -1400,7 +1504,7 @@ public class TasteStatsBuilderTests
         List<UserAnimeEntry> counted = [Entry(1)];
         List<ActivityLog> log =
         [
-            Log(1, NoonUtc(2026, 3, 1), 0, 5), Log(1, NoonUtc(2026, 3, 2), 0, 4), Log(1, NoonUtc(2026, 3, 3), 0, 4), Log(1, NoonUtc(2026, 3, 4), 0, 4),
+            Log(1, NoonUtc(2026, 3, 1), 0, 5), Log(1, NoonUtc(2026, 3, 2), 5, 9), Log(1, NoonUtc(2026, 3, 3), 9, 13), Log(1, NoonUtc(2026, 3, 4), 13, 17),
         ];
 
         Assert.Equal(4.3, WatchingDays(log, counted)!.EpisodesPerDay);
@@ -1465,7 +1569,7 @@ public class TasteStatsBuilderTests
     {
         // 19 and 26 September 2026 are Saturdays holding 6 and 5 episodes; 15 September is a Tuesday with 4.
         List<UserAnimeEntry> counted = [Entry(1)];
-        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 19), 0, 6), Log(1, NoonUtc(2026, 9, 26), 0, 5), Log(1, NoonUtc(2026, 9, 15), 0, 4)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 19), 4, 10), Log(1, NoonUtc(2026, 9, 26), 10, 15), Log(1, NoonUtc(2026, 9, 15), 0, 4)];
 
         var weekday = WatchingDays(log, counted)!.BusiestWeekday;
 
@@ -1487,7 +1591,7 @@ public class TasteStatsBuilderTests
     {
         // Wednesday (16 Sep), Monday (14 Sep) and Sunday (20 Sep) each hold 4: Monday is the busiest.
         List<UserAnimeEntry> counted = [Entry(1)];
-        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 20), 0, 4), Log(1, NoonUtc(2026, 9, 16), 0, 4), Log(1, NoonUtc(2026, 9, 14), 0, 4)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 20), 8, 12), Log(1, NoonUtc(2026, 9, 16), 4, 8), Log(1, NoonUtc(2026, 9, 14), 0, 4)];
 
         var weekday = WatchingDays(log, counted)!.BusiestWeekday;
 
@@ -1499,7 +1603,7 @@ public class TasteStatsBuilderTests
     {
         // Monday 5 of 8 episodes is 62.5%: 63 away from zero, 62 by banker's rounding.
         List<UserAnimeEntry> counted = [Entry(1)];
-        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 14), 0, 5), Log(1, NoonUtc(2026, 9, 15), 0, 3)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 9, 14), 0, 5), Log(1, NoonUtc(2026, 9, 15), 5, 8)];
 
         Assert.Equal(63, WatchingDays(log, counted)!.BusiestWeekday.SharePercent);
     }
@@ -1508,7 +1612,7 @@ public class TasteStatsBuilderTests
     public void TheBiggestBingeIsTheMostEpisodesOfOneAnimeOnOneDay()
     {
         List<UserAnimeEntry> counted = [Entry(1, title: "Frieren"), Entry(2)];
-        List<ActivityLog> log = [Log(1, NoonUtc(2026, 3, 2), 0, 14), Log(2, NoonUtc(2026, 3, 2), 0, 9), Log(2, NoonUtc(2026, 3, 9), 0, 13)];
+        List<ActivityLog> log = [Log(1, NoonUtc(2026, 3, 2), 0, 14), Log(2, NoonUtc(2026, 3, 2), 0, 9), Log(2, NoonUtc(2026, 3, 9), 9, 22)];
 
         var binge = WatchingDays(log, counted)!.BiggestBinge;
 

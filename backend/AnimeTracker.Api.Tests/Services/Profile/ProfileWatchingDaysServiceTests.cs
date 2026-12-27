@@ -9,7 +9,7 @@ namespace AnimeTracker.Api.Tests.Services.Profile;
 
 // ProfileWatchingDaysService (taste-stats "A year's watching days across my whole list" and
 // "The years the profile offers", add-profile-watching-calendar task 1.3). The read may use my
-// list's lean read, my stored ranking and the log's progress read; every other repository call
+// list's lean read, my stored ranking and the log's watch records; every other repository call
 // throws, so a read that reached for anything else (MyAnimeList and AniList are not even
 // constructor arguments here) fails loudly. Days follow the recap tests' fixed-zone converter,
 // UTC unless a test says otherwise.
@@ -184,6 +184,42 @@ public class ProfileWatchingDaysServiceTests
     }
 
     [Fact]
+    public async Task AnEpisodeTakenBackInTheNewYearIsGoneFromTheOldYear()
+    {
+        // Episode 11 on 30 December, episode 12 on 31 December, and 12 taken back on 2 January.
+        List<ActivityLog> log =
+        [
+            Episodes(1, At(2026, 12, 30), 10, 11),
+            Episodes(1, At(2026, 12, 31), 11, 12),
+            Episodes(1, At(2027, 1, 2), 12, 11),
+        ];
+
+        var dto = await ReadAsync([Entry(1)], log);
+
+        var year = Assert.Single(dto.Years);
+        Assert.Equal(2026, year.Year);
+        var day = Assert.Single(year.WatchingDays.Days);
+        Assert.Equal((new DateOnly(2026, 12, 30), 1), (day.Date, day.Episodes));
+    }
+
+    [Fact]
+    public async Task AYearWhoseEpisodesWereAllTakenBackIsNotOffered()
+    {
+        // 2026's only episode was marked on 31 December and taken back on 2 January 2027.
+        List<ActivityLog> log =
+        [
+            Episodes(2, At(2025, 6, 1), 0, 1),
+            Episodes(1, At(2026, 12, 31), 0, 1),
+            Episodes(1, At(2027, 1, 2), 1, 0),
+        ];
+
+        var dto = await ReadAsync([Entry(1), Entry(2)], log);
+
+        Assert.Equal([2025], dto.Years.Select(y => y.Year));
+        Assert.Equal([2], dto.Items.Select(i => i.AnimeId));
+    }
+
+    [Fact]
     public async Task AnEmptyLogGivesNoYearsAndNoItems()
     {
         var dto = await ReadAsync([Entry(1), Entry(2, WatchStatus.PlanToWatch)], []);
@@ -292,7 +328,7 @@ public class ProfileWatchingDaysServiceTests
         public Task<DateTimeOffset?> GetModifiedAtAsync(CancellationToken ct = default) => throw new NotImplementedException();
     }
 
-    // Answers the progress read as ActivityLogRepository does: inside [fromUtc, toUtc), the episode rows
+    // Answers the watch records read as ActivityLogRepository does: the count changes, the completions
     // and the rows that start a new viewing (leaving the list, or a move to Rewatching), in log order:
     // time, then id. Ids follow the order the rows are given in, as a database's follow the order rows
     // are stored in.
@@ -309,19 +345,21 @@ public class ProfileWatchingDaysServiceTests
 
         public int ReadCount { get; private set; }
 
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default)
+        public Task<List<ActivityLog>> GetWatchRecordsAsync(CancellationToken ct = default)
         {
             ReadCount++;
             return Task.FromResult(rows
-                .Where(r => r.Timestamp >= fromUtc && r.Timestamp < toUtc
-                    && (r.ChangeType == ActivityChangeType.EpisodeIncremented
-                        || r.ChangeType == ActivityChangeType.Removed
-                        || (r.ChangeType == ActivityChangeType.StatusChanged
-                            && r.ChangeDetail?.EndsWith("-> Rewatching", StringComparison.Ordinal) == true)))
+                .Where(r => r.ChangeType is ActivityChangeType.EpisodeIncremented
+                        or ActivityChangeType.Completed
+                        or ActivityChangeType.Removed
+                    || ActivityDetail.MovesToRewatching(r))
                 .OrderBy(r => r.Timestamp)
                 .ThenBy(r => r.Id)
                 .ToList());
         }
+
+        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
+            throw new NotImplementedException();
 
         public Task<List<ActivityLog>> GetRecentAsync(int count, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) => throw new NotImplementedException();

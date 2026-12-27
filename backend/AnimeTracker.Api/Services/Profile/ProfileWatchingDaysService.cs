@@ -2,6 +2,7 @@ using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Taste;
+using AnimeTracker.Api.Services.Watching;
 
 namespace AnimeTracker.Api.Services.Profile;
 
@@ -21,29 +22,27 @@ public class ProfileWatchingDaysService(
     public async Task<ProfileWatchingDaysDto> GetWatchingDaysAsync(CancellationToken ct = default)
     {
         // Every entry counts, whatever its status, Plan to watch included (design.md D2).
-        // An anime that has left the list has no entry, so the builder skips its rows,
+        // An anime that has left the list has no entry, so the builder skips its episodes,
         // as a recap does.
         var wholeList = await entryRepository.GetAllForListViewAsync(ct);
         var storedOrder = await topAnimeSelectionRepository.GetOrderedAnimeIdsAsync(ct);
         var rankingSnapshot = AnimeRankingSnapshot.Build(wholeList, storedOrder);
 
-        // The whole log in one read, in log order: time, then id.
-        var logRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, ct);
+        // The whole log in one read and one count from all of it, split by year only
+        // afterwards: a later year can take back an earlier one's episodes.
+        var records = await activityLogRepository.GetWatchRecordsAsync(ct);
+        var counted = WatchedEpisodes.From(records, localTimeConverter).Counted;
 
-        // One builder call per local year, each over that year's rows in log order.
-        // Splitting first gives the days that building the whole log would: the rows of
-        // one edit share one timestamp, so they fall on one local day, and the builder
-        // keys what an anime gained by (anime, day, viewing). A year whose rows hold no
-        // net progress builds nothing and is not offered.
+        // A year left with nothing builds nothing and is not offered.
         var years = new List<ProfileWatchingYearDto>();
         var namedAnimeIds = new HashSet<int>();
-        foreach (var rowsOfYear in logRows.GroupBy(row => localTimeConverter.GetLocalDate(row.Timestamp).Year).OrderBy(g => g.Key))
+        foreach (var episodesOfYear in counted.GroupBy(e => e.Day.Year).OrderBy(g => g.Key))
         {
-            var watchingDays = TasteStatsBuilder.WatchingDays(rowsOfYear, wholeList, localTimeConverter, rankingSnapshot);
+            var watchingDays = TasteStatsBuilder.WatchingDays(episodesOfYear, wholeList, rankingSnapshot);
             if (watchingDays is null)
                 continue;
 
-            years.Add(new ProfileWatchingYearDto(rowsOfYear.Key, watchingDays));
+            years.Add(new ProfileWatchingYearDto(episodesOfYear.Key, watchingDays));
             namedAnimeIds.UnionWith(watchingDays.Days.SelectMany(day => day.Anime).Select(anime => anime.AnimeId));
         }
 

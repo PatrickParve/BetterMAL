@@ -126,25 +126,25 @@ public record RecapRowDto(
     bool MalRevealed,
     int? MyRank);
 
-/// <summary>The local day of a period on which the activity log records the
-/// most episodes watched (taste-stats "The biggest day of a period"). The
+/// <summary>The local day of a period on which the most episodes count as
+/// watched (taste-stats "The biggest day of a period"). The
 /// posters are up to three of that day's anime, most episodes that day first,
 /// then in my ranking's order.</summary>
 public record RecapBiggestDayDto(DateOnly Date, int Episodes, List<RecapRankingPosterDto> Posters);
 
-/// <summary>One run of consecutive episodes of an anime watched on one day: an
-/// increase from <c>p</c> to <c>n</c> covers <c>p + 1</c> through <c>n</c>.</summary>
+/// <summary>One unbroken run of an anime's episodes, of one watch, that count on one day:
+/// episodes <c>From</c> through <c>To</c>.</summary>
 public record RecapEpisodeRunDto(int From, int To);
 
-/// <summary>One anime of a watching day, with the episodes it gained that day and
-/// the runs they fall in, in the order the runs began. <c>Finished</c> is true when
-/// one run ends on the anime's stored total episode count. The title and picture
+/// <summary>One anime of a watching day, with how many of its episodes count that day and
+/// the runs they fall in, watch by watch and from the lowest episode up. <c>Finished</c> is
+/// true when one run ends on the anime's stored total episode count. The title and picture
 /// are not repeated here: every anime of a day belongs to the recap's counted set,
 /// so the client looks it up in <see cref="RecapDto.Items"/> by id.</summary>
 public record RecapDayAnimeDto(int AnimeId, int Episodes, List<RecapEpisodeRunDto> Runs, bool Finished);
 
-/// <summary>One watching day: a local day on which the log records a positive
-/// episode increase for an anime of the counted set. <c>Anime</c> is in the day's
+/// <summary>One watching day: a local day on which an episode of an anime of the
+/// counted set counts. <c>Anime</c> is in the day's
 /// order: episodes that day, most first, then my ranking's order, then title.</summary>
 public record RecapWatchingDayDto(DateOnly Date, int Episodes, List<RecapDayAnimeDto> Anime);
 

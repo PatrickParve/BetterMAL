@@ -8,6 +8,7 @@ using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Taste;
+using AnimeTracker.Api.Services.Watching;
 using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Tests.Services.Profile;
@@ -58,17 +59,57 @@ public class ProfileWatchingDaysRecapOracleTests
     }
 
     [Fact]
+    public async Task EpisodesTakenBackInALaterYearAreGoneFromBothAlike()
+    {
+        // 2024's only episode is taken back in 2025, and one of 2025's on 2 January 2026.
+        var anime = new AnimeMetadata { Id = OldShow, Title = "Old Show", TotalEpisodes = 26 };
+        ActivityLog Episodes(DateTimeOffset at, int from, int to) =>
+            new()
+            {
+                AnimeId = OldShow, Timestamp = at, ChangeType = ActivityChangeType.EpisodeIncremented,
+                ChangeDetail = ActivityDetail.Episode(to), PreviousEpisodesWatched = from,
+            };
+        using var db = new AnimeTrackerDbContext(new DbContextOptionsBuilder<AnimeTrackerDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+        db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = OldShow, Anime = anime, Status = WatchStatus.Watching });
+        db.ActivityLogs.AddRange(
+            Episodes(At(2024, 12, 31), 0, 1),
+            Episodes(At(2025, 1, 2), 1, 0),
+            Episodes(At(2025, 6, 10), 0, 3),
+            Episodes(At(2025, 12, 31), 3, 4),
+            Episodes(At(2026, 1, 2), 4, 3));
+        await db.SaveChangesAsync();
+
+        var profile = await ProfileService(db).GetWatchingDaysAsync();
+        var recapService = RecapService(db);
+
+        var only = Assert.Single(profile.Years);
+        Assert.Equal(2025, only.Year);
+        var day = Assert.Single(only.WatchingDays.Days);
+        Assert.Equal((new DateOnly(2025, 6, 10), 3), (day.Date, day.Episodes));
+
+        foreach (var year in Enumerable.Range(2024, 3))
+        {
+            var recap = await recapService.GetRecapAsync(RecapPeriod.Yearly(year), RecapTimeFilter.Watched);
+            var profileYear = profile.Years.SingleOrDefault(y => y.Year == year);
+
+            Assert.Equal(Json(recap.Highlights.WatchingDays), Json(profileYear?.WatchingDays));
+        }
+    }
+
+    [Fact]
     public async Task SplittingTheLogByYearGivesTheDaysOfTheWholeLog()
     {
-        // design.md D3's "why splitting is exact": the rewatched anime's viewings run on across the
-        // years in the whole log and restart in each year's build, yet each day comes out the same.
+        // The count is worked out from the whole log and split by year only afterwards, so the years
+        // put together are the whole log's days.
         using var db = await SeedAsync();
         var profile = await ProfileService(db).GetWatchingDaysAsync();
 
         var wholeList = await new UserAnimeEntryRepository(db).GetAllForListViewAsync();
         var snapshot = AnimeRankingSnapshot.Build(wholeList, await new TopAnimeSelectionRepository(db).GetOrderedAnimeIdsAsync());
-        var allRows = await new ActivityLogRepository(db).GetEpisodeProgressInRangeAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
-        var wholeLog = TasteStatsBuilder.WatchingDays(allRows, wholeList, Helsinki, snapshot);
+        var records = await new ActivityLogRepository(db).GetWatchRecordsAsync();
+        var wholeLog = TasteStatsBuilder.WatchingDays(WatchedEpisodes.From(records, Helsinki).Counted, wholeList, snapshot);
 
         Assert.NotNull(wholeLog);
         Assert.Equal(

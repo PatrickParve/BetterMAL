@@ -46,7 +46,7 @@ public sealed record WrappedStoryFacts(
         var includedById = included.ToDictionary(e => e.AnimeId);
         var periodTime = included.ToDictionary(e => e.AnimeId, e => WrappedPeriodFigures.PeriodTimeOf(e, data));
         var stats = RecapStatsBuilder.Build(included, data.WholeList, [], data.WatchLog, data.Filter);
-        var watchingDays = TasteStatsBuilder.WatchingDays(data.LogRows, included, localTimeConverter, data.RankingSnapshot);
+        var watchingDays = TasteStatsBuilder.WatchingDays(data.PeriodEpisodes, included, data.RankingSnapshot);
 
         var finished = InFinishOrder(data, localTimeConverter)
             .Select(e => new WrappedStoryFinishDto(e.AnimeId, e.CompletedAt!.Value))

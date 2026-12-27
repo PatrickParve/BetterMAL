@@ -219,7 +219,8 @@ public class RecapServiceTests
                 .Where(r => r.ChangeType == ActivityChangeType.EpisodeIncremented && r.Timestamp >= fromUtc && r.Timestamp < toUtc)
                 .OrderBy(r => r.Timestamp)
                 .ToList());
-        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
+            Task.FromResult(rows.OrderBy(r => r.Timestamp).ToList());
     }
 
     private sealed class FakeBroadcastLocalTimeConverter : IBroadcastLocalTimeConverter

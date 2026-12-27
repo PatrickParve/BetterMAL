@@ -343,6 +343,28 @@ public class RecapHighlightsTests
         Assert.Equal(12, dto.Highlights.BiggestDay!.Episodes);
     }
 
+    [Fact]
+    public async Task AnEpisodeTakenBackInTheNewYearIsGoneFromTheOldYearsCalendar()
+    {
+        // Episode 11 on 30 December, episode 12 on 31 December, and 12 taken back on 2 January.
+        List<UserAnimeEntry> entries = [Entry(1, ["Action"], status: WatchStatus.Watching)];
+        List<ActivityLog> log =
+        [
+            Log(1, new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero), 10, 11),
+            Log(1, new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero), 11, 12),
+            Log(1, new DateTimeOffset(2027, 1, 2, 12, 0, 0, TimeSpan.Zero), 12, 11),
+        ];
+        var service = CreateService(entries, log);
+
+        var old = (await service.GetRecapAsync(RecapPeriod.Yearly(2026), RecapTimeFilter.Watched, CancellationToken.None)).Highlights;
+        var next = (await service.GetRecapAsync(RecapPeriod.Yearly(2027), RecapTimeFilter.Watched, CancellationToken.None)).Highlights;
+
+        var day = Assert.Single(old.WatchingDays!.Days);
+        Assert.Equal((new DateOnly(2026, 12, 30), 1), (day.Date, day.Episodes));
+        Assert.Null(next.WatchingDays);
+        Assert.Null(next.BiggestDay);
+    }
+
     // The collaborators a recap may use. Anything beyond them throws.
 
     private sealed class FakeUserAnimeEntryRepository(List<UserAnimeEntry> entries) : IUserAnimeEntryRepository
@@ -373,7 +395,8 @@ public class RecapHighlightsTests
                 .Where(r => r.ChangeType == ActivityChangeType.EpisodeIncremented && r.Timestamp >= fromUtc && r.Timestamp < toUtc)
                 .OrderBy(r => r.Timestamp)
                 .ToList());
-        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
+            Task.FromResult(rows.OrderBy(r => r.Timestamp).ToList());
     }
 
     private sealed class FakeBroadcastLocalTimeConverter : IBroadcastLocalTimeConverter

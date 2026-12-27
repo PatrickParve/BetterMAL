@@ -229,9 +229,10 @@ internal static class WrappedKit
             throw new NotImplementedException();
     }
 
-    /// <summary>The log, filtered and ordered as <see cref="ActivityLogRepository.GetEpisodeProgressInRangeAsync"/>
-    /// filters and orders it: episode rows, removals and moves to Rewatching, oldest first,
-    /// rows of one instant in the order given.</summary>
+    /// <summary>The log, oldest first, rows of one instant in the order given. The watch
+    /// records are the interface's default filter over it, and <see
+    /// cref="ActivityLogRepository.GetEpisodeProgressInRangeAsync"/>'s read is restated:
+    /// episode rows, removals and moves to Rewatching.</summary>
     public sealed class ListLog(List<ActivityLog> rows) : IActivityLogRepository
     {
         public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>

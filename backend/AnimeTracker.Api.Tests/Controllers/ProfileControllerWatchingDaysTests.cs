@@ -135,7 +135,8 @@ public class ProfileControllerWatchingDaysTests
         public Task<List<ActivityLog>> GetRecentAsync(int count, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
+            Task.FromResult(rows.OrderBy(r => r.Timestamp).ThenBy(r => r.Id).ToList());
     }
 
     private sealed class UtcLocalTimeConverter : IBroadcastLocalTimeConverter

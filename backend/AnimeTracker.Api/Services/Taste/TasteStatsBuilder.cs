@@ -1,9 +1,7 @@
 using AnimeTracker.Api.Models;
-using AnimeTracker.Api.Services.Entries;
-using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Services.Recap;
-using AnimeTracker.Api.Services.Scheduling;
+using AnimeTracker.Api.Services.Watching;
 
 namespace AnimeTracker.Api.Services.Taste;
 
@@ -396,83 +394,41 @@ public static class TasteStatsBuilder
     public const int TopDayCount = 10;
 
     /// <summary>A period's watching days and the figures read from them (taste-stats
-    /// "A period's watching days" and "Watching-day figures"), or null when no anime of
-    /// the counted set made net progress. One pass over the period's rows builds a day
-    /// to anime map, so the biggest day, the top days and every figure are read from one
-    /// source and can never disagree.
-    /// <para>Progress is <b>net gain per viewing</b>, not the sum of the raises: the log
-    /// records a lowering too, and a lowering followed by a raise is nearly always a
-    /// correction. Days follow the app's local time zone. Per anime, consecutive rows
-    /// with one timestamp are one edit (<c>EntryActivityRecorder</c> stamps an edit's
-    /// rows with one instant). An edit that moves the entry to Rewatching or removes it
-    /// starts a new viewing, and its own episode rows (a reset saved with it) are not
-    /// progress. Per (anime, viewing, day), the gain is the count after the last
-    /// episode row minus the count the first one started from, when positive, and is
-    /// one run. The rows must be in log order, which the repository gives (time, then
-    /// id).</para></summary>
+    /// "A period's watching days" and "Watching-day figures"), or null when no episode of
+    /// the counted set's anime counts in the period. The days are built once, so the
+    /// biggest day, the top days and every figure are read from one source and can never
+    /// disagree.</summary>
+    /// <param name="episodes">The period's episodes that count
+    /// (<see cref="WatchedEpisodes"/>). Which those are, and on which day, is decided
+    /// there, so this only makes days and runs of them.</param>
     public static RecapWatchingDaysDto? WatchingDays(
-        IEnumerable<ActivityLog> logRows, IReadOnlyCollection<UserAnimeEntry> counted,
-        IBroadcastLocalTimeConverter localTimeConverter, AnimeRankingSnapshot rankingSnapshot)
+        IEnumerable<CountedEpisode> episodes, IReadOnlyCollection<UserAnimeEntry> counted,
+        AnimeRankingSnapshot rankingSnapshot)
     {
         var countedById = counted.ToDictionary(e => e.AnimeId);
 
-        // (anime, day, viewing) -> the count the viewing started the day from, and ended it on.
-        var gains = new Dictionary<(int AnimeId, DateOnly Day, int Viewing), (int Start, int End)>();
-        foreach (var animeRows in logRows.Where(r => countedById.ContainsKey(r.AnimeId)).GroupBy(r => r.AnimeId))
-        {
-            var viewing = 0;
-            foreach (var edit in Edits(animeRows))
-            {
-                if (edit.Any(StartsViewing))
-                {
-                    viewing++;
-                    continue;
-                }
-
-                foreach (var row in edit)
-                {
-                    if (row.ChangeType != ActivityChangeType.EpisodeIncremented
-                        || ProfileService.ParseNewEpisodesWatched(row) is not { } end
-                        || row.PreviousEpisodesWatched is not { } start)
-                        continue;
-
-                    var key = (animeRows.Key, localTimeConverter.GetLocalDate(row.Timestamp), viewing);
-                    gains[key] = gains.TryGetValue(key, out var gain) ? (gain.Start, end) : (start, end);
-                }
-            }
-        }
-
-        var byDay = new Dictionary<DateOnly, Dictionary<int, List<(int From, int To)>>>();
-        foreach (var (key, gain) in gains.Where(g => g.Value.End > g.Value.Start).OrderBy(g => g.Key.Viewing))
-        {
-            if (!byDay.TryGetValue(key.Day, out var perAnime))
-                byDay[key.Day] = perAnime = [];
-            if (!perAnime.TryGetValue(key.AnimeId, out var runs))
-                perAnime[key.AnimeId] = runs = [];
-            runs.Add((gain.Start + 1, gain.End));
-        }
-
-        if (byDay.Count == 0)
-            return null;
-
-        var days = byDay
+        var days = episodes
+            .Where(e => countedById.ContainsKey(e.AnimeId))
+            .GroupBy(e => e.Day)
             .OrderBy(day => day.Key)
             .Select(day => new RecapWatchingDayDto(
                 day.Key,
-                day.Value.Sum(a => a.Value.Sum(r => r.To - r.From + 1)),
-                day.Value
-                    .Select(a => (Entry: countedById[a.Key], Runs: a.Value, Episodes: a.Value.Sum(r => r.To - r.From + 1)))
+                day.Count(),
+                day.GroupBy(e => e.AnimeId)
+                    .Select(a => (Entry: countedById[a.Key], Runs: Runs(a), Episodes: a.Count()))
                     .OrderByDescending(x => x.Episodes)
                     .ThenBy(x => GroupRanking.RankKey(rankingSnapshot, x.Entry.AnimeId))
                     .ThenBy(x => x.Entry.Anime.Title, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(x => x.Entry.AnimeId)
                     .Select(x => new RecapDayAnimeDto(
-                        x.Entry.AnimeId, x.Episodes,
-                        x.Runs.Select(r => new RecapEpisodeRunDto(r.From, r.To)).ToList(),
+                        x.Entry.AnimeId, x.Episodes, x.Runs,
                         // No stored total, no finish.
                         x.Entry.Anime.TotalEpisodes is > 0 and var total && x.Runs.Any(r => r.To == total)))
                     .ToList()))
             .ToList();
+
+        if (days.Count == 0)
+            return null;
 
         var topDays = days
             .OrderByDescending(day => day.Episodes)
@@ -489,32 +445,23 @@ public static class TasteStatsBuilder
             LongestStreak(days), BusiestWeekday(days, totalEpisodes), BiggestBinge(days, countedById, rankingSnapshot));
     }
 
-    // The rows of one edit share one timestamp, so an edit is a run of consecutive rows
-    // with equal timestamps.
-    private static IEnumerable<List<ActivityLog>> Edits(IEnumerable<ActivityLog> rows)
+    // One anime's episodes of one day as runs: each unbroken stretch of one watch, watch by
+    // watch and from the lowest episode up.
+    private static List<RecapEpisodeRunDto> Runs(IEnumerable<CountedEpisode> episodes)
     {
-        List<ActivityLog>? edit = null;
-        foreach (var row in rows)
+        var runs = new List<RecapEpisodeRunDto>();
+        var watch = 0;
+        foreach (var episode in episodes.OrderBy(e => e.Watch).ThenBy(e => e.Episode))
         {
-            if (edit is not null && edit[0].Timestamp == row.Timestamp)
-            {
-                edit.Add(row);
-                continue;
-            }
-
-            if (edit is not null)
-                yield return edit;
-            edit = [row];
+            if (runs.Count > 0 && episode.Watch == watch && episode.Episode == runs[^1].To + 1)
+                runs[^1] = runs[^1] with { To = episode.Episode };
+            else
+                runs.Add(new RecapEpisodeRunDto(episode.Episode, episode.Episode));
+            watch = episode.Watch;
         }
 
-        if (edit is not null)
-            yield return edit;
+        return runs;
     }
-
-    // Moving to Rewatching, or leaving the list, begins a new viewing. Moving Completed
-    // back to Watching does not: that is how a completion is undone.
-    private static bool StartsViewing(ActivityLog row) =>
-        row.ChangeType == ActivityChangeType.Removed || ActivityDetail.MovesToRewatching(row);
 
     // Walk the dates in order, extending a run while the next day follows the last.
     // A run replaces the best only when strictly longer, so the earliest wins a tie.
@@ -575,16 +522,16 @@ public static class TasteStatsBuilder
         return new RecapBingeDto(best.Anime.AnimeId, best.Anime.Episodes, best.Day);
     }
 
-    /// <summary>The local calendar day on which the activity log records the most
-    /// episodes watched across anime of the counted set, or null when the log records
-    /// none for them. It is the first of the <see cref="WatchingDays"/>' top days, so
-    /// the card and the overlay it opens share one source. The earlier of two equal
-    /// days is the biggest. The posters are up to three of that day's anime, most
-    /// episodes that day first, then in my ranking's order.</summary>
+    /// <summary>The local calendar day on which the most episodes of the counted set's
+    /// anime count, or null when none does. It is the first of the <see
+    /// cref="WatchingDays"/>' top days, so the card and the overlay it opens share one
+    /// source. The earlier of two equal days is the biggest. The posters are up to three
+    /// of that day's anime, most episodes that day first, then in my ranking's
+    /// order.</summary>
     public static RecapBiggestDayDto? BiggestDay(
-        IEnumerable<ActivityLog> logRows, IReadOnlyCollection<UserAnimeEntry> counted,
-        IBroadcastLocalTimeConverter localTimeConverter, AnimeRankingSnapshot rankingSnapshot) =>
-        BiggestDay(WatchingDays(logRows, counted, localTimeConverter, rankingSnapshot), counted);
+        IEnumerable<CountedEpisode> episodes, IReadOnlyCollection<UserAnimeEntry> counted,
+        AnimeRankingSnapshot rankingSnapshot) =>
+        BiggestDay(WatchingDays(episodes, counted, rankingSnapshot), counted);
 
     /// <summary>The biggest day of watching days already built, so a caller holding
     /// them builds them once.</summary>

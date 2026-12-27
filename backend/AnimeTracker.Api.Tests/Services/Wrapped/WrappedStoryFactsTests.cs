@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Taste;
 using AnimeTracker.Api.Services.Wrapped;
 using static AnimeTracker.Api.Tests.Services.Wrapped.WrappedKit;
@@ -145,6 +146,44 @@ public class WrappedStoryFactsTests
         // The two with nothing logged that day in my ranking's order, then by the clock.
         Assert.Equal([4, 3, 5, 2, 1], facts.Months!.Months[6].AnimeIds);
     }
+
+    [Fact]
+    public async Task ACompletionLoggedLaterInTheDayDoesNotMakeAnAnimeALaterOne()
+    {
+        var day = new DateOnly(2026, 6, 2);
+        var facts = await FactsAsync(
+            [Entry(Anime(1), 8, WatchStatus.Completed, day), Entry(Anime(2), 8, WatchStatus.Completed, day)],
+            [
+                Episodes(1, On(2026, 6, 2, 9), 0, 12),
+                Episodes(2, On(2026, 6, 2, 12), 0, 12),
+                Completion(1, On(2026, 6, 2, 18)),
+            ]);
+
+        Assert.Equal([1, 2], facts.Months!.Months[6].AnimeIds);
+    }
+
+    [Fact]
+    public async Task TheLogRowsAreThePeriodsRecordsFromMidnightToMidnightHere()
+    {
+        // Midnight as 20 December 2025 begins and as 19 December 2026 ends, two hours ahead of UTC here.
+        var first = new DateTimeOffset(2025, 12, 19, 22, 0, 0, TimeSpan.Zero);
+        var past = new DateTimeOffset(2026, 12, 19, 22, 0, 0, TimeSpan.Zero);
+
+        var data = await ReadAsync(
+            2026,
+            [Finished(Anime(1), 8)],
+            [
+                Episodes(1, first.AddSeconds(-1), 0, 1),
+                Episodes(1, first, 1, 2),
+                Completion(1, past.AddSeconds(-1)),
+                Episodes(1, past, 2, 3),
+            ]);
+
+        Assert.Equal([first, past.AddSeconds(-1)], data.LogRows.Select(row => row.Timestamp));
+    }
+
+    private static ActivityLog Completion(int animeId, DateTimeOffset at) =>
+        new() { AnimeId = animeId, Timestamp = at, ChangeType = ActivityChangeType.Completed, ChangeDetail = ActivityDetail.Completed };
 
     [Fact]
     public async Task TheBiggestMonthHasTheMostAnimeHoweverLittleTimeTheyTook()
@@ -360,6 +399,23 @@ public class WrappedStoryFactsTests
     }
 
     [Fact]
+    public async Task TheWatchingDaysAreThePeriodsOwnDaysOfACountTakenFromTheWholeLog()
+    {
+        var facts = await FactsAsync(
+            [Entry(Anime(1, totalEpisodes: 24), 8, WatchStatus.Watching, episodesWatched: 3)],
+            [
+                // The last day of the period before, the first and the last of this one, and the day after,
+                // which takes episode 4 back.
+                Episodes(1, On(2025, 12, 19), 0, 1),
+                Episodes(1, On(2025, 12, 20), 1, 2),
+                Episodes(1, On(2026, 12, 19), 2, 4),
+                Episodes(1, On(2026, 12, 20), 4, 3),
+            ]);
+
+        Assert.Equal([new(new(2025, 12, 20), 1), new(new(2026, 12, 19), 1)], facts.WatchingDays!.Days);
+    }
+
+    [Fact]
     public async Task AYearTheLogNeverSawHasNoDaysAndEveryOtherPart()
     {
         var facts = await FactsAsync(
@@ -394,7 +450,7 @@ public class WrappedStoryFactsTests
         var day = facts.BusiestDay!;
         Assert.Equal((new DateOnly(2026, 8, 28), 24, 24 * 24), (day.Date, day.Episodes, day.Minutes));
         var data = await ReadAsync(2026, entries, rows);
-        var recapsDay = TasteStatsBuilder.BiggestDay(data.LogRows, data.Included, AppTime, data.RankingSnapshot)!;
+        var recapsDay = TasteStatsBuilder.BiggestDay(data.PeriodEpisodes, data.Included, data.RankingSnapshot)!;
         Assert.Equal((new DateOnly(2026, 8, 16), 25), (recapsDay.Date, recapsDay.Episodes));
     }
 
