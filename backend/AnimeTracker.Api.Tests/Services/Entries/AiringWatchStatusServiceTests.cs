@@ -1,7 +1,10 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Entries;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
+using AnimeTracker.Api.Tests.Services.AppVersion;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -26,6 +29,16 @@ public class AiringWatchStatusServiceTests
             builder.AddInterceptors(interceptors);
         return new AnimeTrackerDbContext(builder.Options);
     }
+
+    private static AiringWatchStatusService CreateService(
+        AnimeTrackerDbContext db, IEntrySyncScheduler? syncScheduler = null,
+        IBroadcastLocalTimeConverter? localTimeConverter = null, TimeProvider? clock = null) =>
+        new(
+            db,
+            syncScheduler ?? new RecordingEntrySyncScheduler(),
+            localTimeConverter ?? new BroadcastLocalTimeConverter(),
+            NullLogger<AiringWatchStatusService>.Instance,
+            clock ?? new SettableClock(LocalDayKit.JustAfterMidnight));
 
     private static async Task<List<UserAnimeEntry>> ReadUntrackedAsync(AnimeTrackerDbContext db) =>
         await db.UserAnimeEntries.AsNoTracking().Include(e => e.Anime).ToListAsync();
@@ -52,7 +65,7 @@ public class AiringWatchStatusServiceTests
         await db.SaveChangesAsync();
 
         var syncScheduler = new RecordingEntrySyncScheduler();
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int>());
@@ -79,7 +92,7 @@ public class AiringWatchStatusServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
 
@@ -97,7 +110,7 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Rewatching, EpisodesWatched = 12 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
 
@@ -115,7 +128,7 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Watching, EpisodesWatched = 12 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
 
@@ -133,13 +146,66 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Watching, EpisodesWatched = 12 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         // Two independent reads, as two separate page loads would produce.
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
 
         Assert.Single(await db.ActivityLogs.Where(a => a.AnimeId == 1).ToListAsync());
+    }
+
+    // The finish date is the app's local day, that of its log record
+    // (add-time-zone-setting-and-fix-dates design D5).
+
+    [Theory]
+    [MemberData(nameof(LocalDayKit.FirstAndLastMinute), MemberType = typeof(LocalDayKit))]
+    public async Task CompletesOnTheLocalDayOfItsRecord(string zone, string now)
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        await db.SaveChangesAsync();
+        var converter = LocalDayKit.ConverterIn(zone);
+
+        await CreateService(db, localTimeConverter: converter, clock: new SettableClock(AppTimeZoneKit.Utc(now)))
+            .SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
+
+        Assert.Equal(LocalDayKit.Day, (await db.UserAnimeEntries.AsNoTracking().SingleAsync()).CompletedAt);
+        Assert.Equal(LocalDayKit.Day, converter.GetLocalDate((await db.ActivityLogs.SingleAsync()).Timestamp));
+    }
+
+    [Fact]
+    public async Task AFinishDateAndItsRecordComeFromOneReadOfTheClock()
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        await db.SaveChangesAsync();
+        // Midnight passes between a first read of the clock and a second one.
+        var clock = new MovingClock(AppTimeZoneKit.Utc("2026-09-21T23:59+03:00"));
+
+        await CreateService(db, clock: clock).SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
+
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        var record = await db.ActivityLogs.SingleAsync();
+        Assert.Equal(stored.CompletedAt, new BroadcastLocalTimeConverter().GetLocalDate(record.Timestamp));
+    }
+
+    // A stored start date can be later than today for a few hours after a move
+    // to a time zone further west.
+    [Fact]
+    public async Task LeavesTheFinishDateEmptyBeforeAStartDateStillToCome()
+    {
+        using var db = CreateDb();
+        var startedAt = LocalDayKit.Day.AddDays(1);
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12).StartedAt = startedAt;
+        await db.SaveChangesAsync();
+
+        await CreateService(db).SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
+
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(WatchStatus.Completed, stored.Status);
+        Assert.Equal(startedAt, stored.StartedAt);
+        Assert.Null(stored.CompletedAt);
     }
 
     // --- Re-open direction ---
@@ -158,7 +224,7 @@ public class AiringWatchStatusServiceTests
         await db.SaveChangesAsync();
 
         var syncScheduler = new RecordingEntrySyncScheduler();
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int> { [1] = 13 });
@@ -185,7 +251,7 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Completed, EpisodesWatched = 12 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int> { [1] = 12 });
@@ -208,7 +274,7 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Completed, EpisodesWatched = 0 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int>());
@@ -228,7 +294,7 @@ public class AiringWatchStatusServiceTests
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = 1, Anime = anime, Status = WatchStatus.Completed, EpisodesWatched = 12 });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
         var airedSoFar = new Dictionary<int, int> { [1] = 13 };
 
         await service.SettleAsync(await ReadUntrackedAsync(db), airedSoFar);
@@ -254,7 +320,7 @@ public class AiringWatchStatusServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int> { [1] = 13 });
@@ -278,7 +344,7 @@ public class AiringWatchStatusServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = new AiringWatchStatusService(db, new RecordingEntrySyncScheduler(), NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int>());
@@ -304,7 +370,7 @@ public class AiringWatchStatusServiceTests
 
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         var entries = await ReadUntrackedAsync(db);
         await service.SettleAsync(entries, new Dictionary<int, int>());
@@ -336,7 +402,7 @@ public class AiringWatchStatusServiceTests
 
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         var entries = await ReadUntrackedAsync(db);
         var airedSoFar = new Dictionary<int, int> { [1] = 13, [2] = 11, [3] = 6 };
@@ -369,7 +435,7 @@ public class AiringWatchStatusServiceTests
 
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         var byId = (await ReadUntrackedAsync(db)).ToDictionary(e => e.AnimeId);
         // Caller order interleaves the two directions.
@@ -412,7 +478,7 @@ public class AiringWatchStatusServiceTests
         db.Dispose();
 
         var syncScheduler = new RecordingEntrySyncScheduler();
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(
             [rewatchingEntry, finishedCompletedEntry, belowTotalEntry, unknownTotalEntry],
@@ -442,7 +508,7 @@ public class AiringWatchStatusServiceTests
 
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(entries, new Dictionary<int, int>());
 
@@ -483,7 +549,7 @@ public class AiringWatchStatusServiceTests
         using var db = CreateDb(dbName, interceptor);
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(entries, new Dictionary<int, int>());
 
@@ -526,7 +592,7 @@ public class AiringWatchStatusServiceTests
         using var db = CreateDb(dbName, interceptor);
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(entries, new Dictionary<int, int>());
 
@@ -561,7 +627,7 @@ public class AiringWatchStatusServiceTests
 
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
 
@@ -584,7 +650,7 @@ public class AiringWatchStatusServiceTests
         using var db = CreateDb(dbName, interceptor);
         var saveLog = new SaveLog(db);
         var syncScheduler = new RecordingEntrySyncScheduler(saveLog);
-        var service = new AiringWatchStatusService(db, syncScheduler, NullLogger<AiringWatchStatusService>.Instance);
+        var service = CreateService(db, syncScheduler);
 
         await service.SettleAsync(entries, new Dictionary<int, int>());
 

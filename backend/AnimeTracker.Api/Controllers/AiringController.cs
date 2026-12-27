@@ -10,8 +10,11 @@ public class AiringController(
     IAiringScheduleService airingScheduleService,
     IAiringFullRefreshTrigger fullRefreshTrigger,
     AiringFullRefreshProgress fullRefreshProgress,
-    IBroadcastLocalTimeConverter localTimeConverter) : ControllerBase
+    IBroadcastLocalTimeConverter localTimeConverter,
+    TimeProvider? clock = null) : ControllerBase
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     /// <summary>My-list anime broadcast slots for one local week, grouped into
     /// seven day-columns. week is any date inside the desired week (defaults
     /// to today); the response always covers the Monday-to-Sunday week that
@@ -24,7 +27,7 @@ public class AiringController(
     {
         if (week is { } requestedWeek)
         {
-            var today = localTimeConverter.GetLocalDate(DateTimeOffset.UtcNow);
+            var today = localTimeConverter.GetLocalDate(_clock.GetUtcNow());
             if (!AiringWeekRange.Contains(requestedWeek, today))
                 return BadRequest(new { error = $"{requestedWeek:yyyy-MM-dd} is outside the airing schedule's range ({AiringWeekRange.Earliest:yyyy-MM-dd} to {AiringWeekRange.Latest(today):yyyy-MM-dd})." });
         }

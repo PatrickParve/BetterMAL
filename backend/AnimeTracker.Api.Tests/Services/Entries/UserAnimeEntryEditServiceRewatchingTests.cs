@@ -4,7 +4,9 @@ using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
+using AnimeTracker.Api.Tests.Services.AppVersion;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,8 +30,10 @@ public class UserAnimeEntryEditServiceRewatchingTests
             new FakeEpisodeScheduleService(airedSoFar),
             new FakeNewEntryRefreshTrigger(),
             new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db)),
+            new BroadcastLocalTimeConverter(),
             new FakeServiceScopeFactory(),
-            NullLogger<UserAnimeEntryEditService>.Instance);
+            NullLogger<UserAnimeEntryEditService>.Instance,
+            new SettableClock(LocalDayKit.JustAfterMidnight));
 
     private static async Task<AnimeMetadata> SeedAsync(
         AnimeTrackerDbContext db, int animeId, int? totalEpisodes, WatchStatus status, int episodesWatched,
@@ -236,9 +240,8 @@ public class UserAnimeEntryEditServiceRewatchingTests
     public async Task UndoingACompletionFromWatchingWithNoPriorFinishDateRestoresWatchingWithNoDate()
     {
         using var db = CreateDb();
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
         await SeedAsync(db, 1, totalEpisodes: 12, WatchStatus.Completed, episodesWatched: 12,
-            airingStatus: "finished_airing", completedAt: today, rewatchCount: 0, myScore: 6);
+            airingStatus: "finished_airing", completedAt: LocalDayKit.Day, rewatchCount: 0, myScore: 6);
 
         var result = await CreateService(db).UpdateEntryAsync(
             1, new UserAnimeEntryEditRequest { EpisodesWatched = 11, Status = WatchStatus.Watching, CompletedAt = null });
@@ -288,9 +291,8 @@ public class UserAnimeEntryEditServiceRewatchingTests
     public async Task UndoingAFinishedRewatchClearsAFinishDateTheCompletionFilledIn()
     {
         using var db = CreateDb();
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
         await SeedAsync(db, 1, totalEpisodes: 24, WatchStatus.Completed, episodesWatched: 24,
-            airingStatus: "finished_airing", completedAt: today, rewatchCount: 1, myScore: 8);
+            airingStatus: "finished_airing", completedAt: LocalDayKit.Day, rewatchCount: 1, myScore: 8);
 
         var result = await CreateService(db).UpdateEntryAsync(
             1, new UserAnimeEntryEditRequest { EpisodesWatched = 20, RewatchCount = 0, CompletedAt = null });

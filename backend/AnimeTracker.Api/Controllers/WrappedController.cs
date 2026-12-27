@@ -53,11 +53,10 @@ public class WrappedController(
 
     /// <summary>The 400 for a year whose Wrapped may not be opened, null for one that may. A
     /// year outside the recap's own range, its earliest year to the current one
-    /// (<see cref="RecapRange"/>, one local day ahead), is refused, and so is one whose Wrapped
-    /// isn't available yet, which is the current year before 20 December and any later one
-    /// (<see cref="RecapPeriod.WrappedAvailable"/>, make-wrapped-a-full-screen-page design.md
-    /// D2). It is the server's own date rule, so a device clock that is ahead cannot open an
-    /// unfinished year.</summary>
+    /// (<see cref="RecapRange"/>), is refused, and so is the current year before 20 December,
+    /// whose Wrapped isn't available yet (<see cref="RecapPeriod.WrappedAvailable"/>,
+    /// make-wrapped-a-full-screen-page design.md D2). Both go by the app's own local date, so a
+    /// device clock that is ahead cannot open an unfinished year.</summary>
     private IActionResult? Refusal(int year)
     {
         var localToday = LocalToday;

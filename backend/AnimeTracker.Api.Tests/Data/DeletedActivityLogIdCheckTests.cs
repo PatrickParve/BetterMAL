@@ -5,6 +5,7 @@ using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Services.Mal.Dto;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using AnimeTracker.Api.Tests.Services.Sync;
 using Microsoft.EntityFrameworkCore;
@@ -326,7 +327,7 @@ public class DeletedActivityLogIdCheckTests
         var service = new UserAnimeEntryEditService(
             db, new NoSchedule(), new AiredEpisodes(null), new NoRefreshTrigger(),
             new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db)),
-            new NoScopes(), NullLogger<UserAnimeEntryEditService>.Instance);
+            new BroadcastLocalTimeConverter(), new NoScopes(), NullLogger<UserAnimeEntryEditService>.Instance);
 
         // resumes a dropped entry: an episode row and a status row in one save
         await service.UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 7, MyScore = 8 });
@@ -347,7 +348,7 @@ public class DeletedActivityLogIdCheckTests
         var entries = await db.UserAnimeEntries.AsNoTracking().Include(e => e.Anime).ToListAsync();
         db.ChangeTracker.Clear();
 
-        await new AiringWatchStatusService(db, new NoSchedule(), NullLogger<AiringWatchStatusService>.Instance)
+        await new AiringWatchStatusService(db, new NoSchedule(), new BroadcastLocalTimeConverter(), NullLogger<AiringWatchStatusService>.Instance)
             .SettleAsync(entries, new Dictionary<int, int>());
 
         Assert.Equal(WatchStatus.Completed, (await db.UserAnimeEntries.AsNoTracking().SingleAsync()).Status);

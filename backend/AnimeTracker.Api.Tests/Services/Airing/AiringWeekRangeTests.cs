@@ -3,7 +3,7 @@ using AnimeTracker.Api.Services.Airing;
 namespace AnimeTracker.Api.Tests.Services.Airing;
 
 // AiringWeekRange (design D8, tasks.md 2.3): the airing schedule's own
-// accepted date range, with the same one-local-day lead as RecapRange.
+// accepted date range.
 public class AiringWeekRangeTests
 {
     [Fact]
@@ -19,9 +19,10 @@ public class AiringWeekRangeTests
     }
 
     [Fact]
-    public void Latest_TheOneDayLeadCanPushTheYearAheadAtAYearBoundary()
+    public void Latest_MovesOnWithTheYearOfLocalTodayAndNoSooner()
     {
-        Assert.Equal(new DateOnly(2028, 12, 31), AiringWeekRange.Latest(new DateOnly(2026, 12, 31)));
+        Assert.Equal(new DateOnly(2027, 12, 31), AiringWeekRange.Latest(new DateOnly(2026, 12, 31)));
+        Assert.Equal(new DateOnly(2028, 12, 31), AiringWeekRange.Latest(new DateOnly(2027, 1, 1)));
     }
 
     [Theory]

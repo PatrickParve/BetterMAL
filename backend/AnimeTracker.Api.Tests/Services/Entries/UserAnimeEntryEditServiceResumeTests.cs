@@ -4,6 +4,7 @@ using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,7 @@ public class UserAnimeEntryEditServiceResumeTests
             new FakeEpisodeScheduleService(airedSoFar),
             new FakeNewEntryRefreshTrigger(),
             new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db)),
+            new BroadcastLocalTimeConverter(),
             new FakeServiceScopeFactory(),
             NullLogger<UserAnimeEntryEditService>.Instance);
 

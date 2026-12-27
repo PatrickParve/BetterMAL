@@ -3,6 +3,8 @@ using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Recap;
 using AnimeTracker.Api.Services.Scheduling;
+using AnimeTracker.Api.Tests.Services.AppVersion;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AnimeTracker.Api.Tests.Controllers;
@@ -166,6 +168,53 @@ public class RecapControllerTests
         var result = await controller.Get(RecapMode.MultiYear, -5, 2020, null, null, RecapTimeFilter.Watched, CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(service.Requests);
+    }
+
+    // The range moves on with the app's local day, and no sooner
+    // (add-time-zone-setting-and-fix-dates design D11).
+
+    private static RecapController ControllerAt(string now, IRecapService service) =>
+        new(service, new RecordingAvailabilityService(), new BroadcastLocalTimeConverter(), new SettableClock(AppTimeZoneKit.Utc(now)));
+
+    [Fact]
+    public async Task Get_TheNextSeasonIsRejectedOnTheLastDayOfTheCurrentOne()
+    {
+        var service = new RecordingRecapService();
+        var controller = ControllerAt("2026-09-30T23:59+03:00", service);
+
+        var next = await controller.Get(RecapMode.Season, null, null, 2026, "fall", RecapTimeFilter.Watched, CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(next);
+        Assert.Empty(service.Requests);
+
+        var current = await controller.Get(RecapMode.Season, null, null, 2026, "summer", RecapTimeFilter.Watched, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(current);
+    }
+
+    [Fact]
+    public async Task Get_ASeasonIsAcceptedFromItsFirstMinuteInTheAppsTimeZone()
+    {
+        var service = new RecordingRecapService();
+        // By UTC it is still 30 September.
+        var controller = ControllerAt("2026-10-01T00:01+03:00", service);
+
+        var result = await controller.Get(RecapMode.Season, null, null, 2026, "fall", RecapTimeFilter.Watched, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Single(service.Requests);
+    }
+
+    [Fact]
+    public async Task Get_TheNextYearIsRejectedOnTheLastDayOfTheCurrentOne()
+    {
+        var service = new RecordingRecapService();
+        var controller = ControllerAt("2026-12-31T23:59+02:00", service);
+
+        var yearly = await controller.Get(RecapMode.Yearly, null, null, 2027, null, RecapTimeFilter.Watched, CancellationToken.None);
+        var multiYear = await controller.Get(RecapMode.MultiYear, 2020, 2027, null, null, RecapTimeFilter.Watched, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(yearly);
+        Assert.IsType<BadRequestObjectResult>(multiYear);
         Assert.Empty(service.Requests);
     }
 

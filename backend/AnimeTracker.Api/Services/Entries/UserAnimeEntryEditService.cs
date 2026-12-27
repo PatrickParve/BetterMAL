@@ -2,6 +2,7 @@ using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,9 +19,13 @@ public class UserAnimeEntryEditService(
     IEpisodeScheduleService scheduleService,
     INewEntryRefreshTrigger newEntryRefreshTrigger,
     IAnimeRankingService rankingService,
+    IBroadcastLocalTimeConverter localTimeConverter,
     IServiceScopeFactory scopeFactory,
-    ILogger<UserAnimeEntryEditService> logger) : IUserAnimeEntryEditService
+    ILogger<UserAnimeEntryEditService> logger,
+    TimeProvider? clock = null) : IUserAnimeEntryEditService
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     public async Task<UserAnimeEntryDto> UpdateEntryAsync(int animeId, UserAnimeEntryEditRequest request, CancellationToken ct = default)
     {
         var anime = await db.AnimeMetadata.FirstOrDefaultAsync(a => a.Id == animeId, ct)
@@ -41,8 +46,11 @@ public class UserAnimeEntryEditService(
                 db.PendingEntryDeletions.Remove(pendingDeletion);
         }
 
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
-        var now = DateTimeOffset.UtcNow;
+        // Read once, for the dates filled in and for their log records, so the
+        // two never fall on different days (add-time-zone-setting-and-fix-dates
+        // design D5).
+        var now = _clock.GetUtcNow();
+        var today = localTimeConverter.GetLocalDate(now);
         var changes = new List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)>();
 
         // Captured before either Apply* runs: the editor always resends the
@@ -128,15 +136,16 @@ public class UserAnimeEntryEditService(
         var entry = await db.UserAnimeEntries.FirstOrDefaultAsync(e => e.AnimeId == animeId, ct)
             ?? throw new EntryNotFoundException(animeId);
 
+        var now = _clock.GetUtcNow();
         db.UserAnimeEntries.Remove(entry);
         db.ActivityLogs.Add(new ActivityLog
         {
             AnimeId = animeId,
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = now,
             ChangeType = ActivityChangeType.Removed,
             ChangeDetail = ActivityDetail.Removed,
         });
-        db.PendingEntryDeletions.Add(new PendingEntryDeletion { AnimeId = animeId, RequestedAt = DateTimeOffset.UtcNow });
+        db.PendingEntryDeletions.Add(new PendingEntryDeletion { AnimeId = animeId, RequestedAt = now });
 
         await db.SaveChangesAsync(ct);
 
@@ -167,6 +176,20 @@ public class UserAnimeEntryEditService(
     // never disagree about when a run is done.
     private static bool CanComplete(AnimeMetadata anime, int? airedSoFar, bool hasAired) =>
         hasAired && anime.TotalEpisodes is not null && AiredEpisodeGate.EverythingHasAired(anime, airedSoFar);
+
+    // The finish date a completion fills in, shared by the same two paths: only
+    // where the entry has none, since MAL itself keeps the original finish date
+    // across rewatches, and only where the request says nothing about it, so one
+    // it leaves empty on purpose stays empty (add-time-zone-setting-and-fix-dates
+    // design D5). Skipped too where the entry's start date will be later than
+    // today, which a move to a time zone further west allows for a few hours:
+    // ApplyDates would refuse the whole edit over a date the user never entered.
+    private static void FillFinishDate(UserAnimeEntryEditRequest request, UserAnimeEntry entry, DateOnly today)
+    {
+        var resolvedStartedAt = request.HasStartedAt ? request.StartedAt : entry.StartedAt;
+        if (entry.CompletedAt is null && !request.HasCompletedAt && !(resolvedStartedAt > today))
+            entry.CompletedAt = today;
+    }
 
     private static void ApplyEpisodesWatched(
         UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, DateOnly today,
@@ -247,7 +270,7 @@ public class UserAnimeEntryEditService(
             if (originalStatus != WatchStatus.Completed && newEpisodes == target && CanComplete(anime, airedSoFar, hasAired))
             {
                 entry.Status = WatchStatus.Completed;
-                entry.CompletedAt ??= today; // never overwrites an existing finish date — see ApplyStatus
+                FillFinishDate(request, entry, today);
                 if (originalStatus == WatchStatus.Rewatching)
                     entry.RewatchCount++;
                 changes.Add((ActivityChangeType.Completed, ActivityDetail.Completed, null));
@@ -313,7 +336,7 @@ public class UserAnimeEntryEditService(
             if (!CanComplete(anime, airedSoFar, hasAired))
                 throw new CannotCompleteBeforeFullyAiredException(animeId);
 
-            entry.CompletedAt ??= today; // never overwrites an existing finish date — mirrors the StartedAt rule, and MAL itself keeps the original finish_date across rewatches
+            FillFinishDate(request, entry, today);
             entry.EpisodesWatched = total; // mirror MAL's own UI, which auto-fills episodes on completion
 
             // Ending a rewatch early (design.md D2): choosing Completed while still
@@ -341,10 +364,10 @@ public class UserAnimeEntryEditService(
     }
 
     // Runs after ApplyEpisodesWatchedAsync/ApplyStatus so an explicit manual
-    // date in this same request wins over whatever those steps auto-filled —
-    // the automatic rules only ever fill an empty date (entry.StartedAt is
-    // null / entry.CompletedAt ??=), never overwrite one, so a manual value
-    // sent alongside a completing edit is untouched by them.
+    // date in this same request is what the entry ends up with — the automatic
+    // rules only ever fill an empty date this request says nothing about, never
+    // overwrite one, so a manual value sent alongside a completing edit is
+    // untouched by them.
     private static void ApplyDates(
         UserAnimeEntryEditRequest request, UserAnimeEntry entry, DateOnly today,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)

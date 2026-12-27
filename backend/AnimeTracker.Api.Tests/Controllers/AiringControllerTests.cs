@@ -2,6 +2,8 @@ using AnimeTracker.Api.Controllers;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Scheduling;
+using AnimeTracker.Api.Tests.Services.AppVersion;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AnimeTracker.Api.Tests.Controllers;
@@ -25,16 +27,33 @@ public class AiringControllerTests
         Assert.Empty(service.Requests);
     }
 
+    // The range moves on with the app's year, and no sooner
+    // (add-time-zone-setting-and-fix-dates design D11).
     [Fact]
-    public async Task GetWeek_AFarFutureWeekIsRejectedWithoutReachingTheService()
+    public async Task GetWeek_TheYearAfterNextIsRejectedOnTheLastDayOfTheYear()
     {
         var service = new RecordingAiringScheduleService();
-        var controller = MakeController(service);
+        var controller = ControllerAt("2026-12-31T23:59+02:00", service);
 
-        var result = await controller.GetWeek(new DateOnly(DateTime.UtcNow.Year + 3, 1, 1), CancellationToken.None);
+        var result = await controller.GetWeek(new DateOnly(2028, 1, 1), CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Empty(service.Requests);
+    }
+
+    [Theory]
+    [InlineData("2026-12-31T23:59+02:00", 2027)]
+    // By UTC it is still 2026.
+    [InlineData("2027-01-01T00:01+02:00", 2028)]
+    public async Task GetWeek_TheLastDayOfNextYearIsPassedThroughToTheService(string now, int nextYear)
+    {
+        var service = new RecordingAiringScheduleService();
+        var controller = ControllerAt(now, service);
+
+        var result = await controller.GetWeek(new DateOnly(nextYear, 12, 31), CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(new DateOnly(nextYear, 12, 31), Assert.Single(service.Requests));
     }
 
     [Fact]
@@ -63,6 +82,10 @@ public class AiringControllerTests
 
     private static AiringController MakeController(IAiringScheduleService service) =>
         new(service, new AiringFullRefreshTrigger(), new AiringFullRefreshProgress(), new FakeBroadcastLocalTimeConverter());
+
+    private static AiringController ControllerAt(string now, IAiringScheduleService service) =>
+        new(service, new AiringFullRefreshTrigger(), new AiringFullRefreshProgress(), new BroadcastLocalTimeConverter(),
+            new SettableClock(AppTimeZoneKit.Utc(now)));
 
     private sealed class RecordingAiringScheduleService : IAiringScheduleService
     {

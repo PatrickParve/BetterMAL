@@ -1,5 +1,6 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,8 +12,12 @@ namespace AnimeTracker.Api.Services.Entries;
 public class AiringWatchStatusService(
     AnimeTrackerDbContext db,
     IEntrySyncScheduler syncScheduler,
-    ILogger<AiringWatchStatusService> logger) : IAiringWatchStatusService
+    IBroadcastLocalTimeConverter localTimeConverter,
+    ILogger<AiringWatchStatusService> logger,
+    TimeProvider? clock = null) : IAiringWatchStatusService
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     private enum Direction { Reopen, Complete }
 
     public async Task SettleAsync(
@@ -20,7 +25,11 @@ public class AiringWatchStatusService(
         IReadOnlyDictionary<int, int> airedSoFarByAnimeId,
         CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        // Read once, for the finish dates filled in and for their log records,
+        // so the two never fall on different days
+        // (add-time-zone-setting-and-fix-dates design D5).
+        var now = _clock.GetUtcNow();
+        var today = localTimeConverter.GetLocalDate(now);
 
         // Pass 1, no database access: pick which entries qualify from the
         // caller's own read.
@@ -73,7 +82,7 @@ public class AiringWatchStatusService(
             if (!trackedById.TryGetValue(callerEntry.AnimeId, out var tracked))
                 continue;
 
-            var log = direction == Direction.Reopen ? TryReopen(tracked) : TryComplete(tracked, today);
+            var log = direction == Direction.Reopen ? TryReopen(tracked, now) : TryComplete(tracked, now, today);
             if (log is not null)
                 applied[callerEntry.AnimeId] = (tracked, log, direction);
         }
@@ -88,7 +97,7 @@ public class AiringWatchStatusService(
                 callerEntry.Status = tracked.Status;
     }
 
-    private ActivityLog? TryReopen(UserAnimeEntry tracked)
+    private ActivityLog? TryReopen(UserAnimeEntry tracked, DateTimeOffset now)
     {
         // Re-checked under this fresh, tracked read: a concurrent settle (or
         // an interactive edit) may have already moved the entry off Completed
@@ -101,7 +110,7 @@ public class AiringWatchStatusService(
         var activityLog = new ActivityLog
         {
             AnimeId = tracked.AnimeId,
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = now,
             ChangeType = ActivityChangeType.StatusChanged,
             ChangeDetail = ActivityDetail.StatusChange(WatchStatus.Completed, WatchStatus.Watching),
         };
@@ -109,7 +118,7 @@ public class AiringWatchStatusService(
         return activityLog;
     }
 
-    private ActivityLog? TryComplete(UserAnimeEntry tracked, DateOnly today)
+    private ActivityLog? TryComplete(UserAnimeEntry tracked, DateTimeOffset now, DateOnly today)
     {
         // Re-checked under this fresh, tracked read for the same reason as
         // TryReopen — the entry may already have moved off Watching.
@@ -117,12 +126,16 @@ public class AiringWatchStatusService(
             return null;
 
         tracked.Status = WatchStatus.Completed;
-        tracked.CompletedAt ??= today; // never overwrites an existing finish date
+        // Never overwrites an existing finish date, nor fills one in before a
+        // start date that is later than today, as UserAnimeEntryEditService's
+        // FillFinishDate does.
+        if (tracked.CompletedAt is null && !(tracked.StartedAt > today))
+            tracked.CompletedAt = today;
         tracked.PendingSync = true;
         var activityLog = new ActivityLog
         {
             AnimeId = tracked.AnimeId,
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = now,
             ChangeType = ActivityChangeType.Completed,
             ChangeDetail = ActivityDetail.Completed,
         };

@@ -54,7 +54,7 @@ public class ListViewReadParityTests
         {
             var service = new MyListService(
                 repo, new TopAnimeSelectionRepository(db), schedule,
-                new AiringWatchStatusService(db, sync, NullLogger<AiringWatchStatusService>.Instance));
+                new AiringWatchStatusService(db, sync, new FakeBroadcastLocalTimeConverter(), NullLogger<AiringWatchStatusService>.Instance));
             return await service.GetMyListAsync();
         });
 
@@ -77,7 +77,7 @@ public class ListViewReadParityTests
         {
             var service = new MainDashboardService(
                 repo, schedule,
-                new AiringWatchStatusService(db, sync, NullLogger<AiringWatchStatusService>.Instance),
+                new AiringWatchStatusService(db, sync, new FakeBroadcastLocalTimeConverter(), NullLogger<AiringWatchStatusService>.Instance),
                 new FakeBroadcastLocalTimeConverter());
             return await service.GetDashboardAsync();
         });

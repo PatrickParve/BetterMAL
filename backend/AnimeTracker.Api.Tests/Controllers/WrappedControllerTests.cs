@@ -172,14 +172,12 @@ public class WrappedControllerTests
     }
 
     [Fact]
-    public async Task NextYearsStoryIsRefusedEvenWhenTheRecapsRangeAlreadyHoldsIt()
+    public async Task NextYearsStoryIsOutsideTheRangeOnTheLastDayOfTheYear()
     {
-        // On 31 December the recap's range runs a day ahead and includes 2027, but its Wrapped
-        // has not been lived yet.
         var stories = new RecordingStoryService();
         var controller = ControllerAt(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero), stories: stories);
 
-        Assert.Equal("The 2027 Wrapped isn't available yet.", Error(await controller.GetStory(2027)));
+        Assert.Equal("2027 is outside the Wrapped's range (1917 to 2026).", Error(await controller.GetStory(2027)));
         Assert.Empty(stories.Told);
     }
 

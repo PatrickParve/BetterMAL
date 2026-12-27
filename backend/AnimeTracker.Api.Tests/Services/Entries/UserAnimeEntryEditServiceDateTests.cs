@@ -4,14 +4,19 @@ using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
+using AnimeTracker.Api.Tests.Services.AppVersion;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.Entries;
 
-// ApplyDates: neither start nor finish date may be set into the future.
+// ApplyDates: neither start nor finish date may be set into the future. And the dates an edit
+// fills in, which are the app's local day (add-time-zone-setting-and-fix-dates design D5). A test
+// that names no zone and no moment runs a minute after midnight in Helsinki.
 public class UserAnimeEntryEditServiceDateTests
 {
     private static AnimeTrackerDbContext CreateDb() =>
@@ -19,15 +24,18 @@ public class UserAnimeEntryEditServiceDateTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
 
-    private static UserAnimeEntryEditService CreateService(AnimeTrackerDbContext db) =>
+    private static UserAnimeEntryEditService CreateService(
+        AnimeTrackerDbContext db, IBroadcastLocalTimeConverter? localTimeConverter = null, TimeProvider? clock = null) =>
         new(
             db,
             new FakeEntrySyncScheduler(),
             new FakeEpisodeScheduleService(),
             new FakeNewEntryRefreshTrigger(),
             new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db)),
+            localTimeConverter ?? new BroadcastLocalTimeConverter(),
             new FakeServiceScopeFactory(),
-            NullLogger<UserAnimeEntryEditService>.Instance);
+            NullLogger<UserAnimeEntryEditService>.Instance,
+            clock ?? new SettableClock(LocalDayKit.JustAfterMidnight));
 
     private static async Task SeedAsync(
         AnimeTrackerDbContext db, int animeId,
@@ -55,7 +63,7 @@ public class UserAnimeEntryEditServiceDateTests
     {
         using var db = CreateDb();
         await SeedAsync(db, 1);
-        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        var tomorrow = LocalDayKit.Day.AddDays(1);
 
         var ex = await Assert.ThrowsAsync<EntryEditRejectedException>(() =>
             CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { StartedAt = tomorrow }));
@@ -68,7 +76,7 @@ public class UserAnimeEntryEditServiceDateTests
     {
         using var db = CreateDb();
         await SeedAsync(db, 1);
-        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        var tomorrow = LocalDayKit.Day.AddDays(1);
 
         var ex = await Assert.ThrowsAsync<EntryEditRejectedException>(() =>
             CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { CompletedAt = tomorrow }));
@@ -81,7 +89,7 @@ public class UserAnimeEntryEditServiceDateTests
     {
         using var db = CreateDb();
         await SeedAsync(db, 1);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = LocalDayKit.Day;
 
         var result = await CreateService(db).UpdateEntryAsync(
             1, new UserAnimeEntryEditRequest { StartedAt = today, CompletedAt = today });
@@ -95,7 +103,7 @@ public class UserAnimeEntryEditServiceDateTests
     {
         using var db = CreateDb();
         await SeedAsync(db, 1);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = LocalDayKit.Day;
         await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { StartedAt = today });
 
         var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { StartedAt = null });
@@ -172,7 +180,7 @@ public class UserAnimeEntryEditServiceDateTests
     {
         using var db = CreateDb();
         await SeedAsync(db, 1, status: WatchStatus.PlanToWatch, episodesWatched: 0);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = LocalDayKit.Day;
 
         var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 1 });
 
@@ -189,6 +197,199 @@ public class UserAnimeEntryEditServiceDateTests
         var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 1 });
 
         Assert.Equal(startedAt, result.StartedAt);
+    }
+
+    // The day a date is filled in with, and that of the log record written with it (design D5).
+
+    private static async Task<UserAnimeEntryDto> EditOnTheDayAsync(
+        AnimeTrackerDbContext db, string zone, string now, UserAnimeEntryEditRequest request)
+    {
+        var converter = LocalDayKit.ConverterIn(zone);
+
+        var result = await CreateService(db, converter, new SettableClock(AppTimeZoneKit.Utc(now))).UpdateEntryAsync(1, request);
+
+        var records = await db.ActivityLogs.ToListAsync();
+        Assert.NotEmpty(records);
+        Assert.All(records, r => Assert.Equal(LocalDayKit.Day, converter.GetLocalDate(r.Timestamp)));
+        return result;
+    }
+
+    [Theory]
+    [MemberData(nameof(LocalDayKit.FirstAndLastMinute), MemberType = typeof(LocalDayKit))]
+    public async Task TheLastEpisodeFinishesItOnTheLocalDayOfItsRecord(string zone, string now)
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, episodesWatched: 23);
+
+        var result = await EditOnTheDayAsync(db, zone, now, new UserAnimeEntryEditRequest { EpisodesWatched = 24 });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(LocalDayKit.Day, result.CompletedAt);
+    }
+
+    [Theory]
+    [MemberData(nameof(LocalDayKit.FirstAndLastMinute), MemberType = typeof(LocalDayKit))]
+    public async Task ChoosingCompletedFinishesItOnTheLocalDayOfItsRecord(string zone, string now)
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1);
+
+        var result = await EditOnTheDayAsync(db, zone, now, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(LocalDayKit.Day, result.CompletedAt);
+    }
+
+    [Theory]
+    [MemberData(nameof(LocalDayKit.FirstAndLastMinute), MemberType = typeof(LocalDayKit))]
+    public async Task AFirstEpisodeStartsItOnTheLocalDayOfItsRecord(string zone, string now)
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, status: WatchStatus.PlanToWatch, episodesWatched: 0);
+
+        var result = await EditOnTheDayAsync(db, zone, now, new UserAnimeEntryEditRequest { EpisodesWatched = 1 });
+
+        Assert.Equal(LocalDayKit.Day, result.StartedAt);
+        Assert.Null(result.CompletedAt);
+    }
+
+    [Fact]
+    public async Task AFilmIsStartedAndFinishedToday()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, status: WatchStatus.PlanToWatch, episodesWatched: 0, totalEpisodes: 1);
+
+        var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 1 });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(LocalDayKit.Day, result.StartedAt);
+        Assert.Equal(LocalDayKit.Day, result.CompletedAt);
+    }
+
+    [Fact]
+    public async Task ADateAndItsRecordComeFromOneReadOfTheClock()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1);
+        // Midnight passes between a first read of the clock and a second one.
+        var clock = new MovingClock(AppTimeZoneKit.Utc("2026-09-21T23:59+03:00"));
+
+        var result = await CreateService(db, clock: clock).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed });
+
+        var record = await db.ActivityLogs.SingleAsync();
+        Assert.Equal(result.CompletedAt, new BroadcastLocalTimeConverter().GetLocalDate(record.Timestamp));
+    }
+
+    // A finish date the edit leaves empty on purpose, as "I don't know" does (design D5, D10).
+
+    [Fact]
+    public async Task ChoosingCompletedKeepsAnEmptyFinishDateEmpty()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1);
+
+        var result = await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CompletedAt = null });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Null(result.CompletedAt);
+        Assert.Equal(ActivityChangeType.Completed, (await db.ActivityLogs.SingleAsync()).ChangeType);
+    }
+
+    [Fact]
+    public async Task TheLastEpisodeKeepsAnEmptyFinishDateEmpty()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, episodesWatched: 23);
+
+        var result = await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { EpisodesWatched = 24, CompletedAt = null });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Null(result.CompletedAt);
+        Assert.Equal(
+            [ActivityChangeType.EpisodeIncremented, ActivityChangeType.Completed],
+            (await db.ActivityLogs.OrderBy(l => l.Id).ToListAsync()).Select(l => l.ChangeType));
+    }
+
+    [Fact]
+    public async Task AnAnimeNotInMyListIsCompletedWithNoDatesAndOneRecord()
+    {
+        using var db = CreateDb();
+        db.AnimeMetadata.Add(new AnimeMetadata { Id = 1, Title = "Anime 1", TotalEpisodes = 24, AiringStatus = "finished_airing" });
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CompletedAt = null });
+
+        await AssertCompletedInFullWithNoDatesAsync(db, result, ActivityChangeType.Added);
+    }
+
+    [Fact]
+    public async Task AnAnimeAtNoEpisodesIsCompletedWithNoDatesAndOneRecord()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, status: WatchStatus.PlanToWatch, episodesWatched: 0);
+
+        var result = await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CompletedAt = null });
+
+        await AssertCompletedInFullWithNoDatesAsync(db, result, ActivityChangeType.Completed);
+    }
+
+    private static async Task AssertCompletedInFullWithNoDatesAsync(
+        AnimeTrackerDbContext db, UserAnimeEntryDto result, ActivityChangeType recordedAs)
+    {
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(24, result.EpisodesWatched);
+        Assert.Null(result.StartedAt);
+        Assert.Null(result.CompletedAt);
+        Assert.Equal(recordedAs, (await db.ActivityLogs.SingleAsync()).ChangeType);
+    }
+
+    // A stored start date can be later than today for a few hours after a move to a time zone
+    // further west. Today filled in as the finish date would then be refused as too early.
+
+    [Fact]
+    public async Task ChoosingCompletedLeavesTheFinishDateEmptyBeforeAStartDateStillToCome()
+    {
+        using var db = CreateDb();
+        var startedAt = LocalDayKit.Day.AddDays(1);
+        await SeedAsync(db, 1, startedAt: startedAt);
+
+        var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(startedAt, result.StartedAt);
+        Assert.Null(result.CompletedAt);
+    }
+
+    [Fact]
+    public async Task TheLastEpisodeLeavesTheFinishDateEmptyBeforeAStartDateStillToCome()
+    {
+        using var db = CreateDb();
+        var startedAt = LocalDayKit.Day.AddDays(1);
+        await SeedAsync(db, 1, episodesWatched: 23, startedAt: startedAt);
+
+        var result = await CreateService(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 24 });
+
+        Assert.Equal(WatchStatus.Completed, result.Status);
+        Assert.Equal(startedAt, result.StartedAt);
+        Assert.Null(result.CompletedAt);
+    }
+
+    [Fact]
+    public async Task AnEarlierStartDateInTheSameEditLetsTodayBeFilledIn()
+    {
+        using var db = CreateDb();
+        var startedAt = new DateOnly(2015, 4, 1);
+        await SeedAsync(db, 1, startedAt: LocalDayKit.Day.AddDays(1));
+
+        var result = await CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, StartedAt = startedAt });
+
+        Assert.Equal(startedAt, result.StartedAt);
+        Assert.Equal(LocalDayKit.Day, result.CompletedAt);
     }
 
     private sealed class FakeEntrySyncScheduler : IEntrySyncScheduler

@@ -8,8 +8,11 @@ namespace AnimeTracker.Api.Controllers;
 public class RecapController(
     IRecapService recapService,
     IRecapAvailabilityService availabilityService,
-    IBroadcastLocalTimeConverter localTimeConverter) : ControllerBase
+    IBroadcastLocalTimeConverter localTimeConverter,
+    TimeProvider? clock = null) : ControllerBase
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     private static readonly HashSet<string> ValidSeasons = ["winter", "spring", "summer", "fall"];
 
     /// <summary>One recap: stats, hot takes, the full included set, and the
@@ -36,7 +39,7 @@ public class RecapController(
         if (!RecapTimeFilter.IsSupported(filter))
             return BadRequest(new { error = $"Unknown time filter '{filter}'." });
 
-        var range = RecapRange.For(localTimeConverter.GetLocalDate(DateTimeOffset.UtcNow));
+        var range = RecapRange.For(localTimeConverter.GetLocalDate(_clock.GetUtcNow()));
 
         RecapPeriod period;
         switch (mode)
