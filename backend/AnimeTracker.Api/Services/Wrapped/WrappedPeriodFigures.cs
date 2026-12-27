@@ -29,7 +29,7 @@ internal static class WrappedPeriodFigures
     /// films apart.</summary>
     public static (long Seconds, int Episodes) PeriodTimeOf(UserAnimeEntry entry, RecapPeriodData data)
     {
-        var figure = RecapStatsBuilder.EntryEpisodeFigure(entry, data.Filter, data.WatchLog);
+        var figure = RecapStatsBuilder.EntryEpisodeFigure(entry, data.Filter, data.PeriodFigures);
         return ((long)figure * WatchMath.EpisodeSeconds(entry.Anime), figure);
     }
 

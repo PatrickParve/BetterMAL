@@ -37,7 +37,7 @@ public class WrappedStoryPicksTests
                 Better(4, WatchStatus.Completed, new DateOnly(2025, 12, 19)),
                 Better(5, WatchStatus.Completed, new DateOnly(2026, 12, 20)),
                 Better(6, WatchStatus.Dropped, day),
-                Better(7, WatchStatus.Watching, day),
+                Better(7, WatchStatus.PlanToWatch, day),
                 Better(8, WatchStatus.Completed, day, score: null),
                 Entry(Anime(20), 6, WatchStatus.Completed, day),
                 Entry(Anime(21), 5, WatchStatus.Completed, day),
@@ -56,8 +56,11 @@ public class WrappedStoryPicksTests
     [Theory]
     [InlineData("2025-12-20", WatchStatus.Completed)]
     [InlineData("2026-12-19", WatchStatus.Completed)]
-    // Being watched again, whether or not any of it is logged.
+    // Being watched again, whether or not any of it is logged, and whatever I have set it to
+    // since.
     [InlineData("2026-03-10", WatchStatus.Rewatching)]
+    [InlineData("2026-03-10", WatchStatus.Watching)]
+    [InlineData("2026-03-10", WatchStatus.OnHold)]
     public async Task ACompletionDateInsideThePeriodMakesAFavourite(string completedAt, WatchStatus status)
     {
         var picks = await PicksAsync(
@@ -455,6 +458,19 @@ public class WrappedStoryPicksTests
             storedOrder: [5, 4]);
 
         Assert.Equal([new(5, null), new(4, null), new(2, 1)], picks.Rewatched!.Anime);
+    }
+
+    [Fact]
+    public async Task AnAnimeMovedToRewatchingAfterThePeriodIsNotRewatchedInIt()
+    {
+        var picks = await PicksAsync(
+            [TopShow(), Entry(Anime(1), 9, WatchStatus.Rewatching, new DateOnly(2026, 3, 1), episodesWatched: 2)],
+            [StatusChange(1, On(2027, 1, 5), "Completed -> Rewatching"), Episodes(1, On(2027, 1, 6), 0, 2)],
+            logStart: LogBegan);
+
+        // Still finished in the period, with nothing to say of a rewatch.
+        Assert.Contains(1, picks.TopFive);
+        Assert.Null(picks.Rewatched);
     }
 
     [Fact]

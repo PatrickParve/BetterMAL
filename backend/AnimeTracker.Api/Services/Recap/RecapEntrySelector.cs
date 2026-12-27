@@ -20,7 +20,6 @@ public static class RecapTimeFilter
 /// holds.</summary>
 public static class RecapEntrySelector
 {
-    private static readonly HashSet<WatchStatus> WatchedStatuses = [WatchStatus.Completed, WatchStatus.Dropped];
     private static readonly HashSet<WatchStatus> AiredStatuses =
         [WatchStatus.Completed, WatchStatus.Dropped, WatchStatus.OnHold, WatchStatus.Watching];
 
@@ -32,26 +31,28 @@ public static class RecapEntrySelector
     /// filter at all: wrong status (Plan-to-watch never qualifies for
     /// either), or the relevant date is unknown (design.md decision 5: no
     /// <c>AiredFrom</c> excludes an entry from "aired" but not from
-    /// "watched"). Under "watched" this is still just the completion-date
-    /// arm — the logged-progress arm below has no single date of its own, so
-    /// it gets its own predicate rather than bending this one's contract
-    /// (design.md decision 3). The one place both the period selection below
-    /// and <c>RecapAvailabilityService</c>'s "aired" whole-list counts read
-    /// this rule from.</summary>
+    /// "watched"). Under "watched" every other status qualifies: a completion
+    /// date says I finished the anime once, so one I am watching again stays
+    /// in the period I first finished it in. This is still just the
+    /// completion-date arm — the logged-progress arm below has no single date
+    /// of its own, so it gets its own predicate rather than bending this one's
+    /// contract (design.md decision 3). The one place both the period selection
+    /// below and <c>RecapAvailabilityService</c>'s "aired" whole-list counts
+    /// read this rule from.</summary>
     public static DateOnly? AttributionDate(UserAnimeEntry entry, string filter) => filter switch
     {
-        RecapTimeFilter.Watched => WatchedStatuses.Contains(entry.Status) ? entry.CompletedAt : null,
+        RecapTimeFilter.Watched => entry.Status != WatchStatus.PlanToWatch ? entry.CompletedAt : null,
         RecapTimeFilter.Aired => AiredStatuses.Contains(entry.Status) ? entry.Anime.AiredFrom : null,
         _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "Unknown recap time filter."),
     };
 
     /// <summary>Whether an entry qualifies for "watched" in period: its
-    /// completion date falls inside it, <b>or</b> the activity log records
-    /// episode progress for it inside it (list-recaps "Dynamic time filter",
+    /// completion date falls inside it, <b>or</b> at least one episode of it
+    /// counts inside it (list-recaps "Dynamic time filter",
     /// design.md decision 3). watchedAnimeIds is the period's logged-progress
-    /// set (<see cref="RecapWatchLog.BuildMap"/>'s keys) — empty when no log
-    /// data applies, in which case this reduces to the completion-date rule
-    /// alone.</summary>
+    /// set, the anime with a <see cref="Watching.CountedEpisode"/> in it — empty
+    /// when no log data applies, in which case this reduces to the
+    /// completion-date rule alone.</summary>
     public static bool IsIncludedForWatched(UserAnimeEntry entry, RecapPeriod period, IReadOnlySet<int> watchedAnimeIds)
     {
         if (watchedAnimeIds.Contains(entry.AnimeId))

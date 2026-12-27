@@ -61,7 +61,7 @@ public class WrappedStoryPicturesTests
         List<ActivityLog> rows =
         [
             Episodes(13, On(2026, 8, 1), 0, 10),
-            StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1), 0, 2),
+            StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1, 11), 0, 2),
             Episodes(15, On(2026, 10, 1), 0, 1), Episodes(15, On(2026, 10, 2), 1, 2),
         ];
         return (entries, rows, StoredSeries(Member(12, 12, isMainLine: true)));

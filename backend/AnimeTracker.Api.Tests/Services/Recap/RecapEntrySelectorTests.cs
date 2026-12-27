@@ -73,16 +73,18 @@ public class RecapEntrySelectorTests
     }
 
     [Fact]
-    public void WatchedRequiresCompletedOrDroppedStatus()
+    public void AFinishDatePlacesAnEntryUnderWatchedWhateverItsStatusExceptPlanToWatch()
     {
-        var watching = Entry(1, WatchStatus.Watching, completedAt: new DateOnly(2022, 5, 1));
-        var onHold = Entry(2, WatchStatus.OnHold, completedAt: new DateOnly(2022, 5, 1));
-        var dropped = Entry(3, WatchStatus.Dropped, completedAt: new DateOnly(2022, 5, 1));
-        var completed = Entry(4, WatchStatus.Completed, completedAt: new DateOnly(2022, 5, 1));
+        var statuses = new[]
+        {
+            WatchStatus.Watching, WatchStatus.OnHold, WatchStatus.Dropped, WatchStatus.Completed, WatchStatus.Rewatching,
+            WatchStatus.PlanToWatch,
+        };
+        var entries = statuses.Select((status, i) => Entry(i + 1, status, completedAt: new DateOnly(2022, 5, 1))).ToList();
 
-        var included = RecapEntrySelector.Select([watching, onHold, dropped, completed], RecapPeriod.Yearly(2022), RecapTimeFilter.Watched);
+        var included = RecapEntrySelector.Select(entries, RecapPeriod.Yearly(2022), RecapTimeFilter.Watched);
 
-        Assert.Equal([3, 4], included.Select(e => e.AnimeId).OrderBy(id => id));
+        Assert.Equal([1, 2, 3, 4, 5], included.Select(e => e.AnimeId).OrderBy(id => id));
     }
 
     [Fact]

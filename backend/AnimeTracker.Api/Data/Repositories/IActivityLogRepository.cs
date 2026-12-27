@@ -23,26 +23,12 @@ public interface IActivityLogRepository
     /// box's edit-history overlay.</summary>
     Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default);
 
-    /// <summary>Every <see cref="ActivityChangeType.EpisodeIncremented"/> row
-    /// in range, oldest first (Timestamp, then Id), whose Timestamp falls in the
-    /// half-open instant range [fromUtc, toUtc) — the log holds only changes made
-    /// in the app, so every row is mine. A lowering of the count is such a row too.
-    /// Also returned are the rows that start a new viewing: a <see
-    /// cref="ActivityChangeType.Removed"/> row and a <see
-    /// cref="ActivityChangeType.StatusChanged"/> row moving the entry to
-    /// Rewatching (the watching days read them, taste-stats "A period's watching
-    /// days"); every other consumer ignores rows that are not episode progress.
-    /// Backs the recap's per-period logged-progress arm (list-recaps "Dynamic time
-    /// filter", design.md decision 3/5) — raw rows, not yet reduced to a per-anime
-    /// figure, since <see cref="AnimeTracker.Api.Services.Recap.RecapWatchLog"/>
-    /// does that reduction.</summary>
-    Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default);
-
     /// <summary>The records that what I watched is counted from (<see
     /// cref="AnimeTracker.Api.Services.Watching.WatchedEpisodes"/>), oldest first (Timestamp,
-    /// then Id): every change of an episode count, every completion and removal, and every move
-    /// to Rewatching. No range: the whole log, whatever period is asked about, because a later
-    /// day can take back an earlier one's episodes. The default implementation is as <see
+    /// then Id): every change of an episode count, a lowering included, every completion and
+    /// removal, and every move to Rewatching. The log holds only changes made in the app, so
+    /// every row is mine. No range: the whole log, whatever period is asked about, because a
+    /// later day can take back an earlier one's episodes. The default implementation is as <see
     /// cref="GetFirstTimestampAsync"/>'s.</summary>
     async Task<List<ActivityLog>> GetWatchRecordsAsync(CancellationToken ct = default) =>
         (await GetAllOldestFirstAsync(ct))

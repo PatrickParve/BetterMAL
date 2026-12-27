@@ -89,6 +89,30 @@ public class RecapAvailabilityServiceTests
         Assert.Empty(availability.Years);
     }
 
+    [Fact]
+    public async Task EachYearsWatchedCountIsItsRecapsAnimeCountOnASeededWorld()
+    {
+        using var db = RecapWorld.CreateDb();
+        await RecapWorld.SeedAsync(db);
+        var converter = new BroadcastLocalTimeConverter();
+        var availability = await new RecapAvailabilityService(
+            new UserAnimeEntryRepository(db), new ActivityLogRepository(db), converter).GetAvailabilityAsync();
+        var recaps = new RecapService(
+            new UserAnimeEntryRepository(db), new ActivityLogRepository(db), new TopAnimeSelectionRepository(db), converter);
+
+        var counts = new List<(int Year, int Count)>();
+        for (var year = 2015; year <= 2028; year++)
+        {
+            var recap = await recaps.GetRecapAsync(RecapPeriod.Yearly(year), RecapTimeFilter.Watched);
+            if (recap.Stats.AnimeCounted > 0)
+                counts.Add((year, recap.Stats.AnimeCounted));
+        }
+
+        Assert.Equal(counts, availability.Years.Where(y => y.WatchedCount > 0).Select(y => (y.Year, y.WatchedCount)));
+        // The world reaches across several years.
+        Assert.True(counts.Count >= 4);
+    }
+
     private sealed class FakeUserAnimeEntryRepository(List<UserAnimeEntry> entries) : IUserAnimeEntryRepository
     {
         public Task<UserAnimeEntry?> GetByAnimeIdAsync(int animeId, CancellationToken ct = default) =>
@@ -106,12 +130,8 @@ public class RecapAvailabilityServiceTests
             throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
 
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-            Task.FromResult(rows
-                .Where(r => r.ChangeType == ActivityChangeType.EpisodeIncremented && r.Timestamp >= fromUtc && r.Timestamp < toUtc)
-                .OrderBy(r => r.Timestamp)
-                .ToList());
-        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
+            Task.FromResult(rows.OrderBy(r => r.Timestamp).ToList());
     }
 
     private sealed class FakeBroadcastLocalTimeConverter : IBroadcastLocalTimeConverter

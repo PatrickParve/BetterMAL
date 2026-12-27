@@ -35,7 +35,7 @@ public class RecapService(
         var airedIncluded = RecapEntrySelector.Select(wholeList, period, RecapTimeFilter.Aired);
         var airedCount = airedIncluded.Count;
 
-        var stats = RecapStatsBuilder.Build(included, wholeList, airedIncluded, data.WatchLog, effectiveFilter);
+        var stats = RecapStatsBuilder.Build(included, wholeList, airedIncluded, data.PeriodFigures, effectiveFilter);
         var items = included
             .Select(e => ToRow(e, rankingSnapshot))
             .OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)

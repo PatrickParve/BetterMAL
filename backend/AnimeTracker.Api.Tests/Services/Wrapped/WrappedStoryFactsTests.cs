@@ -61,6 +61,73 @@ public class WrappedStoryFactsTests
         Assert.Empty(facts.Namesakes);
     }
 
+    // --- The log's own count ---
+
+    [Fact]
+    public async Task WithNothingCountedOnACompletionDateEveryPartIsTheCalendars()
+    {
+        const int film = 7200;
+        var facts = await FactsAsync(
+            [
+                Entry(Anime(1), 8, WatchStatus.Watching, episodesWatched: 4),
+                Entry(Anime(2, mediaType: "movie", totalEpisodes: 1, durationSeconds: film), 9, WatchStatus.Watching),
+                // Its completion date is an older year's.
+                Entry(Anime(3), 7, WatchStatus.Rewatching, new DateOnly(2020, 3, 1), episodesWatched: 2),
+                // Completed in the period, which the log holds.
+                Entry(Anime(4, totalEpisodes: 2), 6, WatchStatus.Completed, new DateOnly(2026, 3, 6)),
+            ],
+            [
+                // Two of these five are taken back, and one of the two marked again.
+                Episodes(1, On(2026, 3, 1), 0, 5),
+                Episodes(1, On(2026, 3, 2), 5, 3),
+                Episodes(1, On(2026, 3, 3), 3, 4),
+                // Marked, unmarked and marked again the next day.
+                Episodes(2, On(2026, 3, 1, 11), 0, 1),
+                Episodes(2, On(2026, 3, 1, 12), 1, 0),
+                Episodes(2, On(2026, 3, 2), 0, 1),
+                StatusChange(3, On(2026, 3, 4), "Completed -> Rewatching"), Episodes(3, On(2026, 3, 4), 12, 0),
+                Episodes(3, On(2026, 3, 4, 11), 0, 3),
+                Episodes(3, On(2026, 3, 5), 3, 2),
+                Episodes(4, On(2026, 3, 6), 0, 2),
+            ]);
+
+        var days = facts.WatchingDays!;
+        // 4 of anime 1, the film, 2 of anime 3 and 2 of anime 4.
+        Assert.Equal(9, days.Episodes);
+        Assert.Equal(new WrappedStoryHoursDto(8 * Minutes24 + film, 8, 1), facts.Hours);
+        Assert.Equal(days.Episodes, facts.Hours!.Episodes + facts.Hours.Films);
+        Assert.Equal(
+            [new(2, film), new(1, 4 * Minutes24), new(3, 2 * Minutes24), new(4, 2 * Minutes24)], facts.ByTime);
+        Assert.Equal((film, 1), (facts.TopSeries!.Seconds, facts.TopSeries.Episodes));
+        // March is the only month with anything finished in it.
+        Assert.Equal(days.Episodes, facts.Months!.BiggestEpisodes);
+        Assert.Equal((new DateOnly(2026, 3, 2), 1), (facts.BusiestDay!.Date, facts.BusiestDay.Episodes));
+        Assert.Equal(
+            (new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 4), 3 + 1 + 1 + 2),
+            (facts.Streak!.Start, facts.Streak.End, facts.Streak.Episodes));
+    }
+
+    [Fact]
+    public async Task AnAnimeOnHoldInARewatchIsFinishedInTheYearIFirstFinishedIt()
+    {
+        List<UserAnimeEntry> entries =
+            [Entry(Anime(1), 9, WatchStatus.OnHold, new DateOnly(2025, 7, 1), episodesWatched: 2)];
+        List<ActivityLog> log =
+        [
+            StatusChange(1, On(2026, 9, 1), "Completed -> Rewatching"),
+            Episodes(1, On(2026, 9, 2), 0, 2),
+            StatusChange(1, On(2026, 9, 3), "Rewatching -> OnHold"),
+        ];
+
+        var first = await FactsAsync(entries, log, year: 2025);
+        var second = await FactsAsync(entries, log);
+
+        Assert.Equal([1], first.Months!.Months.SelectMany(m => m.AnimeIds));
+        Assert.Equal(new WrappedStoryHoursDto(12 * Minutes24, 12, 0), first.Hours);
+        Assert.Null(second.Months);
+        Assert.Equal(new WrappedStoryHoursDto(2 * Minutes24, 2, 0), second.Hours);
+    }
+
     // --- The months ---
 
     [Fact]
@@ -87,25 +154,28 @@ public class WrappedStoryFactsTests
     }
 
     [Fact]
-    public async Task OnlyACompletedOrRewatchedAnimeWithItsDateInThePeriodIsFinished()
+    public async Task OnlyAnAnimeNeitherDroppedNorPlannedWithItsDateInThePeriodIsFinished()
     {
         var day = new DateOnly(2026, 3, 10);
         var facts = await FactsAsync(
             [
                 Entry(Anime(1), 9, WatchStatus.Completed, day),
-                // Being watched again with none of it logged: the period doesn't hold it, and
-                // it was still finished in it.
+                // Being watched again with none of it logged: its finish date alone puts it in
+                // the period.
                 Entry(Anime(2), 8, WatchStatus.Rewatching, day),
                 Entry(Anime(3), 8, WatchStatus.Dropped, day),
                 Entry(Anime(4), 8, WatchStatus.Watching, day),
                 Entry(Anime(5), 8, WatchStatus.Completed),
                 Entry(Anime(6), 8, WatchStatus.Rewatching, new DateOnly(2022, 3, 10)),
+                Entry(Anime(7), 8, WatchStatus.OnHold, day),
+                Entry(Anime(8), 8, WatchStatus.PlanToWatch, day, episodesWatched: 0),
             ],
             [Episodes(4, On(2026, 3, 10), 0, 12), Episodes(5, On(2026, 3, 10), 0, 12), Episodes(6, On(2026, 3, 10), 0, 12)]);
 
-        Assert.Equal([1, 3, 4, 5, 6], facts.ByTime.Select(t => t.AnimeId).Order());
-        Assert.Equal([1, 2], facts.Months!.Months[3].AnimeIds);
-        Assert.Equal(2, facts.Months.Months.Sum(m => m.AnimeIds.Count));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], facts.ByTime.Select(t => t.AnimeId).Order());
+        // The one with an episode logged that day stands after those with none.
+        Assert.Equal([1, 2, 7, 4], facts.Months!.Months[3].AnimeIds);
+        Assert.Equal(4, facts.Months.Months.Sum(m => m.AnimeIds.Count));
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Recap;
+using AnimeTracker.Api.Services.Scheduling;
+using AnimeTracker.Api.Services.Watching;
 
 namespace AnimeTracker.Api.Tests.Services.Recap;
 
@@ -316,9 +318,9 @@ public class RecapStatsBuilderTests
     }
 
     // The per-period episode figure under "watched" (design.md decisions
-    // 5/6, tasks.md 5.5/5.8): a logged figure is used verbatim; an entry with
-    // no log entry falls back to the rewatch-inclusive count; "aired" never
-    // reads the log or the rewatch multiplier.
+    // 5/6, tasks.md 5.5/5.8): the period's figure is used verbatim; a finish date
+    // the log has nothing for stands for the stored count and each rewatch;
+    // "aired" never reads the log or the rewatch multiplier.
 
     [Fact]
     public void LoggedEpisodesAreUsedVerbatimUnderWatched()
@@ -335,8 +337,11 @@ public class RecapStatsBuilderTests
     public void APreTrackingCompletionFallsBackToTheRewatchInclusiveCount()
     {
         var entry = Entry(1, "tv", episodesWatched: 12, totalEpisodes: 12, rewatchCount: 1, status: WatchStatus.Completed);
+        entry.CompletedAt = new DateOnly(2015, 4, 1);
+        var nothingLogged = WatchedEpisodes.From([], new BroadcastLocalTimeConverter());
+        var figures = RecapPeriodReader.PeriodFigures([entry], [], nothingLogged, RecapPeriod.Yearly(2015));
 
-        var stats = RecapStatsBuilder.Build([entry], [entry], [], new Dictionary<int, int>(), RecapTimeFilter.Watched);
+        var stats = RecapStatsBuilder.Build([entry], [entry], [], figures, RecapTimeFilter.Watched);
 
         Assert.Equal(24, stats.EpisodesWatched);
     }

@@ -45,7 +45,7 @@ public sealed record WrappedStoryFacts(
         var included = data.Included;
         var includedById = included.ToDictionary(e => e.AnimeId);
         var periodTime = included.ToDictionary(e => e.AnimeId, e => WrappedPeriodFigures.PeriodTimeOf(e, data));
-        var stats = RecapStatsBuilder.Build(included, data.WholeList, [], data.WatchLog, data.Filter);
+        var stats = RecapStatsBuilder.Build(included, data.WholeList, [], data.PeriodFigures, data.Filter);
         var watchingDays = TasteStatsBuilder.WatchingDays(data.PeriodEpisodes, included, data.RankingSnapshot);
 
         var finished = InFinishOrder(data, localTimeConverter)
@@ -102,15 +102,17 @@ public sealed record WrappedStoryFacts(
     // --- What I finished ---
 
     /// <summary>The anime of my list finished in the period (wrapped-story "Finished in the
-    /// period"): completed, or being watched again, with the completion date inside it. Over
-    /// the whole list and not the period's own anime: one I am watching again counts by its
-    /// completion alone, whether or not the period holds an episode of it.</summary>
+    /// period"): the completion date inside it, whatever the status is now, except dropped and
+    /// plan to watch. So one I am watching again stays finished in the period I first finished it
+    /// in, also while the rewatch is on hold, whether or not the period holds an episode of
+    /// it.</summary>
     internal static IEnumerable<UserAnimeEntry> FinishedIn(RecapPeriodData data)
     {
         var (start, end) = data.Period.DateRange;
         return data.WholeList.Where(e =>
-            e.Status is WatchStatus.Completed or WatchStatus.Rewatching
-            && e.CompletedAt is { } completed && completed >= start && completed <= end);
+            e.Status != WatchStatus.Dropped
+            && RecapEntrySelector.AttributionDate(e, RecapTimeFilter.Watched) is { } completed
+            && completed >= start && completed <= end);
     }
 
     // By day, and within one day by when the last episode of each was logged that day, those
@@ -138,7 +140,8 @@ public sealed record WrappedStoryFacts(
         for (var month = new DateOnly(start.Year, start.Month, 1); month <= end; month = month.AddMonths(1))
             months.Add(new WrappedStoryMonthDto(month.Year, month.Month, finishedInMonth[(month.Year, month.Month)].ToList()));
 
-        // An anime I am watching again can be finished in the period and have no time in it.
+        // An anime can be finished in the period and have no time in it: the log can hold its
+        // watch from before the period.
         var biggest = Enumerable.Range(0, months.Count)
             .OrderByDescending(i => months[i].AnimeIds.Count)
             .ThenByDescending(i => months[i].AnimeIds.Sum(id => periodTime.GetValueOrDefault(id).Seconds))

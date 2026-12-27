@@ -16,7 +16,7 @@ public interface IWrappedYearsService
 
 /// <summary>Which years have a Wrapped (add-year-wrapped design.md D3), counted as the recap
 /// picker's years are (<see cref="RecapWatchedYears"/>) but by the Wrapped's own year and
-/// period, so that a row on or after 20 December, local time, is the next year's. A year's
+/// period, so that an episode marked on or after 20 December, local time, is the next year's. A year's
 /// count is therefore what <c>GET /api/wrapped/{year}/story</c> counts, and a year whose
 /// period holds no entry is absent.</summary>
 public class WrappedYearsService(
@@ -27,11 +27,10 @@ public class WrappedYearsService(
     public async Task<List<WrappedYearDto>> GetYearsAsync(CancellationToken ct = default)
     {
         var entries = await entryRepository.GetAllForListViewAsync(ct);
-        var logRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(
-            DateTimeOffset.MinValue, DateTimeOffset.MaxValue, ct);
+        var records = await activityLogRepository.GetWatchRecordsAsync(ct);
 
         return RecapWatchedYears
-            .Count(entries, logRows, localTimeConverter, RecapPeriod.WrappedYearOf, RecapPeriod.Wrapped)
+            .Count(entries, records, localTimeConverter, RecapPeriod.WrappedYearOf, RecapPeriod.Wrapped)
             .OrderBy(year => year.Key)
             .Select(year => new WrappedYearDto(year.Key, year.Value))
             .ToList();

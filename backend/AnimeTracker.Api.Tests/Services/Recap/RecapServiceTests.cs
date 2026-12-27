@@ -29,6 +29,14 @@ public class RecapServiceTests
             PreviousEpisodesWatched = previousEpisodesWatched,
         };
 
+    private static ActivityLog ToRewatching(int animeId, DateTimeOffset timestamp) => new()
+    {
+        AnimeId = animeId,
+        Timestamp = timestamp,
+        ChangeType = ActivityChangeType.StatusChanged,
+        ChangeDetail = "Completed -> Rewatching",
+    };
+
     [Fact]
     public async Task DroppedEntryRowIsRevealed()
     {
@@ -107,6 +115,7 @@ public class RecapServiceTests
         List<ActivityLog> logRows =
         [
             LogRow(1, new DateTimeOffset(2024, 1, 15, 12, 0, 0, TimeSpan.Zero), previousEpisodesWatched: 0, newEpisodesWatched: 12),
+            ToRewatching(1, new DateTimeOffset(2024, 5, 20, 12, 0, 0, TimeSpan.Zero)),
             LogRow(1, new DateTimeOffset(2024, 6, 1, 12, 0, 0, TimeSpan.Zero), previousEpisodesWatched: 0, newEpisodesWatched: 12),
         ];
         var service = new RecapService(
@@ -214,11 +223,6 @@ public class RecapServiceTests
             throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
 
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-            Task.FromResult(rows
-                .Where(r => r.ChangeType == ActivityChangeType.EpisodeIncremented && r.Timestamp >= fromUtc && r.Timestamp < toUtc)
-                .OrderBy(r => r.Timestamp)
-                .ToList());
         public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
             Task.FromResult(rows.OrderBy(r => r.Timestamp).ToList());
     }

@@ -410,8 +410,8 @@ public class ProfileService(
         log.PreviousEpisodesWatched is not { } previous
         || (ParseNewEpisodesWatched(log) is { } newEpisodesWatched && newEpisodesWatched > previous);
 
-    // internal (not private): reused by RecapWatchLog so the "Episode N"
-    // format is parsed in exactly one place (tasks.md 5.2).
+    // internal (not private): reused by WatchedEpisodes so the "Episode N"
+    // format is parsed in exactly one place.
     internal static int? ParseNewEpisodesWatched(ActivityLog log)
     {
         const string prefix = "Episode ";

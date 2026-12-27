@@ -11,30 +11,29 @@ public static class RecapStatsBuilder
 
     public static RecapStatsDto Build(
         List<UserAnimeEntry> included, List<UserAnimeEntry> wholeList, List<UserAnimeEntry> airedIncluded,
-        IReadOnlyDictionary<int, int> watchLog, string filter)
+        IReadOnlyDictionary<int, int> periodFigures, string filter)
     {
         var scored = included.Where(e => e.MyScore is not null).ToList();
         var nonMovies = included.Where(e => !WatchMath.IsMovie(e.Anime)).ToList();
 
         // D6: a movie counts when its included entry has at least one
-        // episode watched — status-agnostic, same as "episodes watched"
-        // reading progress rather than status.
-        var moviesWatched = included.Count(e => WatchMath.IsMovie(e.Anime) && e.EpisodesWatched > 0);
+        // episode in the period — status-agnostic, same as "episodes watched"
+        // reading progress rather than status, and by the same figure, so that
+        // a film I restarted, its stored count back at 0, still counts.
+        var moviesWatched = included.Count(e => WatchMath.IsMovie(e.Anime) && EntryEpisodeFigure(e, filter, periodFigures) > 0);
 
-        // design.md decisions 5/6: under "watched", an entry's figure is its
-        // logged in-period episodes when the log reaches it, else the
-        // rewatch-inclusive fallback for a pre-tracking completion — the
-        // only place a stored rewatch count is read. Under "aired" (and on
-        // every season recap, which always resolves to "aired") it's the
+        // design.md decisions 5/6: under "watched", an entry's figure is what
+        // the period holds of it (RecapPeriodReader.PeriodFigures). Under "aired"
+        // (and on every season recap, which always resolves to "aired") it's the
         // plain stored count, with no log lookup and no rewatch multiplier.
-        var episodesWatched = nonMovies.Sum(e => EntryEpisodeFigure(e, filter, watchLog));
+        var episodesWatched = nonMovies.Sum(e => EntryEpisodeFigure(e, filter, periodFigures));
 
         // D7: runtime uses each anime's cached duration, falling back to the
         // app's one standing assumption — movies included, unlike the
         // episode count above. Computed over the same per-entry figure
         // Episodes watched reports, so dividing one by the other always
         // yields a plausible runtime.
-        var timeSpentSeconds = included.Sum(e => (long)EntryEpisodeFigure(e, filter, watchLog) * WatchMath.EpisodeSeconds(e.Anime));
+        var timeSpentSeconds = included.Sum(e => (long)EntryEpisodeFigure(e, filter, periodFigures) * WatchMath.EpisodeSeconds(e.Anime));
 
         // D2 (decision 2): counted on the anime's air-start date, from
         // airedIncluded, never from `included`. An in-progress entry has no
@@ -55,20 +54,13 @@ public static class RecapStatsBuilder
             HotTakes: BuildHotTakes(included, wholeList));
     }
 
-    /// <summary>One entry's episode figure for a period: under "watched" its logged
-    /// in-period episodes when the log reaches it, else the rewatch-inclusive
-    /// fallback; under "aired" its stored count. Internal so the year's Wrapped reads
-    /// each anime's period episodes, and from them its time, by the same rule as the
-    /// period's total (add-year-wrapped design.md D2).</summary>
-    internal static int EntryEpisodeFigure(UserAnimeEntry entry, string filter, IReadOnlyDictionary<int, int> watchLog)
-    {
-        if (filter != RecapTimeFilter.Watched)
-            return entry.EpisodesWatched;
-
-        return watchLog.TryGetValue(entry.AnimeId, out var loggedEpisodes)
-            ? loggedEpisodes
-            : WatchMath.RewatchInclusiveEpisodes(entry);
-    }
+    /// <summary>One entry's episode figure for a period: under "watched" what the
+    /// period holds of it, none when it has no figure; under "aired" its stored count.
+    /// Internal so the year's Wrapped reads each anime's period episodes, and from
+    /// them its time, by the same rule as the period's total (add-year-wrapped
+    /// design.md D2).</summary>
+    internal static int EntryEpisodeFigure(UserAnimeEntry entry, string filter, IReadOnlyDictionary<int, int> periodFigures) =>
+        filter == RecapTimeFilter.Watched ? periodFigures.GetValueOrDefault(entry.AnimeId) : entry.EpisodesWatched;
 
     // D4 (polish-recap-page design.md decision 2): a hot take must clear the
     // same divergence-and-label gate the profile page's opinion-divergence

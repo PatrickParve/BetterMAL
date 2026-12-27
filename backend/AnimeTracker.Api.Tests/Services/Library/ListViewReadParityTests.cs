@@ -544,7 +544,7 @@ public class ListViewReadParityTests
         db.TopAnimeSelections.Add(new TopAnimeSelection { AnimeId = HandOrderedAnimeId, Position = 0 });
 
         // Recap's "watched" filter via logged progress rather than a
-        // completion date (RecapWatchLog.BuildMap): a +3 increase, safely
+        // completion date (WatchedEpisodes): a +3 increase, safely
         // inside the current year's UTC instant range.
         db.ActivityLogs.Add(new ActivityLog
         {

@@ -245,8 +245,6 @@ public class ProfileServiceActivityFeedTests
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) =>
             Task.FromResult(recent.Where(l => l.Timestamp >= cutoffUtc).Take(maxRows).ToList());
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(all);
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-            throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) => throw new NotImplementedException();
     }
 

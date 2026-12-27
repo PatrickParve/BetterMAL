@@ -466,4 +466,17 @@ public class WatchedEpisodesTests
 
         Assert.Equal([.. Episodes(1, 3, On(5, 1))], Counted(watched));
     }
+
+    [Fact]
+    public void ARecordOfAnotherKindIsNoCountChangeHoweverItReads()
+    {
+        var watched = Read(
+            Count(At(5, 1), 0, 3),
+            ToRewatching(At(5, 2)),
+            Removed(At(5, 3)),
+            // Reads like a count change, with a count before it, and is none.
+            Record(At(5, 1), ActivityChangeType.StatusChanged, "Episode 9", anime: 2, previous: 0));
+
+        Assert.Equal([.. Episodes(1, 3, On(5, 1))], Counted(watched));
+    }
 }

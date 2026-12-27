@@ -24,9 +24,9 @@ public class RecapAvailabilityService(
         // The whole log beside the list: a year with no completion or air-start
         // date at all can still hold nothing but logged progress (design.md
         // decision 3).
-        var allLogRows = await activityLogRepository.GetEpisodeProgressInRangeAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, ct);
+        var records = await activityLogRepository.GetWatchRecordsAsync(ct);
         var watchedByYear = RecapWatchedYears.Count(
-            entries, allLogRows, localTimeConverter, date => date.Year, RecapPeriod.Yearly);
+            entries, records, localTimeConverter, date => date.Year, RecapPeriod.Yearly);
         var airedByYear = CountByYear(entries, RecapTimeFilter.Aired);
 
         var years = watchedByYear.Keys

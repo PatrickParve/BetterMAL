@@ -64,12 +64,22 @@ internal static class WatchMath
         RewatchOnlyEpisodes(rewatchCount, totalEpisodes, episodesWatched)
         + (status == WatchStatus.Rewatching ? episodesWatched : 0);
 
-    /// <summary>An entry's rewatch-inclusive episode count: its current
-    /// episodes watched, plus <see cref="RewatchOnlyEpisodes"/> — so an entry
-    /// one episode into its third viewing of a 12-episode series reads
-    /// 1 + 24 = 25, not 3.</summary>
-    public static int RewatchInclusiveEpisodes(UserAnimeEntry entry) =>
-        entry.EpisodesWatched + RewatchOnlyEpisodes(entry);
+    /// <summary>The episodes an entry's finish date stands for in a period, when
+    /// the activity log doesn't hold the watch that ended then: that one watch,
+    /// plus one complete run for each rewatch in the rewatch count beyond
+    /// <paramref name="rewatchesInLog"/>, which count through their own episodes,
+    /// and never fewer than none. The one watch is the stored count, except while
+    /// the entry is Watching, Rewatching or On hold: that count then belongs to
+    /// the watch under way, so the one that ended is a complete run.</summary>
+    public static int FinishDateEpisodes(UserAnimeEntry entry, int rewatchesInLog)
+    {
+        var ended = entry.Status is WatchStatus.Watching or WatchStatus.Rewatching or WatchStatus.OnHold
+            ? entry.Anime.TotalEpisodes ?? entry.EpisodesWatched
+            : entry.EpisodesWatched;
+        var older = Math.Max(0, entry.RewatchCount - rewatchesInLog);
+
+        return ended + RewatchOnlyEpisodes(older, entry.Anime.TotalEpisodes, entry.EpisodesWatched);
+    }
 
     /// <summary>Primitive form of <see cref="FirstViewingEpisodes(UserAnimeEntry)"/>,
     /// shared for the same reason as <see cref="EpisodeSeconds(int?)"/>: the

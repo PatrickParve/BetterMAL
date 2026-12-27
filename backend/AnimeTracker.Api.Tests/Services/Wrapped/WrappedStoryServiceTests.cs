@@ -107,7 +107,8 @@ public class WrappedStoryServiceTests
                 Finished(Anime(1, "Short", totalEpisodes: 3, englishTitle: "Short, in English"), 10),
                 Finished(Anime(2, totalEpisodes: 24), null),
                 Finished(Anime(3), 8),
-                // Finished in the period and being watched again since, with nothing logged: only its month holds it.
+                // Finished in the period and being watched again since, with nothing logged: its finish date
+                // puts it in the period, a whole run long.
                 Entry(Anime(4), 7, WatchStatus.Rewatching, new DateOnly(2026, 3, 1), episodesWatched: 0),
                 // A season's favourites, finished after the period or not at all.
                 Entry(Anime(5, airedFrom: new DateOnly(2026, 1, 8)), 9, WatchStatus.Completed, new DateOnly(2027, 1, 1)),
@@ -119,9 +120,9 @@ public class WrappedStoryServiceTests
 
         var story = await StoryAsync(db);
 
-        Assert.Equal((2026, new DateOnly(2025, 12, 20), new DateOnly(2026, 12, 19), 3), (story.Year, story.Start, story.End, story.AnimeCount));
-        Assert.Equal([2, 3, 1], story.ByTime.Select(t => t.AnimeId));
-        Assert.Equal([2, 3, 1, 5, 4, 6], story.Anime.Select(a => a.AnimeId));
+        Assert.Equal((2026, new DateOnly(2025, 12, 20), new DateOnly(2026, 12, 19), 4), (story.Year, story.Start, story.End, story.AnimeCount));
+        Assert.Equal([2, 3, 4, 1], story.ByTime.Select(t => t.AnimeId));
+        Assert.Equal([2, 3, 4, 1, 5, 6], story.Anime.Select(a => a.AnimeId));
         Assert.Equal([new("winter", 5), new("spring", 6)], story.Seasons);
 
         var topShow = AnimeOf(story, 1);
@@ -166,8 +167,8 @@ public class WrappedStoryServiceTests
         [
             // Belongs to a season of 2009, and wasn't watched in it.
             Entry(Anime(1, airedFrom: new DateOnly(2009, 1, 9)), 10, WatchStatus.Completed, new DateOnly(2020, 1, 1)),
-            // Finished in it, and being watched again now.
-            Entry(Anime(2), 9, WatchStatus.Rewatching, new DateOnly(2009, 5, 1), episodesWatched: 3),
+            // Only planned, whatever date it carries.
+            Entry(Anime(2), 9, WatchStatus.PlanToWatch, new DateOnly(2009, 5, 1), episodesWatched: 0),
         ]);
 
         var story = await StoryAsync(db, 2009);

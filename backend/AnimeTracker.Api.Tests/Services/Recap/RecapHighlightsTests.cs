@@ -328,7 +328,7 @@ public class RecapHighlightsTests
     [Fact]
     public async Task TheBiggestDayAgreesWithThePeriodsEpisodesWatchedUnderTheWatchedFilter()
     {
-        // A correction subtracts nothing from either: 12 episodes up, 3 down on another day.
+        // Taken back, so off both: 12 episodes up, and 3 of them down again the next day.
         var entry = Entry(1, ["Action"]);
         entry.CompletedAt = new DateOnly(2026, 6, 1);
         List<ActivityLog> log =
@@ -339,8 +339,8 @@ public class RecapHighlightsTests
 
         var dto = await CreateService([entry], log).GetRecapAsync(RecapPeriod.Yearly(2026), RecapTimeFilter.Watched, CancellationToken.None);
 
-        Assert.Equal(12, dto.Stats.EpisodesWatched);
-        Assert.Equal(12, dto.Highlights.BiggestDay!.Episodes);
+        Assert.Equal(9, dto.Stats.EpisodesWatched);
+        Assert.Equal(9, dto.Highlights.BiggestDay!.Episodes);
     }
 
     [Fact]
@@ -390,11 +390,6 @@ public class RecapHighlightsTests
         public Task<List<ActivityLog>> GetRecentAsync(int count, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetAllAsync(CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-            Task.FromResult(rows
-                .Where(r => r.ChangeType == ActivityChangeType.EpisodeIncremented && r.Timestamp >= fromUtc && r.Timestamp < toUtc)
-                .OrderBy(r => r.Timestamp)
-                .ToList());
         public Task<List<ActivityLog>> GetAllOldestFirstAsync(CancellationToken ct = default) =>
             Task.FromResult(rows.OrderBy(r => r.Timestamp).ToList());
     }

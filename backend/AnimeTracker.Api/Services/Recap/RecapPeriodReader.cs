@@ -13,9 +13,10 @@ namespace AnimeTracker.Api.Services.Recap;
 /// period. <c>LogRows</c> are the period's raw records, oldest first, of the kinds
 /// <see cref="IActivityLogRepository.GetWatchRecordsAsync"/> returns. <c>PeriodEpisodes</c>
 /// are the episodes that count on a day in the period (<see cref="WatchedEpisodes"/>), for
-/// every anime of the log. <c>WatchLog</c> is the rows' per-anime in-period episode count,
-/// <c>WatchedAnimeIds</c> its keys, and <c>Included</c> the entries the period holds under
-/// <c>Filter</c>.</summary>
+/// every anime of the log, and <c>WatchedAnimeIds</c> their anime. <c>PeriodFigures</c> is
+/// how many episodes the period holds of each anime under What I watched (<see
+/// cref="RecapPeriodReader.PeriodFigures"/>), and <c>Included</c> the entries the period
+/// holds under <c>Filter</c>.</summary>
 public sealed record RecapPeriodData(
     RecapPeriod Period,
     string Filter,
@@ -23,7 +24,7 @@ public sealed record RecapPeriodData(
     AnimeRankingSnapshot RankingSnapshot,
     List<ActivityLog> LogRows,
     List<CountedEpisode> PeriodEpisodes,
-    Dictionary<int, int> WatchLog,
+    Dictionary<int, int> PeriodFigures,
     IReadOnlySet<int> WatchedAnimeIds,
     List<UserAnimeEntry> Included);
 
@@ -55,25 +56,53 @@ public class RecapPeriodReader(
         // because a later day can take back an earlier one's episodes, and the
         // period is cut out afterwards.
         var records = await activityLogRepository.GetWatchRecordsAsync(ct);
+        var watched = WatchedEpisodes.From(records, localTimeConverter);
         var (start, end) = period.DateRange;
-        var periodEpisodes = WatchedEpisodes.From(records, localTimeConverter).Counted
+        var periodEpisodes = watched.Counted
             .Where(e => e.Day >= start && e.Day <= end)
             .ToList();
 
-        // design.md decision 3/5: the period's logged episode progress, reused
-        // for both selection and the stat block's per-period episode figure — a
-        // half-open UTC instant range so a row on the period's exact last local
-        // instant is still included.
+        // The period's records, as a half-open UTC instant range so a row on the
+        // period's exact last local instant is still included.
         var fromUtc = localTimeConverter.LocalMidnightUtc(start);
         var toUtc = localTimeConverter.LocalMidnightUtc(end.AddDays(1));
         var logRows = records.Where(r => r.Timestamp >= fromUtc && r.Timestamp < toUtc).ToList();
-        var watchLog = RecapWatchLog.BuildMap(logRows);
-        var watchedAnimeIds = (IReadOnlySet<int>)watchLog.Keys.ToHashSet();
+
+        // design.md decision 3: an anime with an episode that counts in the period
+        // belongs to it, whatever its completion date.
+        var watchedAnimeIds = (IReadOnlySet<int>)periodEpisodes.Select(e => e.AnimeId).ToHashSet();
+        var periodFigures = PeriodFigures(wholeList, periodEpisodes, watched, period);
 
         var included = RecapEntrySelector.Select(wholeList, period, effectiveFilter, watchedAnimeIds);
 
         return new RecapPeriodData(
-            period, effectiveFilter, wholeList, rankingSnapshot, logRows, periodEpisodes, watchLog, watchedAnimeIds,
+            period, effectiveFilter, wholeList, rankingSnapshot, logRows, periodEpisodes, periodFigures, watchedAnimeIds,
             included);
+    }
+
+    /// <summary>How many episodes a period holds of each anime under What I watched
+    /// (episode-counting): its episodes that count on a day in it, and, where its completion
+    /// date falls in it and the log doesn't hold the watch that ended then, that watch whole
+    /// (<see cref="WatchMath.FinishDateEpisodes"/>). The two parts add up, and each
+    /// watch is in one of them alone, so a range of years holds what its years hold. An anime
+    /// with neither is absent.</summary>
+    internal static Dictionary<int, int> PeriodFigures(
+        List<UserAnimeEntry> wholeList, List<CountedEpisode> periodEpisodes, WatchedEpisodes watched, RecapPeriod period)
+    {
+        var (start, end) = period.DateRange;
+        var figures = periodEpisodes.CountBy(e => e.AnimeId).ToDictionary();
+
+        foreach (var entry in wholeList)
+        {
+            if (RecapEntrySelector.AttributionDate(entry, RecapTimeFilter.Watched) is { } finished
+                && finished >= start && finished <= end
+                && !watched.HoldsWatchEnding(entry.AnimeId, finished))
+            {
+                figures[entry.AnimeId] = figures.GetValueOrDefault(entry.AnimeId)
+                    + WatchMath.FinishDateEpisodes(entry, watched.RewatchesInLog(entry.AnimeId));
+            }
+        }
+
+        return figures;
     }
 }

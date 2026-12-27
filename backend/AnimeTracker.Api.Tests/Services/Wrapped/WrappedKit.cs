@@ -193,7 +193,7 @@ internal static class WrappedKit
             [
                 Episodes(2, On(2026, 8, 1), 0, 9), Episodes(3, On(2026, 8, 1), 0, 2),
                 Episodes(2, On(2026, 8, 2), 9, 12),
-                StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1), 0, 2),
+                StatusChange(9, On(2026, 9, 1), "Completed -> Rewatching"), Episodes(9, On(2026, 9, 1, 11), 0, 2),
             ]);
         TmdbTestData.AddSeries(db, seriesId: 6, mainLine: [6]);
         await db.SaveChangesAsync();
@@ -230,21 +230,9 @@ internal static class WrappedKit
     }
 
     /// <summary>The log, oldest first, rows of one instant in the order given. The watch
-    /// records are the interface's default filter over it, and <see
-    /// cref="ActivityLogRepository.GetEpisodeProgressInRangeAsync"/>'s read is restated:
-    /// episode rows, removals and moves to Rewatching.</summary>
+    /// records are the interface's default filter over it.</summary>
     public sealed class ListLog(List<ActivityLog> rows) : IActivityLogRepository
     {
-        public Task<List<ActivityLog>> GetEpisodeProgressInRangeAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-            Task.FromResult(rows
-                .Where(l => l.Timestamp >= fromUtc && l.Timestamp < toUtc
-                    && (l.ChangeType == ActivityChangeType.EpisodeIncremented
-                        || l.ChangeType == ActivityChangeType.Removed
-                        || (l.ChangeType == ActivityChangeType.StatusChanged
-                            && l.ChangeDetail != null && l.ChangeDetail.EndsWith("-> Rewatching"))))
-                .OrderBy(l => l.Timestamp)
-                .ToList());
-
         public Task<List<ActivityLog>> GetRecentAsync(int count, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<ActivityLog>> GetSinceAsync(DateTimeOffset cutoffUtc, int maxRows, CancellationToken ct = default) =>
             throw new NotImplementedException();

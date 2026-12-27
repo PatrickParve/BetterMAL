@@ -76,12 +76,12 @@ public class WrappedStoryService(
             data.RankingSnapshot.RankedEntries.Select(e => e.AnimeId).ToList(), ct);
         var seasons = WrappedStoryPicks.SeasonFavourites(data, filedSeasons);
 
-        // The period's anime, then those only a part names: a season's favourite, and one I
-        // finished in the period and am watching again now. Found before the picks are made,
+        // The period's anime, then those only a part names: a season's favourite. (What I
+        // finished in the period is among the period's own.) Found before the picks are made,
         // because these need to know which anime have a song and all songs are read at once.
         var animeIds = facts.ByTime.Select(t => t.AnimeId).ToList();
-        var namedBesides = finishedIds
-            .Concat(seasons.Select(s => s.AnimeId))
+        var namedBesides = seasons
+            .Select(s => s.AnimeId)
             .Except(animeIds)
             .ToHashSet();
         animeIds.AddRange(WrappedPeriodFigures
