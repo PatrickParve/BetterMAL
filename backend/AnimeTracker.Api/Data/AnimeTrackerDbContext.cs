@@ -25,6 +25,7 @@ public class AnimeTrackerDbContext(DbContextOptions<AnimeTrackerDbContext> optio
     public DbSet<AnimeAiringSync> AnimeAiringSyncs => Set<AnimeAiringSync>();
     public DbSet<AiringRefreshState> AiringRefreshStates => Set<AiringRefreshState>();
     public DbSet<SetupState> SetupStates => Set<SetupState>();
+    public DbSet<TimeZoneEntry> TimeZoneEntries => Set<TimeZoneEntry>();
     public DbSet<AnimeRelatedAnime> AnimeRelatedAnime => Set<AnimeRelatedAnime>();
     public DbSet<Series> Series => Set<Series>();
     public DbSet<SeriesMember> SeriesMembers => Set<SeriesMember>();

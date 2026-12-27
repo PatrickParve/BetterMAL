@@ -15,6 +15,7 @@ using AnimeTracker.Api.Services.Search;
 using AnimeTracker.Api.Services.Series;
 using AnimeTracker.Api.Services.Setup;
 using AnimeTracker.Api.Tests.Services.IdMapping;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -363,6 +364,7 @@ internal sealed class SetupRunKit : IDisposable
     public FakeTokenStore Tokens { get; } = new() { Token = FakeTokenStore.StoredToken() };
     public MalOptions MalOptions { get; } = new() { ClientId = "id", ClientSecret = "secret" };
     public SetupGate Gate { get; }
+    public AppTimeZoneKit TimeZone { get; } = new(AppTimeZoneKit.Noon);
     public ListImportProgress ImportProgress { get; } = new();
     public SetupTrigger Trigger { get; } = new();
     public SetupRunState State { get; } = new();
@@ -383,7 +385,7 @@ internal sealed class SetupRunKit : IDisposable
         new(Gate, Trigger, State, Options.Create(MalOptions), ScopeFactory, MalHealth, AniListHealth, ImportProgress, Log, () => _now);
 
     public SetupStatusService NewStatusService(AnimeTrackerDbContext db, ISetupCoordinator coordinator) =>
-        new(db, Gate, coordinator, Options.Create(MalOptions), Tokens, MalHealth, AniListHealth, new BroadcastLocalTimeConverter());
+        new(db, Gate, coordinator, Options.Create(MalOptions), Tokens, MalHealth, AniListHealth, TimeZone.Converter, TimeZone.Zone);
 
     /// <summary>Starts a coordinator and remembers it, so <see cref="Dispose"/> stops it.</summary>
     public async Task<SetupCoordinator> StartAsync(SetupCoordinator? coordinator = null)

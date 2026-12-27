@@ -185,8 +185,12 @@ builder.Services.AddScoped<IArtworkSelectionService, ArtworkSelectionService>();
 // subject collapse into one MAL fetch instead of racing.
 builder.Services.AddSingleton<RefreshGate>();
 
-// --- Timezone conversion ---
-builder.Services.AddSingleton<IBroadcastLocalTimeConverter, BroadcastLocalTimeConverter>();
+// --- The app's time zone (spec `app-time-zone`) ---
+// The interface resolves to the converter AppTimeZone hands a change to. Registered apart they
+// would be two, and a change would never reach the readers.
+builder.Services.AddSingleton<BroadcastLocalTimeConverter>();
+builder.Services.AddSingleton<IBroadcastLocalTimeConverter>(sp => sp.GetRequiredService<BroadcastLocalTimeConverter>());
+builder.Services.AddSingleton<AppTimeZone>();
 
 // --- Search ---
 builder.Services.AddScoped<SeriesSearchLookup>();
@@ -434,6 +438,10 @@ using (var startupScope = app.Services.CreateScope())
 {
     var db = startupScope.ServiceProvider.GetRequiredService<AnimeTrackerDbContext>();
     db.Database.Migrate();
+
+    // Right after the migration, before anything reads a day (add-time-zone-setting-and-fix-dates
+    // design D1).
+    await startupScope.ServiceProvider.GetRequiredService<AppTimeZone>().LoadAsync();
 
     // Right after the migration and before app.Run(), so no hosted service or
     // request can observe the gate unloaded (add-first-run-setup design D2).

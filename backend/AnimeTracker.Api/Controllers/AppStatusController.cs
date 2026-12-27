@@ -4,6 +4,7 @@ using AnimeTracker.Api.Services.AppVersion;
 using AnimeTracker.Api.Services.Import;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Mal.Auth;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Transfer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,9 @@ public record AppStatusSeenRequest(
 
 /// <summary>One cheap read of every job's state, the MyAnimeList connection
 /// state, the weekly check's last outcome, what's waiting for a decision
-/// (design.md D1, D15), and the version state (add-update-notice design D7): the
-/// in-memory tracker snapshots, plus a handful of indexed, single-table reads of
+/// (design.md D1, D15), the version state (add-update-notice design D7), and the
+/// app's time zone with today's date in it (add-time-zone-setting-and-fix-dates
+/// design D6): in-memory state, plus a handful of indexed, single-table reads of
 /// its own database. Never calls MyAnimeList, AniList or GitHub, so it's cheap
 /// enough for the Settings page and the navbar to repeat every second while a job
 /// runs.</summary>
@@ -36,7 +38,8 @@ public class AppStatusController(
     AiringFullRefreshProgress airingRefreshProgress,
     SeriesBulkBuildProgress seriesBuildProgress,
     ITransferImportProgressTracker transferImportProgress,
-    UpdateCheckService updateCheck) : ControllerBase
+    UpdateCheckService updateCheck,
+    AppTimeZone appTimeZone) : ControllerBase
 {
     [HttpGet("api/app-status")]
     public async Task<IActionResult> Get(CancellationToken ct)
@@ -71,6 +74,7 @@ public class AppStatusController(
             weeklyCheck,
             sync,
             appVersion,
+            time = appTimeZone.Read(),
             jobs = new
             {
                 // The list import is reported as it's shown, so a quiet run

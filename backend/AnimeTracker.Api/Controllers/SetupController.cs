@@ -4,8 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace AnimeTracker.Api.Controllers;
 
 /// <summary>First-run setup's own endpoints. They are the only <c>/api</c> routes,
-/// beside the MAL connection's and the health check, that answer while setup
-/// runs (<c>SetupRequestGate</c>, add-first-run-setup design D4).</summary>
+/// beside the MAL connection's, the health check and the first saving of the app's
+/// time zone, that answer while setup runs (<c>SetupRequestGate</c>,
+/// add-first-run-setup design D4).</summary>
 [ApiController]
 public class SetupController(SetupStatusService statusService, ISetupCoordinator coordinator) : ControllerBase
 {

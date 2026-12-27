@@ -2,9 +2,9 @@ using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Auth;
-using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Series;
 using AnimeTracker.Api.Services.Setup;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -57,7 +57,7 @@ internal sealed class SetupStatusFixture : IDisposable
         Mal = new MalServiceHealth(() => _now);
         AniList = new AniListServiceHealth(() => _now);
         Service = new SetupStatusService(
-            Db, Gate, Coordinator, Options.Create(MalOptions), Tokens, Mal, AniList, new BroadcastLocalTimeConverter());
+            Db, Gate, Coordinator, Options.Create(MalOptions), Tokens, Mal, AniList, TimeZone.Converter, TimeZone.Zone);
     }
 
     public AnimeTrackerDbContext Db { get; }
@@ -67,6 +67,7 @@ internal sealed class SetupStatusFixture : IDisposable
     public MalOptions MalOptions { get; } = new() { ClientId = "id", ClientSecret = "secret" };
     public MalServiceHealth Mal { get; }
     public AniListServiceHealth AniList { get; }
+    public AppTimeZoneKit TimeZone { get; } = new(AppTimeZoneKit.Noon);
     public SetupStatusService Service { get; }
 
     public DateTimeOffset Now

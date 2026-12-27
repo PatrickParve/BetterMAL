@@ -20,8 +20,10 @@ namespace AnimeTracker.Api.Services.Infrastructure;
 /// refused.</para></summary>
 public static class SetupRequestGate
 {
-    // The routes setup's screen and its sign-in need. Matched on method and
-    // path, ignoring case, as routing does.
+    // The routes setup's screen and its sign-in need, and the first saving of the
+    // app's time zone, which the page does before it shows anything
+    // (add-time-zone-setting-and-fix-dates design D7). Matched on method and path,
+    // ignoring case, as routing does.
     private static readonly (string Method, string Path)[] Allowed =
     [
         ("GET", "/api/setup/status"),
@@ -29,6 +31,7 @@ public static class SetupRequestGate
         ("GET", "/api/mal-auth/status"),
         ("GET", "/api/mal-auth/start"),
         ("GET", "/api/health"),
+        ("POST", "/api/time-zone/first"),
     ];
 
     public static async Task Invoke(HttpContext context, RequestDelegate next)

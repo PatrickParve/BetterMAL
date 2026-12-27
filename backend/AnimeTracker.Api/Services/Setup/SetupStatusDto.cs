@@ -1,9 +1,12 @@
+using AnimeTracker.Api.Services.Scheduling;
+
 namespace AnimeTracker.Api.Services.Setup;
 
 /// <summary>What <c>GET api/setup/status</c> serves (design D17): everything the
-/// setup screen and Settings' Library data entry show. Enum values serialize as
-/// strings, so a step's phase reads <c>Waiting</c>, <c>Running</c>, <c>Paused</c> or
-/// <c>Done</c>.</summary>
+/// setup screen and Settings' Library data entry show, and <paramref name="Time"/>, the
+/// app's time zone and today, which the page reads here before it shows anything. Enum
+/// values serialize as strings, so a step's phase reads <c>Waiting</c>, <c>Running</c>,
+/// <c>Paused</c> or <c>Done</c>.</summary>
 public record SetupStatusDto(
     bool Finished,
     IReadOnlyList<string> MissingCredentials,
@@ -13,7 +16,8 @@ public record SetupStatusDto(
     SetupProgressDto AiringPriority,
     bool AiringDraining,
     IReadOnlyList<SetupServiceDto> Services,
-    IReadOnlyList<SetupSkippedDto> Skipped);
+    IReadOnlyList<SetupSkippedDto> Skipped,
+    AppTimeDto Time);
 
 /// <summary>The MyAnimeList login's state, as <c>api/mal-auth/status</c> reports it:
 /// <c>Connected</c>, <c>Lost</c> or <c>NotConnected</c>.</summary>

@@ -9,8 +9,10 @@ using AnimeTracker.Api.Services.Import;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Auth;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Transfer;
 using AnimeTracker.Api.Tests.Services.AppVersion;
+using AnimeTracker.Api.Tests.Services.Scheduling;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,12 +33,13 @@ public class AppStatusControllerTests
     private static AppStatusController CreateController(
         AnimeTrackerDbContext db, IMalTokenStore tokenStore, ListImportProgress? listImportProgress = null,
         IUserAnimeEntryRepository? entryRepository = null, SyncNowProgress? syncNowProgress = null,
-        UpdateCheckService? updateCheck = null) =>
+        UpdateCheckService? updateCheck = null, AppTimeZone? appTimeZone = null) =>
         new(db, tokenStore, entryRepository ?? new FakeUserAnimeEntryRepository(0, 0, null),
             listImportProgress ?? new ListImportProgress(), syncNowProgress ?? new SyncNowProgress(), new ReconcileProgress(),
             new HeldDecisionProgress(), new AiringFullRefreshProgress(), new SeriesBulkBuildProgress(),
             new FakeTransferImportProgressTracker(),
-            updateCheck ?? UpdateCheckTestKit.CreateService(db));
+            updateCheck ?? UpdateCheckTestKit.CreateService(db),
+            appTimeZone ?? new AppTimeZoneKit(AppTimeZoneKit.Noon).Zone);
 
     [Fact]
     public async Task TheResponseCarriesEveryJobKeyMalConnectionAndWeeklyCheck()
@@ -383,6 +386,27 @@ public class AppStatusControllerTests
 
         Assert.Equal("1.3.0", withVersion!.UpdateVersion);
         Assert.Null(without!.UpdateVersion);
+    }
+
+    // --- The time zone and today (add-time-zone-setting-and-fix-dates design D6) ---
+
+    [Fact]
+    public async Task TheReadCarriesTheTimeZoneAndTodayWhichMovesOnAtMidnight()
+    {
+        using var db = CreateDb();
+        var kit = new AppTimeZoneKit(AppTimeZoneKit.Utc("2026-12-27T23:59+02:00"));
+        var controller = CreateController(db, new FakeMalTokenStore(null), appTimeZone: kit.Zone);
+
+        Assert.Equal(
+            """{"saved":false,"zones":[{"zone":"Europe/Helsinki","from":null}],"today":"2026-12-27"}""",
+            (await ReadJsonAsync(controller)).GetProperty("time").GetRawText());
+
+        await kit.Zone.SaveFirstAsync("Europe/Helsinki");
+        kit.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(
+            """{"saved":true,"zones":[{"zone":"Europe/Helsinki","from":null}],"today":"2026-12-28"}""",
+            (await ReadJsonAsync(controller)).GetProperty("time").GetRawText());
     }
 
     private sealed class FakeMalTokenStore(OAuthToken? token) : IMalTokenStore

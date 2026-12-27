@@ -26,7 +26,8 @@ public class SetupStatusService(
     IMalTokenStore tokenStore,
     MalServiceHealth malHealth,
     AniListServiceHealth aniListHealth,
-    IBroadcastLocalTimeConverter localTimeConverter)
+    IBroadcastLocalTimeConverter localTimeConverter,
+    AppTimeZone appTimeZone)
 {
     public async Task<SetupStatusDto> GetAsync(CancellationToken ct = default)
     {
@@ -98,7 +99,8 @@ public class SetupStatusService(
             // outage an ordinary job met, under "Setup retries automatically", with a Retry now that
             // wakes nothing (found in task 12.4).
             Services: [ServiceOf(malHealth, inUse: !finished), ServiceOf(aniListHealth, inUse: !finished || snapshot.AiringDraining)],
-            Skipped: skipped);
+            Skipped: skipped,
+            Time: appTimeZone.Read());
     }
 
     private static SetupStepDto Step(SetupStepState state, int done, int total, bool listSettled, bool estimateHeld)

@@ -1109,6 +1109,26 @@ namespace AnimeTracker.Api.Migrations
                     b.ToTable("ThisOrThatRuns");
                 });
 
+            modelBuilder.Entity("AnimeTracker.Api.Models.TimeZoneEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("AppliesFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Zone")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TimeZoneEntries");
+                });
+
             modelBuilder.Entity("AnimeTracker.Api.Models.TimelineAppearance", b =>
                 {
                     b.Property<long>("Id")

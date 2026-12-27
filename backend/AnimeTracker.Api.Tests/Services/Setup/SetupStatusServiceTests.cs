@@ -547,6 +547,9 @@ public class SetupStatusServiceTests
         Assert.True(root.TryGetProperty("airingDraining", out _));
         Assert.True(root.TryGetProperty("waitingForReconnect", out _));
         Assert.True(root.TryGetProperty("skipped", out _));
+        Assert.Equal(
+            """{"saved":false,"zones":[{"zone":"Europe/Helsinki","from":null}],"today":"2026-12-27"}""",
+            root.GetProperty("time").GetRawText());
     }
 
     private static IEnumerable<SetupStepDto> StepsOf(SetupStatusDto dto) =>

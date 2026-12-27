@@ -89,6 +89,20 @@ public class ListBackupServiceTests
         Assert.DoesNotContain("heldForReviewAt", json);
     }
 
+    // app-time-zone, "Each computer's app has its own time zone".
+    [Fact]
+    public async Task TheAppsTimeZoneIsNotInTheFile()
+    {
+        using var db = CreateDb();
+        SeedDevice(db);
+        db.TimeZoneEntries.Add(new TimeZoneEntry { Zone = "Asia/Tokyo" });
+        await db.SaveChangesAsync();
+
+        var (bytes, _) = await CreateService(db).ExportAsync(null);
+
+        Assert.DoesNotContain("Tokyo", System.Text.Encoding.UTF8.GetString(bytes));
+    }
+
     // --- Selection ---
 
     [Fact]

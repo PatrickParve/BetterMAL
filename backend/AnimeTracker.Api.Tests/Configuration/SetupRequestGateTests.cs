@@ -68,6 +68,7 @@ public class SetupRequestGateTests
         { "GET", "/api/anime/search" },
         { "GET", "/api/app-status" },
         { "POST", "/api/airing/refresh-all" },
+        { "PUT", "/api/time-zone" },
     };
 
     [Theory]
@@ -102,6 +103,7 @@ public class SetupRequestGateTests
     [InlineData("GET", "/api/mal-auth/status")]
     [InlineData("GET", "/api/mal-auth/start")]
     [InlineData("GET", "/api/health")]
+    [InlineData("POST", "/api/time-zone/first")]
     public async Task EachAllowedRoutePasses(string method, string path)
     {
         using var fixture = new Fixture();
@@ -130,6 +132,7 @@ public class SetupRequestGateTests
     [InlineData("POST", "/api/mal-auth/status")]
     [InlineData("POST", "/api/mal-auth/start")]
     [InlineData("DELETE", "/api/health")]
+    [InlineData("PUT", "/api/time-zone/first")]
     public async Task AnAllowedRouteWithTheWrongMethodIsRefused(string method, string path)
     {
         using var fixture = new Fixture();
