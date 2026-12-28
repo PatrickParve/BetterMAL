@@ -103,9 +103,10 @@ internal sealed class InMemoryEpisodeAiringRepository(AnimeTrackerDbContext db) 
     }
 }
 
-/// <summary>An AniList client answering from a script: one <see cref="ScriptedMedia"/>
-/// per MAL id AniList "has", from which the single and the batched methods all
-/// answer, so the two paths can be run over the same script and compared. The
+/// <summary>An AniList client answering from a script: a <see cref="ScriptedMedia"/>
+/// per MAL id AniList "has", or several for one it splits, from which the single and
+/// the batched methods all answer, so the two paths can be run over the same script
+/// and compared. The
 /// batched methods follow the contract on <see cref="IAniListClient"/>, including
 /// the cap on how many pages a schedule read pages through.</summary>
 internal sealed class ScriptedAniListClient : IAniListClient
@@ -123,9 +124,14 @@ internal sealed class ScriptedAniListClient : IAniListClient
         /// <summary>The studios AniList lists for it: returned by a lookup only when the
         /// lookup asked for studios, and by a studios read.</summary>
         public List<AniListStudio> Studios { get; set; } = [];
+
+        /// <summary>False where AniList no longer links it to its MAL id: a lookup
+        /// doesn't answer with it, and a read by its AniList id still does.</summary>
+        public bool Linked { get; set; } = true;
     }
 
-    private readonly Dictionary<int, ScriptedMedia> _byMalId = [];
+    // Each MAL id's media, first part first.
+    private readonly Dictionary<int, List<ScriptedMedia>> _byMalId = [];
 
     /// <summary>Rows a schedule page holds, and the pages a read may page through
     /// before it stops with anime left over (AniList's is 100 pages of 50).</summary>
@@ -168,14 +174,41 @@ internal sealed class ScriptedAniListClient : IAniListClient
 
     public ScriptedMedia Add(int malId, int? aniListId = null, int rows = 0, string? status = "FINISHED", int? episodes = null)
     {
-        var media = new ScriptedMedia(malId, aniListId ?? 900 + malId) { Status = status, Episodes = episodes };
-        var first = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
-        media.Rows = Enumerable.Range(1, rows).Select(n => new AniListEpisode(n, first.AddDays(7 * (n - 1)))).ToList();
-        _byMalId[malId] = media;
+        var media = Scripted(malId, aniListId ?? 900 + malId, rows, status, episodes, new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        _byMalId[malId] = [media];
         return media;
     }
 
-    private ScriptedMedia? ByAniListId(int aniListId) => _byMalId.Values.FirstOrDefault(m => m.AniListId == aniListId);
+    /// <summary>One more AniList entry for a MAL id already added, linked as the sequel
+    /// of the ones before it. Its rows are numbered from 1, as AniList numbers a part,
+    /// and air after theirs.</summary>
+    public ScriptedMedia AddPart(int malId, int aniListId, int rows = 0, string? status = "FINISHED", int? episodes = null)
+    {
+        var parts = _byMalId[malId];
+        var media = Scripted(malId, aniListId, rows, status, episodes, new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero).AddDays(200 * parts.Count));
+        parts.Add(media);
+        return media;
+    }
+
+    /// <summary>AniList deletes an entry: nothing answers for it any more.</summary>
+    public void Remove(int aniListId)
+    {
+        foreach (var parts in _byMalId.Values)
+            parts.RemoveAll(m => m.AniListId == aniListId);
+    }
+
+    private static ScriptedMedia Scripted(int malId, int aniListId, int rows, string? status, int? episodes, DateTimeOffset first)
+    {
+        var media = new ScriptedMedia(malId, aniListId) { Status = status, Episodes = episodes };
+        media.Rows = Enumerable.Range(1, rows).Select(n => new AniListEpisode(n, first.AddDays(7 * (n - 1)))).ToList();
+        return media;
+    }
+
+    private ScriptedMedia? ByAniListId(int aniListId) => _byMalId.Values.SelectMany(parts => parts).FirstOrDefault(m => m.AniListId == aniListId);
+
+    // What a lookup finds for a MAL id: the media still linked to it.
+    private List<ScriptedMedia> LinkedTo(int malId) =>
+        _byMalId.TryGetValue(malId, out var parts) ? parts.Where(m => m.Linked).ToList() : [];
 
     private void MaybeFail(string what, IReadOnlyList<int> ids)
     {
@@ -183,8 +216,18 @@ internal sealed class ScriptedAniListClient : IAniListClient
             throw failure;
     }
 
-    private static AniListMediaLookup LookupOf(ScriptedMedia m, bool withStudios) =>
-        new(m.AniListId, m.Status, m.NextAiringAt, m.Relations, m.Episodes, withStudios ? m.Studios.ToList() : []);
+    // One entry reads as it is. Several read as the real client reads a split anime.
+    private static AniListMediaLookup LookupOf(IReadOnlyList<ScriptedMedia> parts, bool withStudios) =>
+        new(
+            parts[0].AniListId,
+            (parts.FirstOrDefault(p => p.Status != "FINISHED") ?? parts[^1]).Status,
+            parts.Min(p => p.NextAiringAt),
+            parts.SelectMany(p => p.Relations).Distinct().ToList(),
+            parts.Count == 1 ? parts[0].Episodes : null,
+            withStudios ? parts.SelectMany(p => p.Studios).Distinct().ToList() : [])
+        {
+            Parts = parts.Select(p => new AniListPart(p.AniListId, p.Episodes)).ToList(),
+        };
 
     // --- The single-anime methods ---
 
@@ -196,7 +239,8 @@ internal sealed class ScriptedAniListClient : IAniListClient
         if (BeforeLookupAnswer is not null)
             await BeforeLookupAnswer(ct);
 
-        return _byMalId.TryGetValue(malId, out var media) ? LookupOf(media, withStudios) : null;
+        var parts = LinkedTo(malId);
+        return parts.Count > 0 ? LookupOf(parts, withStudios) : null;
     }
 
     public Task<AniListScheduleResult> GetAiringScheduleAsync(int aniListId, CancellationToken ct = default)
@@ -224,8 +268,8 @@ internal sealed class ScriptedAniListClient : IAniListClient
 
         // A MAL id AniList holds no media for is absent, as the real client reports it.
         return malIds
-            .Where(_byMalId.ContainsKey)
-            .ToDictionary(id => id, id => (IReadOnlyList<AniListStudio>)_byMalId[id].Studios.ToList());
+            .Where(id => LinkedTo(id).Count > 0)
+            .ToDictionary(id => id, id => (IReadOnlyList<AniListStudio>)LinkedTo(id).SelectMany(p => p.Studios).Distinct().ToList());
     }
 
     // --- The batched methods ---
@@ -239,8 +283,8 @@ internal sealed class ScriptedAniListClient : IAniListClient
         LookupBatchStudioFlags.Add(withStudios);
         MaybeFail("lookup", malIds);
         IReadOnlyDictionary<int, AniListMediaLookup> found = malIds
-            .Where(_byMalId.ContainsKey)
-            .ToDictionary(id => id, id => LookupOf(_byMalId[id], withStudios));
+            .Where(id => LinkedTo(id).Count > 0)
+            .ToDictionary(id => id, id => LookupOf(LinkedTo(id), withStudios));
         return Task.FromResult(found);
     }
 

@@ -8,9 +8,14 @@ namespace AnimeTracker.Api.Services.Airing;
 /// a once-ever flag (add-first-run-setup design D15).</summary>
 public interface IEpisodeScheduleRefreshService
 {
-    /// <summary>Refreshes one anime's airing data now, with single requests: resolves/reuses its
-    /// AniList id, fetches its full schedule, replaces its stored rows, and
-    /// recomputes its recheck-due bookkeeping. For the add trigger and the detail
+    /// <summary>Refreshes one anime's airing data now, with single requests: looks it up
+    /// on AniList by its MAL id, or reads it by its stored AniList ids where it has
+    /// finished airing, fetches the full schedule of each of its AniList entries,
+    /// replaces its stored rows, and recomputes its recheck-due bookkeeping. An anime
+    /// that hasn't finished is looked up again each time, so a part AniList linked
+    /// since then joins; where AniList no longer answers for its MAL id, the stored ids
+    /// are read. A split anime one of whose parts can't be read fails the call and
+    /// keeps what was stored. For the add trigger and the detail
     /// page; a pass over many anime uses <see cref="RefreshBatchAsync"/>.
     /// <para>An anime AniList was recorded as not knowing is looked up again only
     /// when that record is 90 days old, or when <paramref name="relookupAbsent"/>
@@ -21,8 +26,8 @@ public interface IEpisodeScheduleRefreshService
     /// of every pass over more than one: setup's airing step, the catch-up, the
     /// daily pass, the rechecks, Refresh all and Force all. It stores exactly what
     /// <see cref="RefreshOneAsync"/> would store for each anime, saving each in one
-    /// transaction the moment its rows are complete, so a failure part-way leaves
-    /// what was saved saved. A failure to fetch some anime is logged and reported
+    /// transaction the moment the rows of all its parts are complete, so a failure
+    /// part-way leaves what was saved saved. A failure to fetch some anime is logged and reported
     /// as <see cref="AiringRefreshOutcome.Failed"/> for exactly those anime; the
     /// rest carry on. Only a cancellation of <paramref name="ct"/> throws.</summary>
     Task<RefreshBatchResult> RefreshBatchAsync(

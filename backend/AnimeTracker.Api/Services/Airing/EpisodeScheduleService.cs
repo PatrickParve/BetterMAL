@@ -6,7 +6,9 @@ namespace AnimeTracker.Api.Services.Airing;
 
 /// <summary>Thin reader over <see cref="IEpisodeAiringRepository"/>'s stored
 /// AniList rows. No estimation, no fallback: a value this can't read from a
-/// stored row comes back null, meaning "unknown" to every caller.</summary>
+/// stored row comes back null, meaning "unknown" to every caller. The one
+/// exception is the aired count of a finished show with a known total, which is
+/// at least that total.</summary>
 public class EpisodeScheduleService(
     IEpisodeAiringRepository repository,
     IBroadcastLocalTimeConverter converter) : IEpisodeScheduleService
@@ -55,12 +57,30 @@ public class EpisodeScheduleService(
     public Task<Dictionary<int, DateTimeOffset>> NextAiringInstantAsync(IReadOnlyCollection<AnimeMetadata> anime, DateTimeOffset afterUtc, CancellationToken ct = default) =>
         repository.GetNextAiringInstantsAsync(anime.Select(a => a.Id).ToList(), afterUtc, ct);
 
-    public Task<int?> EpisodesAiredAsOfAsync(AnimeMetadata anime, DateTimeOffset nowUtc, CancellationToken ct = default) =>
-        repository.GetMaxAiredEpisodeAsync(anime.Id, nowUtc, ct);
+    public async Task<int?> EpisodesAiredAsOfAsync(AnimeMetadata anime, DateTimeOffset nowUtc, CancellationToken ct = default) =>
+        AiredSoFar(anime, await repository.GetMaxAiredEpisodeAsync(anime.Id, nowUtc, ct));
 
-    public Task<Dictionary<int, int>> EpisodesAiredAsOfAsync(IReadOnlyCollection<AnimeMetadata> anime, DateTimeOffset nowUtc, CancellationToken ct = default) =>
-        EpisodesAiredAsOfAsync(anime.Select(a => a.Id).ToList(), nowUtc, ct);
+    public async Task<Dictionary<int, int>> EpisodesAiredAsOfAsync(IReadOnlyCollection<AnimeMetadata> anime, DateTimeOffset nowUtc, CancellationToken ct = default)
+    {
+        var result = await EpisodesAiredAsOfAsync(anime.Select(a => a.Id).ToList(), nowUtc, ct);
+
+        // The status and the total are already loaded, so this needs no further read.
+        foreach (var a in anime)
+            if (AiredSoFar(a, result.TryGetValue(a.Id, out var stored) ? stored : null) is { } aired)
+                result[a.Id] = aired;
+
+        return result;
+    }
 
     public Task<Dictionary<int, int>> EpisodesAiredAsOfAsync(IReadOnlyCollection<int> animeIds, DateTimeOffset nowUtc, CancellationToken ct = default) =>
         repository.GetMaxAiredEpisodesAsync(animeIds, nowUtc, ct);
+
+    // episode-airing-data "A finished show counts as fully aired": AniList can
+    // date only the first of several episodes released together, so for a
+    // finished show the total says how many are out. Where more episodes than
+    // that are stored as aired, the stored figure stands.
+    private static int? AiredSoFar(AnimeMetadata anime, int? highestStored) =>
+        anime is { AiringStatus: "finished_airing", TotalEpisodes: { } total }
+            ? Math.Max(total, highestStored ?? 0)
+            : highestStored;
 }

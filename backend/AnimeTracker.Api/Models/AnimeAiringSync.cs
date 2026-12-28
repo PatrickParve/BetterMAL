@@ -9,8 +9,15 @@ public class AnimeAiringSync
 
     /// <summary>AniList's Media id for this MAL id. Null with a non-null
     /// LastFetchedAt records "AniList has no entry for this anime" (looked up
-    /// and confirmed absent), distinct from "never looked up".</summary>
+    /// and confirmed absent), distinct from "never looked up". For an anime
+    /// AniList splits into several entries it is the first one's, which the
+    /// AniList link on the pages uses.</summary>
     public int? AniListId { get; set; }
+
+    /// <summary>The AniList ids of all the entries an anime AniList splits is made
+    /// of, first to last, <see cref="AniListId"/> among them. Null for every other
+    /// anime. A finished anime is read by these ids, so it is stored whole.</summary>
+    public List<int>? AniListPartIds { get; set; }
 
     public DateTimeOffset? LastFetchedAt { get; set; }
 

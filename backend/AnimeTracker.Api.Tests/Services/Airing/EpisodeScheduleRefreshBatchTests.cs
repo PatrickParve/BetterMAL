@@ -64,14 +64,14 @@ public class EpisodeScheduleRefreshBatchTests
         var ids = Enumerable.Range(1, 51).ToList();
         foreach (var id in ids)
         {
-            await Kit.SeedAsync(db, id, fetchedAgo: TimeSpan.FromDays(1), aniListId: 900 + id);
+            await Kit.SeedAsync(db, id, "finished_airing", fetchedAgo: TimeSpan.FromDays(1), aniListId: 900 + id);
             aniList.Add(id, rows: 1, status: "FINISHED", episodes: 12);
         }
 
         var result = await RefreshAsync(Kit.CreateService(db, aniList), ids);
 
         Assert.Equal([50, 1], aniList.MediaBatches.Select(b => b.Length));
-        Assert.Empty(aniList.LookupBatches); // an anime whose id is stored is never looked up
+        Assert.Empty(aniList.LookupBatches); // a finished anime whose id is stored isn't looked up
         Assert.Equal(51, result.Fetched);
         // The media read carried each total over.
         Assert.All(await db.AnimeMetadata.AsNoTracking().ToListAsync(), a => Assert.Equal(12, a.AniListTotalEpisodes));
@@ -480,10 +480,24 @@ public class EpisodeScheduleRefreshBatchTests
             await Kit.SeedAsync(db, 6, fetchedAgo: TimeSpan.FromDays(2), aniListId: 906);
             client.Add(6, rows: 1100, status: "RELEASING");
 
+            // 7: split in two and still airing, with relations of both parts and a next episode in the second
+            await Kit.SeedAsync(db, 7);
+            client.Add(7, 7001, rows: 1, episodes: 1).Relations = [new AniListRelationEdge("PREQUEL", 70)];
+            var second = client.AddPart(7, 7002, rows: 11, status: "RELEASING", episodes: 11);
+            second.Relations = [new AniListRelationEdge("SEQUEL", 71)];
+            second.NextAiringAt = now.AddDays(4);
+
+            // 8: split in two, finished, read by its stored ids
+            await Kit.SeedAsync(db, 8, "finished_airing", fetchedAgo: TimeSpan.FromDays(2), aniListId: 8001);
+            (await db.AnimeAiringSyncs.SingleAsync(s => s.AnimeId == 8)).AniListPartIds = [8001, 8002];
+            await db.SaveChangesAsync();
+            client.Add(8, 8001, rows: 12, episodes: 12);
+            client.AddPart(8, 8002, rows: 12, episodes: 13);
+
             return (db, client);
         }
 
-        var ids = new[] { 1, 2, 3, 4, 5, 6 };
+        var ids = new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
         var (singleDb, singleClient) = await SeedWorldAsync();
         var (batchDb, batchClient) = await SeedWorldAsync();
         using (singleDb)
@@ -500,6 +514,10 @@ public class EpisodeScheduleRefreshBatchTests
             Assert.Equal(await TotalsAsync(singleDb), await TotalsAsync(batchDb));
             Assert.Equal(await RelationsAsync(singleDb), await RelationsAsync(batchDb));
             Assert.Equal(await UpdatesAsync(singleDb), await UpdatesAsync(batchDb));
+            // The split ones were stored whole, not merely alike.
+            Assert.Equal(12, await batchDb.EpisodeAirings.CountAsync(e => e.AnimeId == 7));
+            Assert.Equal(24, await batchDb.EpisodeAirings.CountAsync(e => e.AnimeId == 8));
+            Assert.Equal(25, (await batchDb.AnimeMetadata.AsNoTracking().SingleAsync(a => a.Id == 8)).TotalEpisodes);
             // ...and the batch really was one, not the single path in disguise.
             Assert.Empty(batchClient.SingleLookups);
             Assert.Empty(batchClient.SingleSchedules);
@@ -514,7 +532,7 @@ public class EpisodeScheduleRefreshBatchTests
     // Timestamps that are "now" differ between two runs; whether they are set doesn't.
     private static async Task<List<string>> SyncsAsync(AnimeTrackerDbContext db) =>
         (await db.AnimeAiringSyncs.AsNoTracking().OrderBy(s => s.AnimeId).ToListAsync())
-        .Select(s => $"{s.AnimeId}/{s.AniListId}/{s.LastFetchedAt is not null}/{s.RelationsFetchedAt is not null}/" +
+        .Select(s => $"{s.AnimeId}/{s.AniListId}/{(s.AniListPartIds is null ? "-" : string.Join('+', s.AniListPartIds))}/{s.LastFetchedAt is not null}/{s.RelationsFetchedAt is not null}/" +
                      $"{s.NextAiringEpisodeAtUtc:O}/{s.HasCompleteData}/{(s.NextRecheckAtUtc is null ? "none" : "set")}")
         .ToList();
 

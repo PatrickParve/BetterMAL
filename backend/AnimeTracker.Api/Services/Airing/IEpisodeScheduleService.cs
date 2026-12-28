@@ -53,26 +53,29 @@ public interface IEpisodeScheduleService
         return result;
     }
 
-    /// <summary>The highest stored episode number whose air instant has passed
-    /// as of nowUtc, or null when none has. Backs the home page's
-    /// airing-progress bar and the detail page's aired count.</summary>
+    /// <summary>How many episodes have aired as of nowUtc: the highest stored
+    /// episode number whose air instant has passed, or null when none has. An
+    /// anime MyAnimeList reports as finished, with a known total, counts as
+    /// fully aired instead: the total, or the stored figure where that is
+    /// higher, however few episodes are stored. Reads the anime's
+    /// AiringStatus and TotalEpisodes, so both must be loaded. Backs the home
+    /// page's airing-progress bar, the detail page's aired count and the
+    /// editing limit.</summary>
     Task<int?> EpisodesAiredAsOfAsync(AnimeMetadata anime, DateTimeOffset nowUtc, CancellationToken ct = default);
 
     /// <summary>The same aired-so-far count as <see
     /// cref="EpisodesAiredAsOfAsync(AnimeMetadata,DateTimeOffset,CancellationToken)"/>,
-    /// for many anime at once in a single database read. An anime with no
-    /// stored aired row is absent from the result. Backs the profile page's
-    /// whole-list episode progress bar (design.md decision 8), so it can
-    /// resolve every unknown-total entry's aired count without a query per
-    /// entry.</summary>
+    /// finished shows included, for many anime at once in a single database
+    /// read. An anime with no stored aired row that doesn't count as fully
+    /// aired is absent from the result.</summary>
     Task<Dictionary<int, int>> EpisodesAiredAsOfAsync(IReadOnlyCollection<AnimeMetadata> anime, DateTimeOffset nowUtc, CancellationToken ct = default);
 
-    /// <summary>The same batched aired-so-far read as the <c>AnimeMetadata</c>
-    /// overload above, taking anime ids directly rather than loaded entities
-    /// (add-series-browser design.md D6) — the honest signature for what this
-    /// does, since the implementation only ever reads the id. Backs the
-    /// series list projection's behind-count, which has ids from a
-    /// navigation-property-free projection and no reason to load entities
-    /// just to discard everything but their id.</summary>
+    /// <summary>The highest stored episode aired as of nowUtc for many anime,
+    /// in a single database read, from ids alone. It can't see status or total,
+    /// so unlike the two reads above it does not count a finished show as fully
+    /// aired: a caller whose anime can include finished shows, and that uses
+    /// the figure as a count, needs the <c>AnimeMetadata</c> overload. For
+    /// airing shows (the series list's behind-count and the like), and for
+    /// asking whether anything has aired.</summary>
     Task<Dictionary<int, int>> EpisodesAiredAsOfAsync(IReadOnlyCollection<int> animeIds, DateTimeOffset nowUtc, CancellationToken ct = default);
 }

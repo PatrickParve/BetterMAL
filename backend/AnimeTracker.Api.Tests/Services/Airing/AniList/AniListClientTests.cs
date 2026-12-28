@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using AnimeTracker.Api.Services.Airing.AniList;
 using AnimeTracker.Api.Services.Setup;
+using AnimeTracker.Api.Tests.Services.IdMapping;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.Airing.AniList;
@@ -13,7 +16,7 @@ namespace AnimeTracker.Api.Tests.Services.Airing.AniList;
 public class AniListClientTests
 {
     private const string MediaBody =
-        """{"data":{"Media":{"id":5,"status":"FINISHED","episodes":12,"nextAiringEpisode":null,"relations":{"edges":[]}}}}""";
+        """{"data":{"Page":{"media":[{"id":5,"idMal":1,"status":"FINISHED","episodes":12,"nextAiringEpisode":null,"relations":{"edges":[]}}]}}}""";
 
     private sealed class FakeAniListHandler : HttpMessageHandler
     {
@@ -53,7 +56,7 @@ public class AniListClientTests
         public AniListServiceHealth Health { get; }
         public AniListClient Client { get; }
 
-        public Harness()
+        public Harness(ILogger<AniListClient>? logger = null)
         {
             Health = new AniListServiceHealth(() => Now);
             Pacer = new AniListRequestPacer(() => Now, (wait, _) =>
@@ -65,7 +68,7 @@ public class AniListClientTests
             });
             Client = new AniListClient(
                 new HttpClient(Handler) { BaseAddress = new Uri("https://graphql.anilist.co/") },
-                Pacer, Health, NullLogger<AniListClient>.Instance);
+                Pacer, Health, logger ?? NullLogger<AniListClient>.Instance);
         }
 
         public Task<AniListMediaLookup?> LookupAsync(CancellationToken ct = default) => Client.LookupByMalIdAsync(1, ct: ct);
@@ -216,7 +219,7 @@ public class AniListClientTests
     {
         var h = new Harness();
         h.Handler.Enqueue(HttpStatusCode.OK,
-            """{"errors":[{"message":"one field failed"}],"data":{"Media":{"id":5,"status":"FINISHED","episodes":12,"relations":{"edges":[]}}}}""");
+            """{"errors":[{"message":"one field failed"}],"data":{"Page":{"media":[{"id":5,"idMal":1,"status":"FINISHED","episodes":12,"relations":{"edges":[]}}]}}}""");
 
         var lookup = await h.LookupAsync();
 
@@ -572,5 +575,196 @@ public class AniListClientTests
         });
 
         Assert.Equal([1], handedOver);
+    }
+
+    // --- An anime AniList splits (design D2 and D8, and relation-confidence's
+    // "A split anime's AniList relations are those of all its parts") ---
+
+    private static string Edge(string type, int id, int? idMal) =>
+        "{\"relationType\":\"" + type + "\",\"node\":{\"id\":" + id + ",\"idMal\":" + (idMal is null ? "null" : idMal.ToString()) + "}}";
+
+    private static string Edges(params string[] edges) => "[" + string.Join(",", edges) + "]";
+
+    private static string Next(long airingAt) => "{\"episode\":2,\"airingAt\":" + airingAt + "}";
+
+    private static string WithStudios(string media, params (int Id, string Name)[] studios) =>
+        media[..^1] + ",\"studios\":{\"edges\":["
+        + string.Join(",", studios.Select(s => "{\"node\":{\"id\":" + s.Id + ",\"name\":\"" + s.Name + "\"}}")) + "]}}";
+
+    // Steel Ball Run's entries for MAL id 61469 as AniList held them on 28 December
+    // 2026. Its 4th–6th STAGE, 220622, has no MAL id yet, so it isn't answered.
+    private static string[] SteelBallRun() =>
+    [
+        MediaJson(190327, 61469, episodes: 1, relations: Edges(Edge("SEQUEL", 210482, 61469), Edge("ADAPTATION", 30001, 1706))),
+        MediaJson(210482, 61469, episodes: 11, relations: Edges(Edge("PREQUEL", 190327, 61469), Edge("SEQUEL", 220622, null))),
+    ];
+
+    [Fact]
+    public async Task SteelBallRunsAnswerComesBackAsTwoParts()
+    {
+        var logger = new CapturingLogger<AniListClient>();
+        var h = new Harness(logger);
+        h.Handler.Enqueue(HttpStatusCode.OK, MediaPage(SteelBallRun()));
+
+        var found = Assert.Single(await h.Client.LookupBatchByMalIdsAsync([61469])).Value;
+
+        Assert.Equal([new AniListPart(190327, 1), new AniListPart(210482, 11)], found.Parts);
+        Assert.Equal(190327, found.AniListId); // the AniList link leads to the first part
+        Assert.Null(found.Episodes); // neither part's total is the show's
+        // The parts' links to each other are left out; the sequel without a MAL id is
+        // reported as such, and nothing is stored for it.
+        Assert.Equal([new AniListRelationEdge("ADAPTATION", 1706), new AniListRelationEdge("SEQUEL", null)], found.Relations);
+        Assert.Empty(logger.Lines);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ASingleLookupMakesOneRequestAndGivesWhatABatchGives(int entries)
+    {
+        var answer = MediaPage(SteelBallRun().Take(entries).ToArray());
+        var single = new Harness();
+        var batched = new Harness();
+        string? singleSent = null, batchedSent = null;
+        single.Handler.Enqueue(request =>
+        {
+            singleSent = Body(request);
+            return Response(HttpStatusCode.OK, answer);
+        });
+        batched.Handler.Enqueue(request =>
+        {
+            batchedSent = Body(request);
+            return Response(HttpStatusCode.OK, answer);
+        });
+
+        var one = await single.Client.LookupByMalIdAsync(61469, withStudios: true);
+        var many = await batched.Client.LookupBatchByMalIdsAsync([61469], withStudios: true);
+
+        Assert.Equal(1, single.Handler.Requests);
+        Assert.Equal(batchedSent, singleSent);
+        if (entries == 0)
+        {
+            Assert.Null(one);
+            Assert.Empty(many);
+        }
+        else
+        {
+            Assert.Equal(entries, one!.Parts.Count);
+            Assert.Equivalent(many[61469], one, strict: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)] // the first part has finished
+    [InlineData(1900000000L)] // the first part's next episode is later than the second's
+    public async Task ASplitShowTakesTheRelationsStudiosAndNextEpisodeOfAllItsParts(long? firstNext)
+    {
+        var h = new Harness();
+        h.Handler.Enqueue(HttpStatusCode.OK, MediaPage(
+            WithStudios(
+                MediaJson(10, 100, "FINISHED", 12, firstNext is { } at ? Next(at) : "null",
+                    Edges(Edge("SEQUEL", 20, 100), Edge("SIDE_STORY", 31, 200), Edge("OTHER", 32, 300))),
+                (569, "MAPPA")),
+            WithStudios(
+                MediaJson(20, 100, "RELEASING", 12, Next(1800000000),
+                    Edges(Edge("PREQUEL", 10, 100), Edge("SIDE_STORY", 33, 200), Edge("SEQUEL", 40, 400))),
+                (569, "MAPPA"), (1, "David Production"))));
+
+        var found = (await h.Client.LookupBatchByMalIdsAsync([100], withStudios: true))[100];
+
+        // Both parts link a side story with MAL id 200: one row is stored for it.
+        Assert.Equal(
+            [new AniListRelationEdge("SIDE_STORY", 200), new AniListRelationEdge("OTHER", 300), new AniListRelationEdge("SEQUEL", 400)],
+            found.Relations);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1800000000), found.NextAiringEpisodeAtUtc);
+        Assert.Equal([new AniListStudio(569, "MAPPA"), new AniListStudio(1, "David Production")], found.Studios);
+        Assert.Equal("RELEASING", found.Status);
+    }
+
+    [Fact]
+    public async Task TheAniListIdIsTheFirstPartsAlsoWhereItIsNotTheLowest()
+    {
+        var h = new Harness();
+        h.Handler.Enqueue(HttpStatusCode.OK, MediaPage(
+            MediaJson(10, 100, episodes: 11, relations: Edges(Edge("PREQUEL", 30, 100))),
+            MediaJson(30, 100, episodes: 1, relations: Edges(Edge("SEQUEL", 10, 100)))));
+
+        var found = (await h.Client.LookupBatchByMalIdsAsync([100]))[100];
+
+        Assert.Equal(30, found.AniListId);
+        Assert.Equal([new AniListPart(30, 1), new AniListPart(10, 11)], found.Parts);
+    }
+
+    [Fact]
+    public async Task AnEntryThatIsNotLinkedIsLeftOutWithAWarning()
+    {
+        var logger = new CapturingLogger<AniListClient>();
+        var h = new Harness(logger);
+        h.Handler.Enqueue(HttpStatusCode.OK, MediaPage(MediaJson(700, 10), MediaJson(600, 10)));
+
+        var found = (await h.Client.LookupBatchByMalIdsAsync([10]))[10];
+
+        Assert.Equal([new AniListPart(600, 12)], found.Parts);
+        Assert.Equal(12, found.Episodes);
+        var warning = Assert.Single(logger.Lines);
+        Assert.StartsWith("Warning:", warning);
+        Assert.Contains("keeping AniList id 600, ignoring 700", warning);
+    }
+
+    [Fact]
+    public async Task TheQueriesAskForWhatJoiningNeeds()
+    {
+        var h = new Harness();
+        var sent = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            h.Handler.Enqueue(request =>
+            {
+                sent.Add(Body(request));
+                return Response(HttpStatusCode.OK, MediaPage());
+            });
+        }
+
+        await h.Client.LookupBatchByMalIdsAsync([10]);
+        await h.Client.LookupBatchByMalIdsAsync([10], withStudios: true);
+        await h.Client.GetRelationsBatchAsync([10]);
+
+        // Without a related entry's id nothing is linked, and without the episode
+        // totals joining stops at the first part.
+        Assert.All(sent, body =>
+        {
+            Assert.Contains("node { id idMal }", body);
+            Assert.Contains(" episodes ", body);
+        });
+    }
+
+    // Answers as AniList pages: no more media than the page asked for holds.
+    private static Func<HttpRequestMessage, HttpResponseMessage> Paged(IReadOnlyList<string> media) => request =>
+    {
+        using var body = JsonDocument.Parse(Body(request));
+        var perPage = body.RootElement.GetProperty("variables").GetProperty("perPage").GetInt32();
+        return Response(HttpStatusCode.OK, MediaPage(media.Take(perPage).ToArray()));
+    };
+
+    [Fact]
+    public async Task ARelationsBatchAnswersForEveryIdAlsoWhereOneHasTwoEntries()
+    {
+        var ids = Enumerable.Range(1, 25).ToList();
+        // MAL id 1 has two entries, and the first part's AniList id is the higher one.
+        var media = new List<string>
+        {
+            MediaJson(2000, 1, episodes: 11, relations: Edges(Edge("PREQUEL", 3000, 1))),
+            MediaJson(3000, 1, episodes: 1, relations: Edges(Edge("SEQUEL", 2000, 1))),
+        };
+        media.AddRange(ids.Skip(1).Select(id => MediaJson(100 + id, id)));
+        var h = new Harness();
+        h.Handler.Enqueue(Paged(media));
+
+        var found = await h.Client.GetRelationsBatchAsync(ids);
+
+        Assert.Equal(ids, found.Keys.Order());
+        Assert.Equal(3000, found[1].AniListId);
+        Assert.Empty(found[1].Relations);
     }
 }

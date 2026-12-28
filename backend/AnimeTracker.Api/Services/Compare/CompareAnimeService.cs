@@ -1,4 +1,5 @@
 using AnimeTracker.Api.Data;
+using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Infrastructure;
 using AnimeTracker.Api.Services.Mal;
@@ -113,8 +114,17 @@ public class CompareAnimeService(
             })
             .ToListAsync(ct);
 
+        // The whole-anime read, with what it looks at: it counts a finished show as fully
+        // aired, which the read by ids can't.
         var airedByAnimeId = await scheduleService.EpisodesAiredAsOfAsync(
-            rows.Select(r => r.Id).ToList(), DateTimeOffset.UtcNow, ct);
+            rows.Select(r => new AnimeMetadata
+            {
+                Id = r.Id,
+                Title = r.Title,
+                AiringStatus = r.AiringStatus,
+                TotalEpisodes = r.TotalEpisodes,
+            }).ToList(),
+            DateTimeOffset.UtcNow, ct);
 
         return rows.ToDictionary(r => r.Id, r => new CompareAnimeDto(
             r.Id,

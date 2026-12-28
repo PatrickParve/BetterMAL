@@ -24,28 +24,24 @@ public class AniListClient(
     /// rate-limit window.</summary>
     private static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromMinutes(1);
 
-    private const string LookupQuery =
-        "query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { " +
-        "id status episodes nextAiringEpisode { episode airingAt } " +
-        "relations { edges { relationType node { idMal } } } } }";
-
-    // The same lookup, also asking for the media's studios (studio-links design.md D7).
-    // Each lookup exists twice, as two plain strings, because whether AniList honours
-    // GraphQL's @include(if:) here isn't verified and two strings can't surprise us. The
-    // caller sends this one only when an anime it covers has a studio with no stored id.
+    // The media's studios, asked for on top of a lookup (studio-links design.md D7).
+    // A lookup that can ask for them exists twice, as two plain strings, because whether
+    // AniList honours GraphQL's @include(if:) here isn't verified and two strings can't
+    // surprise us. The caller asks only when an anime it covers has a studio with no
+    // stored id.
     private const string StudiosSelection = "studios { edges { node { id name } } }";
 
-    private const string LookupQueryWithStudios =
-        "query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { " +
-        "id status episodes nextAiringEpisode { episode airingAt } " +
-        "relations { edges { relationType node { idMal } } } " + StudiosSelection + " } }";
+    // A related entry's AniList id is what tells the parts of a split anime apart
+    // from other entries with the same idMal (AniListParts).
+    private const string RelationsSelection = "relations { edges { relationType node { id idMal } } }";
 
     // idMal_in restricts Media to exactly the requested batch, so one page
     // always holds every result — no hasNextPage loop needed here, unlike
-    // ScheduleQuery. perPage matches the caller's batch size.
+    // ScheduleQuery. A batch asks for at most 25 ids but sends them at perPage 50:
+    // several media sharing one idMal then can't push a result off the page.
     private const string RelationsBatchQuery =
         "query ($idMalIn: [Int], $perPage: Int) { Page(page: 1, perPage: $perPage) { " +
-        "media(idMal_in: $idMalIn, type: ANIME) { id idMal relations { edges { relationType node { idMal } } } } } }";
+        "media(idMal_in: $idMalIn, type: ANIME) { id idMal episodes " + RelationsSelection + " } } }";
 
     // The top-level airingSchedules query (unlike the nested Media.airingSchedule
     // field) filters by mediaId and isn't capped at 500 entries, so it returns a
@@ -58,19 +54,18 @@ public class AniListClient(
         "Page(page: $page, perPage: 50) { pageInfo { hasNextPage } " +
         "airingSchedules(mediaId: $mediaId, sort: TIME) { episode airingAt } } }";
 
-    // The batched reads (add-first-run-setup design D10). A lookup asks for at
-    // most 25 ids but sends them at perPage 50: two media sharing one idMal then
-    // can't push a result off the page. A media page's hasNextPage is not read,
-    // because it lies on a full page.
+    // The batched reads (add-first-run-setup design D10); a single lookup is a batch
+    // of one. Sent at perPage 50 like the relations batch. A media page's hasNextPage
+    // is not read, because it lies on a full page.
     private const string LookupBatchQuery =
         "query ($idMalIn: [Int], $perPage: Int) { Page(page: 1, perPage: $perPage) { " +
         "media(idMal_in: $idMalIn, type: ANIME) { id idMal status episodes nextAiringEpisode { episode airingAt } " +
-        "relations { edges { relationType node { idMal } } } } } }";
+        RelationsSelection + " } } }";
 
     private const string LookupBatchQueryWithStudios =
         "query ($idMalIn: [Int], $perPage: Int) { Page(page: 1, perPage: $perPage) { " +
         "media(idMal_in: $idMalIn, type: ANIME) { id idMal status episodes nextAiringEpisode { episode airingAt } " +
-        "relations { edges { relationType node { idMal } } } " + StudiosSelection + " } } }";
+        RelationsSelection + " " + StudiosSelection + " } } }";
 
     // Just the studios of up to 25 media, for a studio link followed before the studio
     // is known. Sent at perPage 50 like the lookups, so two media sharing one idMal
@@ -97,16 +92,8 @@ public class AniListClient(
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    public async Task<AniListMediaLookup?> LookupByMalIdAsync(int malId, bool withStudios = false, CancellationToken ct = default)
-    {
-        var response = await PostAsync<LookupResponse>(
-            new { query = withStudios ? LookupQueryWithStudios : LookupQuery, variables = new { idMal = malId } }, ct);
-        return response?.Data?.Media is not { } media
-            ? null
-            : new AniListMediaLookup(
-                media.Id, media.Status, ToInstant(media.NextAiringEpisode), ToRelationEdges(media.Relations), NormalizeEpisodes(media.Episodes),
-                ToStudios(media.Studios));
-    }
+    public async Task<AniListMediaLookup?> LookupByMalIdAsync(int malId, bool withStudios = false, CancellationToken ct = default) =>
+        (await LookupBatchByMalIdsAsync([malId], withStudios, ct)).GetValueOrDefault(malId);
 
     public async Task<IReadOnlyDictionary<int, AniListRelationsLookup>> GetRelationsBatchAsync(
         IReadOnlyList<int> malIds, CancellationToken ct = default)
@@ -115,15 +102,11 @@ public class AniListClient(
         if (malIds.Count == 0)
             return result;
 
-        var response = await PostAsync<RelationsBatchResponse>(
-            new { query = RelationsBatchQuery, variables = new { idMalIn = malIds, perPage = malIds.Count } }, ct);
+        var response = await PostAsync<BatchMediaResponse>(
+            new { query = RelationsBatchQuery, variables = new { idMalIn = malIds, perPage = BatchPerPage } }, ct);
 
-        foreach (var media in response?.Data?.Page?.Media ?? [])
-        {
-            if (media.IdMal is not { } idMal)
-                continue;
-            result[idMal] = new AniListRelationsLookup(media.Id, ToRelationEdges(media.Relations));
-        }
+        foreach (var (idMal, parts) in JoinByMalId(response))
+            result[idMal] = new AniListRelationsLookup(parts[0].Id, ToRelationEdges(idMal, parts));
 
         return result;
     }
@@ -141,28 +124,56 @@ public class AniListClient(
         var response = await PostAsync<BatchMediaResponse>(
             new { query = withStudios ? LookupBatchQueryWithStudios : LookupBatchQuery, variables = new { idMalIn = malIds, perPage = BatchPerPage } }, ct);
 
-        // Ascending by AniList id, so that where AniList holds two media for one
-        // MAL id the lowest id is the one kept, whatever order it answered in.
-        foreach (var media in (response?.Data?.Page?.Media ?? []).OrderBy(m => m.Id))
-        {
-            if (media.IdMal is not { } idMal)
-                continue;
-
-            if (result.ContainsKey(idMal))
-            {
-                logger.LogWarning(
-                    "AniList holds more than one media for MAL id {MalId}; keeping AniList id {AniListId}, ignoring {Ignored}.",
-                    idMal, result[idMal].AniListId, media.Id);
-                continue;
-            }
-
-            result[idMal] = new AniListMediaLookup(
-                media.Id, media.Status, ToInstant(media.NextAiringEpisode), ToRelationEdges(media.Relations), NormalizeEpisodes(media.Episodes),
-                ToStudios(media.Studios));
-        }
+        foreach (var (idMal, parts) in JoinByMalId(response))
+            result[idMal] = ToLookup(idMal, parts);
 
         return result;
     }
+
+    /// <summary>A batch answer as anime: for each MAL id, the media that make it up,
+    /// first to last (<see cref="AniListParts.Join"/>). Each of its other media is
+    /// logged and left out.</summary>
+    private IEnumerable<(int MalId, List<BatchMedia> Parts)> JoinByMalId(BatchMediaResponse? response)
+    {
+        var byMalId = (response?.Data?.Page?.Media ?? []).Where(m => m.IdMal is not null).GroupBy(m => m.IdMal!.Value);
+        foreach (var group in byMalId)
+        {
+            var media = group.DistinctBy(m => m.Id).ToDictionary(m => m.Id);
+            var parts = AniListParts.Join(media.Values.Select(ToCandidate).ToList())
+                .Select(p => media[p.AniListId])
+                .ToList();
+
+            foreach (var ignored in media.Keys.Except(parts.Select(p => p.Id)).Order())
+                logger.LogWarning(
+                    "AniList holds more than one media for MAL id {MalId}; keeping AniList id {AniListId}, ignoring {Ignored}.",
+                    group.Key, parts[0].Id, ignored);
+
+            yield return (group.Key, parts);
+        }
+    }
+
+    private static AniListPartCandidate ToCandidate(BatchMedia media) =>
+        new(media.Id, NormalizeEpisodes(media.Episodes), LinkedIds(media, "PREQUEL"), LinkedIds(media, "SEQUEL"));
+
+    private static List<int> LinkedIds(BatchMedia media, string relationType) =>
+        media.Relations?.Edges?
+            .Where(e => e.RelationType == relationType)
+            .Select(e => e.Node?.Id)
+            .OfType<int>()
+            .ToList() ?? [];
+
+    private static AniListMediaLookup ToLookup(int idMal, List<BatchMedia> parts) =>
+        new(
+            parts[0].Id,
+            // Where the anime stands: its first part that hasn't finished, else its last.
+            (parts.FirstOrDefault(p => p.Status != "FINISHED") ?? parts[^1]).Status,
+            parts.Min(p => ToInstant(p.NextAiringEpisode)),
+            ToRelationEdges(idMal, parts),
+            parts.Count == 1 ? NormalizeEpisodes(parts[0].Episodes) : null,
+            parts.SelectMany(p => ToStudios(p.Studios)).DistinctBy(s => s.Id).ToList())
+        {
+            Parts = parts.Select(p => new AniListPart(p.Id, NormalizeEpisodes(p.Episodes))).ToList(),
+        };
 
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<AniListStudio>>> GetStudiosByMalIdsAsync(
         IReadOnlyList<int> malIds, CancellationToken ct = default)
@@ -298,11 +309,14 @@ public class AniListClient(
             .DistinctBy(s => s.Id)
             .ToList() ?? [];
 
-    private static List<AniListRelationEdge> ToRelationEdges(RelationsWrapper? relations) =>
-        relations?.Edges?
-            .Where(e => e.RelationType is not null)
+    // Each edge once, since one row is stored for it, and none to the anime's own MAL
+    // id: that is how AniList links the parts of a split anime.
+    private static List<AniListRelationEdge> ToRelationEdges(int idMal, IEnumerable<BatchMedia> parts) =>
+        parts.SelectMany(p => p.Relations?.Edges ?? [])
+            .Where(e => e.RelationType is not null && e.Node?.IdMal != idMal)
             .Select(e => new AniListRelationEdge(e.RelationType!, e.Node?.IdMal))
-            .ToList() ?? [];
+            .Distinct()
+            .ToList();
 
     public async Task<AniListScheduleResult> GetAiringScheduleAsync(int aniListId, CancellationToken ct = default)
     {
@@ -477,11 +491,6 @@ public class AniListClient(
             ? number
             : null;
 
-    private sealed record LookupResponse(LookupData? Data);
-    private sealed record LookupData(LookupMedia? Media);
-    private sealed record LookupMedia(
-        int Id, string? Status, int? Episodes, NextAiringEpisodeNode? NextAiringEpisode, RelationsWrapper? Relations, StudiosWrapper? Studios);
-
     private sealed record BatchMediaResponse(BatchMediaData? Data);
     private sealed record BatchMediaData(BatchMediaPage? Page);
     private sealed record BatchMediaPage(List<BatchMedia>? Media);
@@ -501,13 +510,9 @@ public class AniListClient(
     private sealed record SchedulesBatchPage(SchedulePageInfo? PageInfo, List<SchedulesBatchNode>? AiringSchedules);
     private sealed record SchedulesBatchNode(int MediaId, int Episode, long AiringAt);
 
-    private sealed record RelationsBatchResponse(RelationsBatchData? Data);
-    private sealed record RelationsBatchData(RelationsBatchPage? Page);
-    private sealed record RelationsBatchPage(List<RelationsBatchMedia>? Media);
-    private sealed record RelationsBatchMedia(int Id, int? IdMal, RelationsWrapper? Relations);
     private sealed record RelationsWrapper(List<RelationsEdge>? Edges);
     private sealed record RelationsEdge(string? RelationType, RelationsNode? Node);
-    private sealed record RelationsNode(int? IdMal);
+    private sealed record RelationsNode(int? Id, int? IdMal);
 
     private sealed record ScheduleResponse(ScheduleData? Data);
     private sealed record ScheduleData(ScheduleMedia? Media, SchedulePage? Page);

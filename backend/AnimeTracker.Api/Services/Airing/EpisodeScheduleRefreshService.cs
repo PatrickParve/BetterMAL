@@ -32,15 +32,20 @@ public class EpisodeScheduleRefreshService(
     public static readonly TimeSpan AbsentRecheckAfter = TimeSpan.FromDays(90);
 
     /// <summary>What AniList reported about one anime, before it is saved.
-    /// <paramref name="Relations"/> is non-null exactly when a lookup was made for
+    /// <paramref name="Parts"/> are the AniList entries the anime is made of, first to
+    /// last, each with the episode total AniList states for it: one, for most anime.
+    /// <paramref name="Relations"/> is non-null exactly when a lookup answered for
     /// it (a lookup carries relations; a read by stored id doesn't).
     /// <paramref name="Studios"/> is non-null exactly when that lookup asked for
     /// studios (studio-links design.md D7).</summary>
     private sealed record AniListFacts(
-        int? AniListId, string? Status, DateTimeOffset? NextAiringAtUtc, int? Episodes,
-        IReadOnlyList<AniListRelationEdge>? Relations, IReadOnlyList<AniListStudio>? Studios = null);
+        IReadOnlyList<AniListPart> Parts, string? Status, DateTimeOffset? NextAiringAtUtc,
+        IReadOnlyList<AniListRelationEdge>? Relations, IReadOnlyList<AniListStudio>? Studios = null)
+    {
+        public bool IsSplit => Parts.Count > 1;
+    }
 
-    private enum LookupPlan { Lookup, UseStoredId, SkipKnownAbsent }
+    private enum LookupPlan { Lookup, LookUpAgain, UseStoredIds, SkipKnownAbsent }
 
     public async Task<List<int>> GetTrackedAnimeIdsAsync(CancellationToken ct = default)
     {
@@ -56,17 +61,22 @@ public class EpisodeScheduleRefreshService(
     public Task RefreshOneAsync(int animeId, bool relookupAbsent = false, CancellationToken ct = default) =>
         RefreshOneCoreAsync(animeId, relookupAbsent, ct);
 
-    /// <summary>Whether an anime needs a lookup by MAL id, can read its stored AniList
-    /// id, or is recorded as unknown to AniList and not due another look. An anime
-    /// whose <c>LastFetchedAt</c> is set has been looked up, so an unknown one
-    /// (no AniList id) is told apart from a never-looked-up one by that mark alone.</summary>
-    private static LookupPlan PlanFor(AnimeAiringSync? sync, bool relookupAbsent, DateTimeOffset now)
+    /// <summary>What a refresh asks AniList about an anime first. One never looked up
+    /// gets a lookup by MAL id. One with a stored AniList id is looked up again while
+    /// MyAnimeList doesn't report it finished, so that a part AniList linked since then
+    /// joins; a finished one is read by its stored ids. One recorded as unknown to
+    /// AniList is left alone until another look is due. An anime whose
+    /// <c>LastFetchedAt</c> is set has been looked up, so an unknown one (no AniList
+    /// id) is told apart from a never-looked-up one by that mark alone.
+    /// <para>A look-up again is a kind of its own: the catch-up fetches what needs a
+    /// lookup, and would otherwise fetch every unfinished anime every hour.</para></summary>
+    private static LookupPlan PlanFor(AnimeAiringSync? sync, string? airingStatus, bool relookupAbsent, DateTimeOffset now)
     {
         if (sync is null || sync.LastFetchedAt is null)
             return LookupPlan.Lookup;
 
         if (sync.AniListId is not null)
-            return LookupPlan.UseStoredId;
+            return airingStatus == "finished_airing" ? LookupPlan.UseStoredIds : LookupPlan.LookUpAgain;
 
         return relookupAbsent || now - sync.LastFetchedAt.Value >= AbsentRecheckAfter
             ? LookupPlan.Lookup
@@ -101,28 +111,31 @@ public class EpisodeScheduleRefreshService(
         if (ids.Count == 0)
             return Result();
 
-        var titles = await db.AnimeMetadata.AsNoTracking()
+        var anime = await db.AnimeMetadata.AsNoTracking()
             .Where(a => ids.Contains(a.Id))
-            .ToDictionaryAsync(a => a.Id, a => a.Title, ct);
+            .Select(a => new { a.Id, a.Title, a.AiringStatus })
+            .ToDictionaryAsync(a => a.Id, ct);
+        var titles = anime.Values.ToDictionary(a => a.Id, a => a.Title);
         var syncs = await db.AnimeAiringSyncs.AsNoTracking()
             .Where(s => ids.Contains(s.AnimeId))
             .ToDictionaryAsync(s => s.AnimeId, ct);
         var now = DateTimeOffset.UtcNow;
 
         var toLookUp = new List<int>();
-        var withStoredId = new List<int>();
+        var withStoredIds = new List<int>();
         foreach (var id in ids)
         {
-            if (!titles.ContainsKey(id))
+            if (!anime.TryGetValue(id, out var stored))
             {
                 Report(id, AiringRefreshOutcome.NoData); // the anime itself is gone — nothing to refresh
                 continue;
             }
 
-            switch (PlanFor(syncs.GetValueOrDefault(id), options.RelookupAbsent, now))
+            switch (PlanFor(syncs.GetValueOrDefault(id), stored.AiringStatus, options.RelookupAbsent, now))
             {
-                case LookupPlan.Lookup: toLookUp.Add(id); break;
-                case LookupPlan.UseStoredId: withStoredId.Add(id); break;
+                case LookupPlan.Lookup:
+                case LookupPlan.LookUpAgain: toLookUp.Add(id); break;
+                case LookupPlan.UseStoredIds: withStoredIds.Add(id); break;
                 default: Report(id, AiringRefreshOutcome.NoData); break; // unknown to AniList, and not due another look
             }
         }
@@ -166,7 +179,15 @@ public class EpisodeScheduleRefreshService(
                 }
 
                 // A MAL id missing from the answer is what a single lookup's
-                // "not found" is: AniList has no entry for it.
+                // "not found" is. With an AniList id stored, that one is read
+                // instead: the anime isn't unknown to AniList.
+                if (syncs.GetValueOrDefault(id)?.AniListId is not null)
+                {
+                    withStoredIds.Add(id);
+                    continue;
+                }
+
+                // Otherwise AniList has no entry for it.
                 var outcome = await GuardedAsync(id, async () =>
                 {
                     await RecordUnknownAsync(id, ct);
@@ -177,18 +198,18 @@ public class EpisodeScheduleRefreshService(
             }
         }
 
-        foreach (var chunk in withStoredId.Chunk(IAniListClient.MaxMediaBatch))
+        foreach (var chunk in GroupByParts(withStoredIds, id => StoredIds(syncs[id]).Count))
         {
             ct.ThrowIfCancellationRequested();
 
             IReadOnlyDictionary<int, AniListMediaState> found;
             try
             {
-                found = await aniList.GetMediaBatchAsync(chunk.Select(id => syncs[id].AniListId!.Value).Distinct().ToList(), ct);
+                found = await aniList.GetMediaBatchAsync(chunk.SelectMany(id => StoredIds(syncs[id])).Distinct().ToList(), ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.LogWarning(ex, "AniList media read failed for {Count} anime.", chunk.Length);
+                logger.LogWarning(ex, "AniList media read failed for {Count} anime.", chunk.Count);
                 foreach (var id in chunk)
                     Report(id, AiringRefreshOutcome.Failed);
                 continue;
@@ -196,16 +217,31 @@ public class EpisodeScheduleRefreshService(
 
             foreach (var id in chunk)
             {
-                var aniListId = syncs[id].AniListId!.Value;
+                var aniListIds = StoredIds(syncs[id]);
                 // An id AniList no longer has reads as the single schedule query's
                 // 404 does: no status, no next episode, no total.
-                var state = found.GetValueOrDefault(aniListId);
-                facts[id] = new AniListFacts(aniListId, state?.Status, state?.NextAiringEpisodeAtUtc, state?.Episodes, Relations: null);
+                var states = aniListIds.Select(aniListId => found.GetValueOrDefault(aniListId)).ToList();
+
+                // For one part of several, that leaves the anime unreadable as a
+                // whole: saving the other parts would delete this one's episodes.
+                if (aniListIds.Count > 1 && states.Contains(null))
+                {
+                    logger.LogWarning(
+                        "AniList no longer has every part of anime {AnimeId} ({Title}); its stored episodes are kept.", id, titles[id]);
+                    Report(id, AiringRefreshOutcome.Failed);
+                    continue;
+                }
+
+                facts[id] = new AniListFacts(
+                    aniListIds.Zip(states, (aniListId, state) => new AniListPart(aniListId, state?.Episodes)).ToList(),
+                    StandingStatus(states.Select(s => s?.Status).ToList()),
+                    states.Min(s => s?.NextAiringEpisodeAtUtc),
+                    Relations: null);
                 resolved.Add(id);
             }
         }
 
-        foreach (var chunk in resolved.Chunk(IAniListClient.MaxMediaBatch))
+        foreach (var chunk in GroupByParts(resolved, id => facts[id].Parts.Count))
         {
             ct.ThrowIfCancellationRequested();
             await FetchSchedulesAsync(chunk, facts, titles, Report, ct);
@@ -214,9 +250,51 @@ public class EpisodeScheduleRefreshService(
         return Result();
     }
 
-    /// <summary>Reads the schedules of <paramref name="animeIds"/> and saves each anime
-    /// as its rows complete. Anime the read couldn't finish (AniList allows 100
-    /// pages a read) are read again in a smaller batch, down to one at a time.</summary>
+    /// <summary>The anime in groups whose AniList entries fit one request
+    /// (<see cref="IAniListClient.MaxMediaBatch"/>), in the order given, the parts of
+    /// one anime never in two groups.</summary>
+    private static IEnumerable<List<int>> GroupByParts(IReadOnlyList<int> animeIds, Func<int, int> partCount)
+    {
+        var group = new List<int>();
+        var size = 0;
+        foreach (var animeId in animeIds)
+        {
+            var parts = partCount(animeId);
+            if (group.Count > 0 && size + parts > IAniListClient.MaxMediaBatch)
+            {
+                yield return group;
+                group = [];
+                size = 0;
+            }
+
+            group.Add(animeId);
+            size += parts;
+        }
+
+        if (group.Count > 0)
+            yield return group;
+    }
+
+    /// <summary>The AniList ids an anime was stored from, first to last.</summary>
+    private static IReadOnlyList<int> StoredIds(AnimeAiringSync sync) =>
+        sync.AniListPartIds is { Count: > 0 } parts ? parts : [sync.AniListId!.Value];
+
+    /// <summary>Where an anime stands, from the status of each of its parts, first to
+    /// last: its first part that hasn't finished, else its last.</summary>
+    private static string? StandingStatus(IReadOnlyList<string?> statuses) =>
+        statuses.FirstOrDefault(status => status != "FINISHED") ?? statuses[^1];
+
+    /// <summary>The episodes of an anime's parts as one run, numbered through
+    /// (<see cref="AniListParts.Number"/>). <paramref name="episodes"/> holds those of
+    /// each part, in the order of <paramref name="parts"/>.</summary>
+    private static IReadOnlyList<AniListEpisode> RunOf(
+        IReadOnlyList<AniListPart> parts, IEnumerable<IReadOnlyList<AniListEpisode>> episodes) =>
+        AniListParts.Number(parts.Zip(episodes, (part, rows) => (part.Episodes, rows)).ToList());
+
+    /// <summary>Reads the schedules of <paramref name="animeIds"/>, those of all of an
+    /// anime's parts in the one read, and saves each anime once, as the rows of its
+    /// last part complete. Anime the read couldn't finish (AniList allows 100 pages a
+    /// read) are read again in a smaller batch, down to one at a time.</summary>
     private async Task FetchSchedulesAsync(
         IReadOnlyList<int> animeIds,
         IReadOnlyDictionary<int, AniListFacts> facts,
@@ -224,7 +302,10 @@ public class EpisodeScheduleRefreshService(
         Action<int, AiringRefreshOutcome> report,
         CancellationToken ct)
     {
-        var animeByAniListId = animeIds.ToLookup(id => facts[id].AniListId!.Value);
+        var animeByAniListId = animeIds
+            .SelectMany(animeId => facts[animeId].Parts.Select(part => (part.AniListId, AnimeId: animeId)))
+            .ToLookup(x => x.AniListId, x => x.AnimeId);
+        var read = new Dictionary<int, IReadOnlyList<AniListEpisode>>();
 
         IReadOnlyList<int> incomplete;
         try
@@ -233,12 +314,18 @@ public class EpisodeScheduleRefreshService(
                 animeByAniListId.Select(g => g.Key).ToList(),
                 async (aniListId, episodes) =>
                 {
+                    read[aniListId] = episodes;
                     foreach (var animeId in animeByAniListId[aniListId])
                     {
+                        var parts = facts[animeId].Parts;
+                        if (!parts.All(p => read.ContainsKey(p.AniListId)))
+                            continue; // saved once, when its last part is here
+
                         var outcome = await GuardedAsync(animeId, async () =>
                         {
-                            await SaveFetchedAsync(animeId, facts[animeId], episodes, ct);
-                            return episodes.Count > 0 ? AiringRefreshOutcome.Fetched : AiringRefreshOutcome.NoData;
+                            var rows = RunOf(parts, parts.Select(p => read[p.AniListId]));
+                            await SaveFetchedAsync(animeId, facts[animeId], rows, ct);
+                            return rows.Count > 0 ? AiringRefreshOutcome.Fetched : AiringRefreshOutcome.NoData;
                         }, ct);
                         report(animeId, outcome);
                     }
@@ -258,7 +345,7 @@ public class EpisodeScheduleRefreshService(
         if (incomplete.Count == 0)
             return;
 
-        var open = animeIds.Where(id => incomplete.Contains(facts[id].AniListId!.Value)).ToList();
+        var open = animeIds.Where(id => facts[id].Parts.Any(p => incomplete.Contains(p.AniListId))).ToList();
         if (open.Count == 0)
             return;
 
@@ -308,10 +395,11 @@ public class EpisodeScheduleRefreshService(
             .ToDictionaryAsync(s => s.AnimeId, ct);
         var now = DateTimeOffset.UtcNow;
 
-        // No mark, or recorded as unknown to AniList 90 days ago: exactly the
-        // anime an automatic pass would look up.
+        // No mark, or recorded as unknown to AniList 90 days ago: the anime with no
+        // airing data to show. A look-up again is left to the other passes, so the
+        // status, which only tells that from a read by stored ids, isn't needed here.
         var targets = listAnimeIds
-            .Where(id => PlanFor(syncs.GetValueOrDefault(id), relookupAbsent: false, now) == LookupPlan.Lookup)
+            .Where(id => PlanFor(syncs.GetValueOrDefault(id), airingStatus: null, relookupAbsent: false, now) == LookupPlan.Lookup)
             .ToList();
         if (targets.Count == 0)
             return;
@@ -369,61 +457,85 @@ public class EpisodeScheduleRefreshService(
 
     private async Task<int> RefreshOneCoreAsync(int animeId, bool relookupAbsent, CancellationToken ct)
     {
-        var title = await db.AnimeMetadata.AsNoTracking()
+        var anime = await db.AnimeMetadata.AsNoTracking()
             .Where(a => a.Id == animeId)
-            .Select(a => a.Title)
+            .Select(a => new { a.Title, a.AiringStatus })
             .FirstOrDefaultAsync(ct);
-        if (title is null)
+        if (anime is null)
             return 0; // the anime itself is gone — nothing to refresh
 
         var sync = await db.AnimeAiringSyncs.AsNoTracking().FirstOrDefaultAsync(s => s.AnimeId == animeId, ct);
-        var plan = PlanFor(sync, relookupAbsent, DateTimeOffset.UtcNow);
+        var plan = PlanFor(sync, anime.AiringStatus, relookupAbsent, DateTimeOffset.UtcNow);
         if (plan == LookupPlan.SkipKnownAbsent)
             return 0; // recorded as unknown to AniList, and not due another look
 
-        // Resolve the AniList id once and cache it. A prior lookup that came
-        // back "AniList doesn't know this anime" (AniListId null, LastFetchedAt
-        // set) is not retried until it is 90 days old or a refresh started by hand
-        // asks (PlanFor) — sync.LastFetchedAt already being set is what
-        // distinguishes that from "never looked up".
-        AniListFacts facts;
-        if (plan == LookupPlan.Lookup)
+        // Null where AniList is to be read by the stored ids.
+        AniListFacts? looked = null;
+        if (plan != LookupPlan.UseStoredIds)
         {
             var withStudios = await WantsStudiosAsync([animeId], ct);
             var lookup = await aniList.LookupByMalIdAsync(animeId, withStudios, ct);
-            if (lookup is null)
+            if (lookup is not null)
+            {
+                looked = FactsFrom(lookup, withStudios);
+            }
+            else if (sync?.AniListId is null)
             {
                 await RecordUnknownAsync(animeId, ct);
-                logger.LogInformation("AniList has no entry for anime {AnimeId} ({Title}).", animeId, title);
+                logger.LogInformation("AniList has no entry for anime {AnimeId} ({Title}).", animeId, anime.Title);
                 return 0;
             }
-
-            facts = FactsFrom(lookup, withStudios);
         }
-        else
+
+        var facts = looked ?? new AniListFacts(
+            StoredIds(sync!).Select(id => new AniListPart(id, Episodes: null)).ToList(),
+            Status: null, NextAiringAtUtc: null, Relations: null);
+
+        var schedules = new List<AniListScheduleResult>();
+        foreach (var part in facts.Parts)
         {
-            facts = new AniListFacts(sync!.AniListId, Status: null, NextAiringAtUtc: null, Episodes: null, Relations: null);
+            var schedule = await aniList.GetAiringScheduleAsync(part.AniListId, ct);
+
+            // As in the batched read: a stored part AniList no longer has (no
+            // status) fails the refresh of a split anime.
+            if (looked is null && facts.IsSplit && schedule.Status is null)
+                throw new InvalidOperationException(
+                    $"AniList no longer has every part of anime {animeId}: nothing for AniList id {part.AniListId}.");
+
+            schedules.Add(schedule);
         }
 
-        var schedule = await aniList.GetAiringScheduleAsync(facts.AniListId!.Value, ct);
-
-        // Schedule first, matching how status/nextAiringAt are merged: the schedule
-        // fetch's own Media(id:) selection is the fresher of the two when both ran
-        // this call.
+        // Each schedule read's own Media(id:) selection is the fresher of the two
+        // where a lookup ran too, so it wins, part by part.
         facts = facts with
         {
-            Status = schedule.Status ?? facts.Status,
-            NextAiringAtUtc = schedule.NextAiringEpisodeAtUtc ?? facts.NextAiringAtUtc,
-            Episodes = schedule.TotalEpisodes ?? facts.Episodes,
+            Parts = facts.Parts.Zip(schedules, (part, s) => part with { Episodes = s.TotalEpisodes ?? part.Episodes }).ToList(),
+            Status = StandingStatus(schedules.Select(s => s.Status).ToList()) ?? facts.Status,
+            NextAiringAtUtc = schedules.Min(s => s.NextAiringEpisodeAtUtc) ?? facts.NextAiringAtUtc,
         };
 
-        await SaveFetchedAsync(animeId, facts, schedule.Episodes, ct);
-        return schedule.Episodes.Count;
+        var rows = RunOf(facts.Parts, schedules.Select(s => s.Episodes));
+        await SaveFetchedAsync(animeId, facts, rows, ct);
+        return rows.Count;
     }
 
     private static AniListFacts FactsFrom(AniListMediaLookup lookup, bool askedForStudios) =>
-        new(lookup.AniListId, lookup.Status, lookup.NextAiringEpisodeAtUtc, lookup.Episodes, lookup.Relations,
+        new(lookup.Parts, lookup.Status, lookup.NextAiringEpisodeAtUtc, lookup.Relations,
             askedForStudios ? lookup.Studios : null);
+
+    /// <summary>AniList's figure for an anime's episode total. For an anime it splits,
+    /// no entry's own figure is the anime's, and more parts may still be announced, so
+    /// there is none until MyAnimeList says the anime has finished. From then on it is
+    /// the sum of the parts, where every part states one.</summary>
+    private static int? AniListTotal(AniListFacts facts, string? malAiringStatus)
+    {
+        if (!facts.IsSplit)
+            return facts.Parts[0].Episodes;
+
+        return malAiringStatus == "finished_airing" && facts.Parts.All(p => p.Episodes is not null)
+            ? facts.Parts.Sum(p => p.Episodes!.Value)
+            : null;
+    }
 
     /// <summary>Whether the lookup of these anime should also ask AniList for their
     /// studios: only when one of the anime credits a studio the app holds no AniList id
@@ -476,7 +588,7 @@ public class EpisodeScheduleRefreshService(
     {
         var sync = await db.AnimeAiringSyncs.FirstOrDefaultAsync(s => s.AnimeId == animeId, ct);
         var now = DateTimeOffset.UtcNow;
-        await UpsertSyncAsync(sync, animeId, aniListId: null, now, nextAiringEpisodeAtUtc: null, hasCompleteData: false, nextRecheckAtUtc: null, relationsFetchedAt: now, ct);
+        await UpsertSyncAsync(sync, animeId, aniListIds: [], now, nextAiringEpisodeAtUtc: null, hasCompleteData: false, nextRecheckAtUtc: null, relationsFetchedAt: now, ct);
     }
 
     /// <summary>Saves what AniList reported for one anime, in one transaction: its
@@ -514,7 +626,7 @@ public class EpisodeScheduleRefreshService(
         }
 
         var previousTotalEpisodes = anime.TotalEpisodes;
-        anime.AniListTotalEpisodes = facts.Episodes;
+        anime.AniListTotalEpisodes = AniListTotal(facts, anime.AiringStatus);
         anime.ResolveTotalEpisodes();
         if (hadAiringMark && previousTotalEpisodes is null && anime.TotalEpisodes is not null)
             await updateRecorder.RecordAsync(anime, AnimeUpdateKinds.EpisodeCountReleased, default, now, ct);
@@ -545,7 +657,8 @@ public class EpisodeScheduleRefreshService(
                 "Anime {AnimeId} ({Title}) has incomplete AniList airing data (AniList status: {Status}); next recheck at {NextRecheckAtUtc}.",
                 animeId, anime.Title, facts.Status ?? "unknown", nextRecheckAtUtc);
 
-        await UpsertSyncAsync(sync, animeId, facts.AniListId, now, facts.NextAiringAtUtc, hasCompleteData, nextRecheckAtUtc, relationsFetchedAt, ct);
+        var aniListIds = facts.Parts.Select(p => p.AniListId).ToList();
+        await UpsertSyncAsync(sync, animeId, aniListIds, now, facts.NextAiringAtUtc, hasCompleteData, nextRecheckAtUtc, relationsFetchedAt, ct);
         await transaction.CommitAsync(ct);
 
         // Only a lookup that asked for studios has any to learn from, and it is learned
@@ -623,8 +736,10 @@ public class EpisodeScheduleRefreshService(
         return (true, checkpoints.First(c => c > now));
     }
 
+    /// <param name="aniListIds">The anime's AniList entries, first to last; none where
+    /// AniList doesn't know it.</param>
     private async Task UpsertSyncAsync(
-        AnimeAiringSync? sync, int animeId, int? aniListId, DateTimeOffset fetchedAt,
+        AnimeAiringSync? sync, int animeId, List<int> aniListIds, DateTimeOffset fetchedAt,
         DateTimeOffset? nextAiringEpisodeAtUtc, bool hasCompleteData, DateTimeOffset? nextRecheckAtUtc,
         DateTimeOffset? relationsFetchedAt, CancellationToken ct)
     {
@@ -634,7 +749,8 @@ public class EpisodeScheduleRefreshService(
             db.AnimeAiringSyncs.Add(sync);
         }
 
-        sync.AniListId = aniListId;
+        sync.AniListId = aniListIds.Count > 0 ? aniListIds[0] : null;
+        sync.AniListPartIds = aniListIds.Count > 1 ? aniListIds : null;
         sync.LastFetchedAt = fetchedAt;
         sync.NextAiringEpisodeAtUtc = nextAiringEpisodeAtUtc;
         sync.HasCompleteData = hasCompleteData;

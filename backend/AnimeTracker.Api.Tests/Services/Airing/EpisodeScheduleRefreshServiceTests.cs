@@ -50,8 +50,8 @@ public class EpisodeScheduleRefreshServiceTests
         // relevance gate needs a non-Dropped list entry for that to still
         // happen, whatever else the individual test is exercising.
         db.UserAnimeEntries.Add(new UserAnimeEntry { AnimeId = animeId, Status = WatchStatus.Watching });
-        // AniListId/LastFetchedAt already set: RefreshOneCoreAsync skips the
-        // AniList lookup branch and goes straight to the schedule fetch.
+        // AniListId/LastFetchedAt already set: the anime has its airing-fetched
+        // mark, and these unfinished ones are looked up again.
         db.AnimeAiringSyncs.Add(new AnimeAiringSync
         {
             AnimeId = animeId,
@@ -344,9 +344,12 @@ public class EpisodeScheduleRefreshServiceTests
         public Dictionary<int, Exception> ThrowForAniListId { get; } = new();
         public Dictionary<int, Exception> ThrowForMalId { get; } = new();
 
+        // Unless a test says otherwise, the lookup answers for the id SeedAnimeAsync
+        // stored, with what the schedule says.
         public Task<AniListMediaLookup?> LookupByMalIdAsync(int malId, bool withStudios = false, CancellationToken ct = default) =>
             ThrowForMalId.TryGetValue(malId, out var ex) ? throw ex
-            : Lookup is not null ? Task.FromResult<AniListMediaLookup?>(Lookup) : throw new NotImplementedException();
+            : Task.FromResult<AniListMediaLookup?>(
+                Lookup ?? new AniListMediaLookup(900 + malId, Schedule.Status, Schedule.NextAiringEpisodeAtUtc, [], Schedule.TotalEpisodes));
 
         public Task<AniListScheduleResult> GetAiringScheduleAsync(int aniListId, CancellationToken ct = default) =>
             ThrowForAniListId.TryGetValue(aniListId, out var ex) ? throw ex : Task.FromResult(Schedule);

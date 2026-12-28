@@ -109,6 +109,9 @@ namespace AnimeTracker.Api.Migrations
                     b.Property<int?>("AniListId")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<List<int>>("AniListPartIds")
+                        .HasColumnType("integer[]");
+
                     b.Property<bool>("HasCompleteData")
                         .HasColumnType("boolean");
 
