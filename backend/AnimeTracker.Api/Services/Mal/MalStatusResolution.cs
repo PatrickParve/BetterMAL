@@ -9,8 +9,26 @@ namespace AnimeTracker.Api.Services.Mal;
 /// reading that `watching` back would demote the rewatch to Watching.</summary>
 public static class MalStatusResolution
 {
+    /// <summary>What a list status read from MAL makes of an entry
+    /// (fix-log-records-rewatches-and-undo design D9). Only `watching` needs
+    /// reading: an entry that is Watching or Rewatching here keeps that, and any
+    /// other is Rewatching when it has a finish date on MAL and its anime has aired
+    /// in full, for which <see cref="MalAiredInFull"/> gives the answer.</summary>
+    /// <param name="local">The entry's status here, or null when the anime isn't on my
+    /// list here. A new <see cref="UserAnimeEntry"/> says Watching, the enum's first
+    /// value, so its own status must never be given for one just created.</param>
+    public static WatchStatus Resolve(WatchStatus? local, WatchStatus remote, DateOnly? finishDate, bool airedInFull) =>
+        ResolveAgainstLocal(
+            local, remote == WatchStatus.Watching && finishDate is not null && airedInFull ? WatchStatus.Rewatching : remote);
+
+    /// <summary>The part of <see cref="Resolve"/> that looks at the local status, for a
+    /// status that has been read from MAL before: accepting a reviewed difference.
+    /// Watching and Rewatching are both `watching` on MAL, so an entry that is either
+    /// here stays what it is.</summary>
     public static WatchStatus ResolveAgainstLocal(WatchStatus? local, WatchStatus remote) =>
-        local == WatchStatus.Rewatching && remote == WatchStatus.Watching ? WatchStatus.Rewatching : remote;
+        local is WatchStatus.Watching or WatchStatus.Rewatching && remote is WatchStatus.Watching or WatchStatus.Rewatching
+            ? local.Value
+            : remote;
 
     /// <summary>design.md D8a: whether a local entry's six pushed fields
     /// already match what MyAnimeList reports back for it — the same

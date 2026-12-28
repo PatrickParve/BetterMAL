@@ -9,8 +9,11 @@ namespace AnimeTracker.Api.Services.Entries;
 /// resumed directly, without a detour through Completed.</summary>
 public static class RewatchingEligibility
 {
-    public static bool IsEligible(AnimeMetadata anime, UserAnimeEntry entry, int? episodesAired) =>
-        AnimeHasFinishedAiring(anime, episodesAired) && HasFinishedOnce(entry);
+    /// <param name="finishDateGiven">A finish date that the same edit gives the entry, which is as
+    /// good as a stored one, unless no episode has aired.</param>
+    public static bool IsEligible(AnimeMetadata anime, UserAnimeEntry entry, int? episodesAired, DateOnly? finishDateGiven = null) =>
+        AnimeHasFinishedAiring(anime, episodesAired)
+        && (HasFinishedOnce(entry) || (finishDateGiven is not null && AiredEpisodeGate.HasAired(anime, episodesAired)));
 
     // design.md D3: the shared "every episode has aired" predicate, so a
     // stale `currently_airing` status no longer blocks a rewatch of a show

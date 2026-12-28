@@ -130,6 +130,7 @@ function buildIncrementTarget(
     airingStatus: item.airingStatus,
     episodesAired: item.episodesAired,
     currentScore: item.entry.myScore,
+    rewatchCount: item.entry.rewatchCount,
     mediaType: item.mediaType,
     onSaved: (saved) => patchItem(setItems, item.animeId, saved),
     // Patches rather than reloading (design D11): grouping and sorting are

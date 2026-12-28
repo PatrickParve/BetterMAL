@@ -83,7 +83,10 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     const becameCompleted = target.previousStatus !== 'Completed' && saved.status === 'Completed'
     if (!becameCompleted) return
 
-    const isRewatch = target.previousStatus === 'Rewatching'
+    // One I had set aside counts too. Only the server can tell it, and the rewatch
+    // count it raised says so.
+    const isRewatch =
+      target.previousStatus === 'Rewatching' || (target.rewatchCount !== null && saved.rewatchCount > target.rewatchCount)
     if (isRewatch && target.currentScore != null) {
       target.onPhantomCompleted?.({ kind: 'RewatchCompletion', rewatchCountAfter: saved.rewatchCount })
       return

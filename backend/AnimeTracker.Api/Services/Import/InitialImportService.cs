@@ -83,6 +83,9 @@ public class InitialImportService(
 
         progress.Reveal(work.Count);
 
+        // Read once for the whole run, which ends well before that can change much.
+        var airedInFull = await MalAiredInFull.ReadAsync(db, work, DateTimeOffset.UtcNow, ct);
+
         var done = 0;
         var failed = 0;
         var skipped = 0;
@@ -108,7 +111,7 @@ public class InitialImportService(
             {
                 try
                 {
-                    await ImportOneAsync(animeId, edge.ListStatus, ct);
+                    await ImportOneAsync(animeId, edge.ListStatus, airedInFull.Contains(animeId), ct);
                 }
                 // A timed-out fetch (a TaskCanceledException with ct still
                 // live) fails this anime alone, like any other failed fetch;
@@ -127,7 +130,7 @@ public class InitialImportService(
                 // connecting MAL) but the list entry itself was never created for it —
                 // add just that, without re-fetching anime details.
                 var now = DateTimeOffset.UtcNow;
-                var entry = MalMappingExtensions.ToUserAnimeEntry(animeId, edge.ListStatus, now);
+                var entry = MalMappingExtensions.ToUserAnimeEntry(animeId, edge.ListStatus, local: null, airedInFull.Contains(animeId), now);
                 db.UserAnimeEntries.Add(entry);
                 await db.SaveChangesAsync(ct);
 
@@ -160,7 +163,7 @@ public class InitialImportService(
         }
     }
 
-    private async Task ImportOneAsync(int animeId, MalListStatus? listStatus, CancellationToken ct)
+    private async Task ImportOneAsync(int animeId, MalListStatus? listStatus, bool airedInFull, CancellationToken ct)
     {
         // Every anime this method imports is, by definition, a my-list entry
         // (it's built from the user's own MAL list), so it always qualifies
@@ -176,7 +179,7 @@ public class InitialImportService(
         // (add-score-history-graph design.md D4), saved with its row.
         await scoreRecorder.RecordAsync(metadata, now, ct);
 
-        var entry = MalMappingExtensions.ToUserAnimeEntry(animeId, listStatus, now);
+        var entry = MalMappingExtensions.ToUserAnimeEntry(animeId, listStatus, local: null, airedInFull, now);
         db.UserAnimeEntries.Add(entry);
 
         await db.SaveChangesAsync(ct);

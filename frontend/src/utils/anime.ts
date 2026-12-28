@@ -125,6 +125,32 @@ export function onlyLogKnowsRewatch(anime: AiringFacts, entry: Pick<UserAnimeEnt
   )
 }
 
+// Whether a finish date rules Watching out: the anime has aired in full, so with
+// one it can only be watched again. Mirrors backend
+// AiredEpisodeGate.cs HasAiredInFull with UserAnimeEntryEditService.cs
+// watchingIsRuledOut (fix-log-records-rewatches-and-undo design D8).
+export function finishDateRulesOutWatching(anime: AiringFacts, finishDate: string | null): boolean {
+  return (
+    finishDate !== null &&
+    hasAiredEpisodes(anime.airingStatus, anime.episodesAired) &&
+    everythingHasAired(anime.airingStatus, anime.totalEpisodes, anime.episodesAired)
+  )
+}
+
+// What raising the count makes of an entry, short of the end (list-editing,
+// "Raising progress resumes an entry"). One I had set aside is a rewatch by its
+// finish date, stored or given in the same edit, or by `resumesAs`, the server's
+// answer where onlyLogKnowsRewatch. A planned one always becomes Watching.
+export function raisedStatus(
+  anime: AiringFacts,
+  entry: Pick<UserAnimeEntryDto, 'status' | 'completedAt'> | null,
+  finishDate: string | null,
+  resumesAs: EntryResumeDto['status'],
+): EntryResumeDto['status'] {
+  if (entry?.status !== 'OnHold' && entry?.status !== 'Dropped') return 'Watching'
+  return finishDateRulesOutWatching(anime, finishDate ?? entry.completedAt) ? 'Rewatching' : resumesAs
+}
+
 // Whether an edit has to ask "When did you finish it?" first (list-editing,
 // "Completing an anime asks when I finished it"): it completes an anime with no
 // finish date, and either nothing of it was marked before or more than one

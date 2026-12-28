@@ -35,7 +35,7 @@ public class UserAnimeEntryEditRequest
     public int? MyScore { get; set; }
     public int? RewatchCount { get; set; }
 
-    /// <summary>Only consulted when this edit returns a Rewatching entry to
+    /// <summary>Only consulted when this edit returns a rewatch to
     /// Completed by choosing Completed explicitly (not by reaching the total
     /// episode count) — see design.md D2. Null/false leaves the rewatch count
     /// unchanged; true increases it by one.</summary>
@@ -45,6 +45,12 @@ public class UserAnimeEntryEditRequest
     /// logged even when the anime already has that score, so the log shows that I
     /// pressed Save (fix-log-records-rewatches-and-undo design D13).</summary>
     public bool? ScoresCompletion { get; set; }
+
+    /// <summary>Sent as true by "Add to watching" on an anime's page alone: the anime is
+    /// picked up at the count it has, as Rewatching or Watching, whichever it is
+    /// (fix-log-records-rewatches-and-undo design D8). Beside a status or a count it does
+    /// nothing, since those say themselves what the entry becomes.</summary>
+    public bool? PicksUpWatching { get; set; }
 
     private DateOnly? _startedAt;
     public DateOnly? StartedAt

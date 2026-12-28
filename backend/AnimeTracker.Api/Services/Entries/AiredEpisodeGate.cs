@@ -9,8 +9,10 @@ namespace AnimeTracker.Api.Services.Entries;
 /// implementation.</summary>
 public static class AiredEpisodeGate
 {
-    public static bool HasAired(AnimeMetadata anime, int? episodesAired) =>
-        episodesAired is { } aired ? aired >= 1 : anime.AiringStatus != "not_yet_aired";
+    public static bool HasAired(AnimeMetadata anime, int? episodesAired) => HasAired(anime.AiringStatus, episodesAired);
+
+    private static bool HasAired(string? airingStatus, int? episodesAired) =>
+        episodesAired is { } aired ? aired >= 1 : airingStatus != "not_yet_aired";
 
     /// <summary>add-score-history-graph design.md D3: whether an episode is
     /// <em>known</em> to have aired, the proof score recording needs. Stricter
@@ -37,6 +39,20 @@ public static class AiredEpisodeGate
     /// the aired-count arm covers a show MAL still lists as `currently_airing`
     /// weeks after it genuinely ended.</summary>
     public static bool EverythingHasAired(AnimeMetadata anime, int? episodesAired) =>
-        anime.AiringStatus != "currently_airing"
-        || (anime.TotalEpisodes is { } total && episodesAired is { } aired && aired >= total);
+        EverythingHasAired(anime.AiringStatus, anime.TotalEpisodes, episodesAired);
+
+    private static bool EverythingHasAired(string? airingStatus, int? totalEpisodes, int? episodesAired) =>
+        airingStatus != "currently_airing"
+        || (totalEpisodes is { } total && episodesAired is { } aired && aired >= total);
+
+    /// <summary>Whether an anime has aired in full, with nothing of it to come: <see cref="HasAired"/>
+    /// and <see cref="EverythingHasAired"/> together. With a finish date it can then only be watched
+    /// again (fix-log-records-rewatches-and-undo design D8, D9).</summary>
+    public static bool HasAiredInFull(AnimeMetadata anime, int? episodesAired) =>
+        HasAiredInFull(anime.AiringStatus, anime.TotalEpisodes, episodesAired);
+
+    /// <summary>The same test for a caller that has read only these two of the anime, as from a
+    /// MyAnimeList list.</summary>
+    public static bool HasAiredInFull(string? airingStatus, int? totalEpisodes, int? episodesAired) =>
+        HasAired(airingStatus, episodesAired) && EverythingHasAired(airingStatus, totalEpisodes, episodesAired);
 }

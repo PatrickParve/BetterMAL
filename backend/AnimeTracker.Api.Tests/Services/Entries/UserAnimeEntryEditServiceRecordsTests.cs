@@ -158,11 +158,11 @@ public class UserAnimeEntryEditServiceRecordsTests
     [Fact]
     public async Task AFinishDateFromBeforeLeavesTheRestOfAStartedAnimeToTheLog()
     {
-        using var db = await WithEntryAsync(WatchStatus.OnHold, 5, completedAt: LongAgo);
+        using var db = await WithEntryAsync(WatchStatus.Watching, 5, completedAt: LongAgo);
 
         var records = await RecordsOfAsync(db, new() { Status = WatchStatus.Completed });
 
-        Assert.Equal(["Episode 12 (5)", "Completed from OnHold"], records);
+        Assert.Equal(["Episode 12 (5)", "Completed from Watching"], records);
     }
 
     // Asked about, since it had no finish date before: that date still counts it whole.
@@ -251,7 +251,8 @@ public class UserAnimeEntryEditServiceRecordsTests
             ["Episode 12 (3)", "Completed from Rewatching", "Finish date cleared", "Rewatch count 2"],
             await RecordsOfAsync(rewatching, new() { Status = WatchStatus.Completed, CountsAsRewatch = true, CompletedAt = null }));
         Assert.Equal(
-            ["Episode 12 (3)", "Completed from OnHold", "Finish date cleared"], await RecordsOfAsync(setAside, Completing(null)));
+            ["Episode 12 (3)", "Completed from OnHold", "Finish date cleared", "Rewatch count 2"],
+            await RecordsOfAsync(setAside, new() { Status = WatchStatus.Completed, RewatchCount = 2, CompletedAt = null }));
         Assert.Equal(["Completed from Watching (3)", "Finish date cleared"], await RecordsOfAsync(firstWatch, Completing(null)));
     }
 
@@ -267,6 +268,21 @@ public class UserAnimeEntryEditServiceRecordsTests
 
         Assert.Equal(["Completed from Rewatching (3)"], records);
         Assert.Equal(1, (await db.UserAnimeEntries.SingleAsync()).RewatchCount);
+    }
+
+    // On hold or Dropped with a finish date it is a rewatch too.
+    [Theory]
+    [InlineData(WatchStatus.OnHold)]
+    [InlineData(WatchStatus.Dropped)]
+    public async Task ARewatchISetAsideRecordsThemOnlyWhereItCounts(WatchStatus status)
+    {
+        using var left = await WithEntryAsync(status, 5, completedAt: LongAgo, rewatchCount: 1);
+        using var raised = await WithEntryAsync(status, 5, completedAt: LongAgo, rewatchCount: 1);
+
+        Assert.Equal([$"Completed from {status} (5)"], await RecordsOfAsync(left, new() { Status = WatchStatus.Completed }));
+        Assert.Equal(
+            ["Episode 12 (5)", $"Completed from {status}", "Rewatch count 2"],
+            await RecordsOfAsync(raised, new() { Status = WatchStatus.Completed, RewatchCount = 2 }));
     }
 
     // --- Choosing Rewatching -------------------------------------------------------------------

@@ -383,7 +383,7 @@ export function AnimeDetailPage() {
     if (!detail || actionPending) return;
     setActionPending(true);
     try {
-      const saved = await updateEntry(detail.animeId, { status: "Watching" });
+      const saved = await updateEntry(detail.animeId, { picksUpWatching: true });
       setDetail((prev) => (prev ? { ...prev, entry: saved } : prev));
     } catch (err) {
       reportFailure({
@@ -478,6 +478,7 @@ export function AnimeDetailPage() {
       airingStatus: detail!.airingStatus,
       episodesAired: detail!.episodesAired,
       currentScore: entry.myScore,
+      rewatchCount: entry.rewatchCount,
       mediaType: detail!.mediaType,
       onSaved: (saved) =>
         setDetail((prev) => (prev ? { ...prev, entry: saved } : prev)),

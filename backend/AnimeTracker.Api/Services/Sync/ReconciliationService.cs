@@ -46,6 +46,7 @@ public class ReconciliationService(
         var localEntries = await db.UserAnimeEntries.ToDictionaryAsync(e => e.AnimeId, ct);
         var existingAnimeIds = (await db.AnimeMetadata.Select(a => a.Id).ToListAsync(ct)).ToHashSet();
         var pendingDeletionAnimeIds = (await db.PendingEntryDeletions.Select(d => d.AnimeId).ToListAsync(ct)).ToHashSet();
+        var airedInFull = await MalAiredInFull.ReadAsync(db, remoteEdges, now, ct);
 
         int added = 0, updated = 0, unchanged = 0, skippedPending = 0, skippedRemoval = 0, removedOnMal = 0, skippedUnrecognized = 0;
         var diffEntries = new List<PendingReconciliationDiffEntry>();
@@ -103,11 +104,16 @@ public class ReconciliationService(
             if (existingAnimeIds.Add(animeId))
                 db.AnimeMetadata.Add(edge.Node.ToLeanAnimeMetadata(now));
 
-            var remote = MalMappingExtensions.ToUserAnimeEntry(animeId, edge.ListStatus, now);
+            // Read against the entry as it is here, so its status is already the one
+            // the entry will end up with (design.md D2), not MAL's raw `watching`:
+            // accepting a difference in some other field must not demote a rewatch.
+            localEntries.TryGetValue(animeId, out var local);
+            var remote = MalMappingExtensions.ToUserAnimeEntry(
+                animeId, edge.ListStatus, local?.Status, airedInFull.Contains(animeId), now);
 
-            if (!localEntries.TryGetValue(animeId, out var local))
+            if (local is null)
             {
-                diffEntries.Add(ToDiffEntry(animeId, ReconciliationDiffChangeType.Added, remote, remote.Status));
+                diffEntries.Add(ToDiffEntry(animeId, ReconciliationDiffChangeType.Added, remote));
                 added++;
                 continue;
             }
@@ -129,11 +135,7 @@ public class ReconciliationService(
                 continue;
             }
 
-            // The held diff records the status the entry will end up with
-            // (design.md D2), not MAL's raw `watching` — otherwise accepting a
-            // diff raised by some other field would demote a rewatch.
-            var resolvedStatus = MalStatusResolution.ResolveAgainstLocal(local.Status, remote.Status);
-            diffEntries.Add(ToDiffEntry(animeId, ReconciliationDiffChangeType.Updated, remote, resolvedStatus));
+            diffEntries.Add(ToDiffEntry(animeId, ReconciliationDiffChangeType.Updated, remote));
             updated++;
         }
 
@@ -151,7 +153,7 @@ public class ReconciliationService(
             if (pendingDeletionAnimeIds.Contains(local.AnimeId)) continue;
             if (local.LastSyncedAt >= readStartedAt) continue;
 
-            diffEntries.Add(ToDiffEntry(local.AnimeId, ReconciliationDiffChangeType.RemovedOnMal, local, local.Status));
+            diffEntries.Add(ToDiffEntry(local.AnimeId, ReconciliationDiffChangeType.RemovedOnMal, local));
             removedOnMal++;
         }
 
@@ -213,6 +215,8 @@ public class ReconciliationService(
         foreach (var entry in diff.Entries)
         {
             localEntries.TryGetValue(entry.AnimeId, out var local);
+            // Taken before an entry is created below: a new one says Watching.
+            var localStatus = local?.Status;
 
             if (entry.ChangeType == ReconciliationDiffChangeType.RemovedOnMal)
             {
@@ -248,7 +252,7 @@ public class ReconciliationService(
             // Re-resolve against the entry as it stands now, not as it stood
             // when the diff was computed (design.md D2) — it may have become a
             // rewatch in the meantime, and a stale diff must not demote that.
-            local.Status = MalStatusResolution.ResolveAgainstLocal(local.Status, entry.Status);
+            local.Status = MalStatusResolution.ResolveAgainstLocal(localStatus, entry.Status);
             local.EpisodesWatched = entry.EpisodesWatched;
             local.MyScore = entry.MyScore;
             local.StartedAt = entry.StartedAt;
@@ -280,16 +284,16 @@ public class ReconciliationService(
         return true;
     }
 
-    private static PendingReconciliationDiffEntry ToDiffEntry(int animeId, ReconciliationDiffChangeType changeType, UserAnimeEntry remote, WatchStatus status) => new()
+    private static PendingReconciliationDiffEntry ToDiffEntry(int animeId, ReconciliationDiffChangeType changeType, UserAnimeEntry values) => new()
     {
         AnimeId = animeId,
         ChangeType = changeType,
-        Status = status,
-        EpisodesWatched = remote.EpisodesWatched,
-        MyScore = remote.MyScore,
-        StartedAt = remote.StartedAt,
-        CompletedAt = remote.CompletedAt,
-        RewatchCount = remote.RewatchCount,
+        Status = values.Status,
+        EpisodesWatched = values.EpisodesWatched,
+        MyScore = values.MyScore,
+        StartedAt = values.StartedAt,
+        CompletedAt = values.CompletedAt,
+        RewatchCount = values.RewatchCount,
     };
 
     private static PendingReconciliationDiffDto ToDto(

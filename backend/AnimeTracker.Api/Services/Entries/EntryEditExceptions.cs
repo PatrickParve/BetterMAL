@@ -18,6 +18,12 @@ public class EntryNotFoundException(int animeId) : Exception("This anime isn't i
 public class RewatchingNotEligibleException(int animeId, string reason)
     : EntryEditRejectedException($"This anime can't be set to Rewatching: {reason}.");
 
+// fix-log-records-rewatches-and-undo design D8: an anime that has aired in full
+// and that I finished once can only be watched again.
+public class WatchingNotPossibleWithFinishDateException(int animeId)
+    : EntryEditRejectedException(
+        "This anime has a finish date, so it can't be set to Watching. Choose Rewatching, or clear the finish date.");
+
 // gate-editing-on-aired-episodes: rejections for edits that would record
 // having watched, rated, or settled an anime that has aired no episode
 // (design.md D1/D5).

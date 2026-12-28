@@ -76,9 +76,22 @@ public class UserAnimeEntryEditService(
         // Of the entry as it was before this edit.
         var isRewatch = await RewatchCheck.IsRewatchAsync(db, anime, entry, airedSoFar, ct);
 
-        ApplyEpisodesWatched(request, entry, anime, animeId, originalStatus, isRewatch, today, airedSoFar, hasAired, changes);
+        // An anime that has aired in full can't become Watching while it has a finish
+        // date, by the one this save ends with (fix-log-records-rewatches-and-undo
+        // design D8). So raising the count of one I had set aside makes it Rewatching
+        // where this same edit gives the date too.
+        var watchingIsRuledOut = (request.HasCompletedAt ? request.CompletedAt : entry.CompletedAt) is not null
+            && AiredEpisodeGate.HasAiredInFull(anime, airedSoFar);
+        var resumesAs = originalStatus is WatchStatus.OnHold or WatchStatus.Dropped && (isRewatch || watchingIsRuledOut)
+            ? WatchStatus.Rewatching
+            : WatchStatus.Watching;
+
+        ApplyEpisodesWatched(
+            request, entry, anime, animeId, originalStatus, isRewatch, resumesAs, today, airedSoFar, hasAired, changes);
         ApplyStatus(
-            request, entry, anime, animeId, originalStatus, isRewatch, originalEpisodesWatched, today, airedSoFar, hasAired, changes);
+            request, entry, anime, animeId, originalStatus, isRewatch, watchingIsRuledOut, originalEpisodesWatched, today, airedSoFar, hasAired,
+            changes);
+        ApplyPickUp(request, entry, asRewatch: hasAired && (isRewatch || watchingIsRuledOut), changes);
         ApplyDates(request, entry, today, changes);
         ApplyScore(request, entry, animeId, hasAired, changes);
         ApplyRewatchCount(request, entry, animeId, originalRewatchCount, hasAired, changes);
@@ -227,26 +240,30 @@ public class UserAnimeEntryEditService(
     // its episodes. And not where nothing was marked and the anime had a finish
     // date before: that counts the whole watch, and a record would count it twice.
     private static bool RecordsFilledInEpisodes(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, WatchStatus originalStatus, bool isRewatch, int originalEpisodesWatched)
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, bool isRewatch, int originalEpisodesWatched)
     {
         if (!isRewatch && request.HasCompletedAt && request.CompletedAt is null)
             return false;
 
-        return originalStatus == WatchStatus.Rewatching
+        return isRewatch
             ? request.CountsAsRewatch == true || request.RewatchCount > entry.RewatchCount
             : originalEpisodesWatched > 0 || entry.CompletedAt is null;
     }
 
     private static void ApplyEpisodesWatched(
         UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, bool isRewatch,
-        DateOnly today, int? airedSoFar, bool hasAired,
+        WatchStatus resumesAs, DateOnly today, int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
         if (request.EpisodesWatched is not { } newEpisodes || newEpisodes == entry.EpisodesWatched)
             return;
 
-        // Choosing Rewatching starts over at 0, whatever count comes with it.
-        if (request.Status == WatchStatus.Rewatching && originalStatus != WatchStatus.Rewatching)
+        // Choosing Rewatching starts over at 0, whatever count comes with it. The
+        // editor also sends it for a rewatch picked up again, because it sends what its
+        // status control shows. The raised count tells that apart, and is kept
+        // (fix-log-records-rewatches-and-undo design D8).
+        var picksUpRewatch = resumesAs == WatchStatus.Rewatching && newEpisodes > entry.EpisodesWatched;
+        if (request.Status == WatchStatus.Rewatching && originalStatus != WatchStatus.Rewatching && !picksUpRewatch)
             return;
 
         if (newEpisodes < 0)
@@ -306,28 +323,34 @@ public class UserAnimeEntryEditService(
         if (request.Status != WatchStatus.Completed || originalStatus == WatchStatus.Completed)
             changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(newEpisodes), previousEpisodesWatched));
 
-        // Unless this same request is already setting a different status explicitly:
-        // the completion target is always the anime's total (design.md D4) —
+        // Unless this same request is already setting a different status explicitly,
+        // which Rewatching isn't here: only a rewatch picked up again gets this far
+        // with it. The completion target is always the anime's total (design.md D4) —
         // never the aired-so-far count. The cap above already guarantees an
         // entry can only reach the total once every episode has aired, so
         // using the total here (rather than a currently-airing-only aired
         // count) never lets a partial run complete early.
         var completionTarget = anime.TotalEpisodes;
-        if ((request.Status is null || request.Status == originalStatus) && completionTarget is { } target)
+        if ((request.Status is null || request.Status == originalStatus || request.Status == WatchStatus.Rewatching)
+            && completionTarget is { } target)
         {
             // Watching every episode out marks the show completed, mirroring
-            // MAL's own UI. A Rewatching entry reaching the total is watching
-            // a rewatch to the end (design.md D2) — it re-completes and its
-            // rewatch count silently increases by one; D0 guarantees the anime
-            // has finished airing whenever originalStatus is Rewatching, so
-            // `target` is always the real total in that case.
+            // MAL's own UI. A rewatch reaching the total is watched to the end
+            // (design.md D2) — it re-completes and its rewatch count silently
+            // increases by one; an entry is a rewatch only once its anime has
+            // aired in full, so `target` is always the real total in that case.
+            // One I had set aside is picked up and finished in the same edit.
             if (originalStatus != WatchStatus.Completed && newEpisodes == target && CanComplete(anime, airedSoFar, hasAired))
             {
+                var completedFrom = isRewatch ? WatchStatus.Rewatching : originalStatus;
+                if (completedFrom != originalStatus)
+                    changes.Add((ActivityChangeType.StatusChanged, ActivityDetail.StatusChange(originalStatus, completedFrom), null));
+
                 entry.Status = WatchStatus.Completed;
                 FillFinishDate(request, entry, isRewatch, today);
-                if (originalStatus == WatchStatus.Rewatching)
+                if (isRewatch)
                     entry.RewatchCount++;
-                changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(originalStatus), null));
+                changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(completedFrom), null));
             }
             // The strict Completed rule (design.md D3): a count drop moves the
             // entry out of Completed — into Rewatching where a rewatch is
@@ -343,31 +366,43 @@ public class UserAnimeEntryEditService(
             }
         }
 
-        // Resume-to-Watching (design.md D4): raising the count without reaching
-        // everything available is a statement that the anime is being watched
-        // now. Lives outside the completionTarget guard above — unlike the two
-        // arms inside it, this one still applies when the target is unknown,
-        // since a raise can then reach nothing by definition. HasStatus (not
-        // just Status) gates this so an explicit resend of the stored status
-        // suppresses the rule (design.md D5), which the two arms above don't
-        // need since an equal Status leaves them alone regardless.
+        // Resuming (design.md D4): raising the count without reaching everything
+        // available is a statement that the anime is being watched now, or watched
+        // again where it is a rewatch I had set aside. Lives outside the
+        // completionTarget guard above — unlike the two arms inside it, this one
+        // still applies when the target is unknown, since a raise can then reach
+        // nothing by definition. HasStatus (not just Status) gates this so an
+        // explicit resend of the stored status suppresses the rule (design.md D5),
+        // which the two arms above don't need since an equal Status leaves them
+        // alone regardless. Rewatching only says what the rule does by itself.
         if (newEpisodes > previousEpisodesWatched
             && newEpisodes != completionTarget
             && originalStatus is not (WatchStatus.Watching or WatchStatus.Rewatching or WatchStatus.Completed)
-            && !request.HasStatus)
+            && (!request.HasStatus || request.Status == WatchStatus.Rewatching))
         {
-            entry.Status = WatchStatus.Watching;
+            entry.Status = resumesAs;
             changes.Add((ActivityChangeType.StatusChanged, ActivityDetail.StatusChange(originalStatus, entry.Status), null));
         }
     }
 
     private static void ApplyStatus(
         UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, bool isRewatch,
-        int originalEpisodesWatched, DateOnly today, int? airedSoFar, bool hasAired,
+        bool watchingIsRuledOut, int originalEpisodesWatched, DateOnly today, int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
         if (request.Status is not { } newStatus || newStatus == originalStatus)
             return;
+
+        // A rewatch picked up again: ApplyEpisodesWatched has done it, and keeps a
+        // raised count beside Rewatching only then.
+        var isRaised = entry.EpisodesWatched > originalEpisodesWatched;
+        if (newStatus == WatchStatus.Rewatching && isRaised)
+            return;
+
+        // A planned anime becomes Watching by its raised count, with or without a
+        // finish date, so the editor may send that too.
+        if (newStatus == WatchStatus.Watching && watchingIsRuledOut && !(originalStatus == WatchStatus.PlanToWatch && isRaised))
+            throw new WatchingNotPossibleWithFinishDateException(animeId);
 
         // gate-editing-on-aired-episodes: Completed, Dropped, and On hold all
         // record having settled the anime, which nothing has aired to settle
@@ -396,7 +431,7 @@ public class UserAnimeEntryEditService(
             int? heldEpisodesWatched = null;
             if (total > originalEpisodesWatched)
             {
-                if (RecordsFilledInEpisodes(request, entry, originalStatus, isRewatch, originalEpisodesWatched))
+                if (RecordsFilledInEpisodes(request, entry, isRewatch, originalEpisodesWatched))
                     changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(total), originalEpisodesWatched));
                 else
                     heldEpisodesWatched = originalEpisodesWatched;
@@ -408,14 +443,14 @@ public class UserAnimeEntryEditService(
             // Ending a rewatch early (design.md D2): choosing Completed while still
             // partway through only counts the rewatch when the user says it does —
             // unlike watching it to the end, which always counts (see ApplyEpisodesWatched).
-            if (originalStatus == WatchStatus.Rewatching && request.CountsAsRewatch == true)
+            if (isRewatch && request.CountsAsRewatch == true)
                 entry.RewatchCount++;
 
             changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(originalStatus), heldEpisodesWatched));
         }
         else if (newStatus == WatchStatus.Rewatching)
         {
-            if (!RewatchingEligibility.IsEligible(anime, entry, airedSoFar))
+            if (!RewatchingEligibility.IsEligible(anime, entry, airedSoFar, request.CompletedAt))
                 throw new RewatchingNotEligibleException(animeId, RewatchingEligibility.IneligibilityReason(anime, entry, airedSoFar));
 
             entry.EpisodesWatched = 0; // entering Rewatching restarts progress (design.md D1); dates/score/rewatch count are left alone
@@ -426,6 +461,24 @@ public class UserAnimeEntryEditService(
             changes.Add((ActivityChangeType.StatusChanged, ActivityDetail.StatusChange(entry.Status, newStatus), null));
         }
 
+        entry.Status = newStatus;
+    }
+
+    // "Add to watching": the entry goes on where it stands
+    // (fix-log-records-rewatches-and-undo design D8). A status of its own could not say
+    // that, since Watching is refused for an anime I finished, and Rewatching starts
+    // over at 0. One that is being watched or is Completed, as on a page that is out of
+    // date, has nothing to pick up.
+    private static void ApplyPickUp(
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, bool asRewatch,
+        List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
+    {
+        if (request.PicksUpWatching != true || request.Status is not null || request.EpisodesWatched is not null
+            || entry.Status is not (WatchStatus.PlanToWatch or WatchStatus.OnHold or WatchStatus.Dropped))
+            return;
+
+        var newStatus = asRewatch ? WatchStatus.Rewatching : WatchStatus.Watching;
+        changes.Add((ActivityChangeType.StatusChanged, ActivityDetail.StatusChange(entry.Status, newStatus), null));
         entry.Status = newStatus;
     }
 

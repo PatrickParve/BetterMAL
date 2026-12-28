@@ -159,6 +159,8 @@ export function CurrentlyWatchingCarousel({ items, onEpisodesWatchedChange, onCo
       airingStatus: item.airingStatus,
       episodesAired: item.episodesAired,
       currentScore: item.myScore,
+      // Not in the payload, and not needed: nothing here was set aside.
+      rewatchCount: null,
       // CurrentlyWatchingItemDto carries no media type — the completion
       // prompt's save-and-rank action stays hidden for a Music/CM/PV entry
       // completed from here (null means unavailable, not "not short-form").

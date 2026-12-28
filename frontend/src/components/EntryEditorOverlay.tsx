@@ -9,9 +9,11 @@ import {
   asksWhenFinished,
   episodeCeiling,
   everythingHasAired,
+  finishDateRulesOutWatching,
   hasAiredEpisodes,
   isHandOrderable,
   onlyLogKnowsRewatch,
+  raisedStatus,
   withFinishAnswer,
   type FinishAnswer,
 } from '../utils/anime.ts'
@@ -28,17 +30,19 @@ const STATUS_OPTIONS: { value: WatchStatus; label: string }[] = [
 
 // design.md D0: Rewatching is reachable only for an anime that has aired in
 // full, and only for an entry with durable evidence of having finished it at
-// least once — mirrors backend RewatchingEligibility so the option is
-// disabled here before a rejected save is ever attempted.
+// least once, a finish date given in this form included — mirrors backend
+// RewatchingEligibility so the option is disabled here before a rejected save is
+// ever attempted.
 function canEnterRewatching(
   entry: UserAnimeEntryDto | null,
+  finishDate: string | null,
   airingStatus: string | null,
   totalEpisodes: number | null,
   episodesAired: number | null,
 ): boolean {
   if (!entry) return false
   const animeFinished = everythingHasAired(airingStatus, totalEpisodes, episodesAired)
-  const finishedOnce = entry.completedAt !== null || entry.rewatchCount > 0 || entry.status === 'Completed'
+  const finishedOnce = entry.completedAt !== null || finishDate !== null || entry.rewatchCount > 0 || entry.status === 'Completed'
   return animeFinished && finishedOnce
 }
 
@@ -117,11 +121,24 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
     episodesWatched > initialEpisodesWatched &&
     episodesWatched !== completionTarget &&
     initialStatus !== 'Watching' && initialStatus !== 'Rewatching' && initialStatus !== 'Completed'
-  const status = statusOverride ?? (resumes ? 'Watching' : initialStatus)
+  // The finish date this form leaves the entry with. One that only answers "When
+  // did you finish it?" goes away with the completion, so it says nothing here.
+  const finishDate = finishAnswer === null && completedAt ? completedAt : null
+  const raisesTo = raisedStatus(target, entry, finishDate, resumesAs)
+  const status = statusOverride ?? (resumes ? raisesTo : initialStatus)
   const episodesRaised = episodesWatched > initialEpisodesWatched
 
   const canComplete = totalEpisodes !== null && everythingHasAired(airingStatus, totalEpisodes, episodesAired)
-  const canRewatch = canEnterRewatching(entry, airingStatus, totalEpisodes, episodesAired)
+  // Picking a rewatch up again needs no proof of having finished it: the log has it.
+  const canRewatch =
+    canEnterRewatching(entry, finishDate, airingStatus, totalEpisodes, episodesAired) ||
+    (episodesRaised && raisesTo === 'Rewatching')
+  // list-editing "An anime I finished can't be set to Watching": it stays offered
+  // where it is the status already, and for a planned anime whose count is raised.
+  const canWatch =
+    initialStatus === 'Watching' ||
+    (initialStatus === 'PlanToWatch' && episodesRaised) ||
+    !finishDateRulesOutWatching(target, finishDate)
   // list-editing: nothing may be tracked against an anime that has aired no
   // episode — composes with (doesn't replace) the fill-target and rewatching
   // eligibility checks above, so an option can be unavailable for either
@@ -286,6 +303,7 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
                   key={option.value}
                   value={option.value}
                   disabled={
+                    (option.value === 'Watching' && !canWatch) ||
                     (option.value === 'Completed' && (!canComplete || !hasAired)) ||
                     (option.value === 'Rewatching' && (!canRewatch || !hasAired)) ||
                     ((option.value === 'Dropped' || option.value === 'OnHold') && !hasAired)

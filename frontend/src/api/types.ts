@@ -116,7 +116,7 @@ export type UserAnimeEntryEditRequest = {
   // edited" for every other field here, so it can't also mean "clear".
   startedAt?: string | null
   completedAt?: string | null
-  // Only consulted when this same edit returns a Rewatching entry to
+  // Only consulted when this same edit returns a rewatch to
   // Completed by choosing Completed explicitly (design.md D2) — omitted or
   // false leaves the rewatch count unchanged, true increases it by one.
   countsAsRewatch?: boolean
@@ -124,6 +124,10 @@ export type UserAnimeEntryEditRequest = {
   // the anime already has it, so the log shows that I pressed Save
   // (fix-log-records-rewatches-and-undo design D13).
   scoresCompletion?: boolean
+  // Sent by "Add to watching" alone, instead of a status: the server picks the
+  // anime up at the count it has, as Rewatching or Watching, whichever it is
+  // (fix-log-records-rewatches-and-undo design D8).
+  picksUpWatching?: boolean
 }
 
 // What raising an entry's count would make it: the answer of
@@ -213,6 +217,9 @@ export type IncrementTarget = {
   airingStatus: string | null
   episodesAired: number | null
   currentScore: number | null
+  // The rewatch count before the save, where the row knows it. One that the save
+  // raised says that it finished a rewatch, also one I had set aside.
+  rewatchCount: number | null
   // The anime's raw media type — carried into the completion prompt so it
   // can decide whether save-and-rank is offered for the chosen score
   // (anime-ranking capability: short-form entries are never hand-orderable;

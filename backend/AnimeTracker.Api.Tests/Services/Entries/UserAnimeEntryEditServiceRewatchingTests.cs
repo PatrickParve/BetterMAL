@@ -253,20 +253,20 @@ public class UserAnimeEntryEditServiceRewatchingTests
         Assert.Equal(6, result.MyScore);
     }
 
+    // An anime with a finish date can't be set to Watching.
     [Fact]
-    public async Task UndoingACompletionFromWatchingWithAPriorFinishDateKeepsThatDate()
+    public async Task UndoingACompletionFromWatchingWithAPriorFinishDateIsRefused()
     {
         using var db = CreateDb();
         var finishDate = new DateOnly(2024, 1, 1);
         await SeedAsync(db, 1, totalEpisodes: 12, WatchStatus.Completed, episodesWatched: 12,
             airingStatus: "finished_airing", completedAt: finishDate, rewatchCount: 0, myScore: 6);
 
-        var result = await CreateService(db).UpdateEntryAsync(
-            1, new UserAnimeEntryEditRequest { EpisodesWatched = 11, Status = WatchStatus.Watching, CompletedAt = finishDate });
+        await Assert.ThrowsAsync<WatchingNotPossibleWithFinishDateException>(() => CreateService(db).UpdateEntryAsync(
+            1, new UserAnimeEntryEditRequest { EpisodesWatched = 11, Status = WatchStatus.Watching, CompletedAt = finishDate }));
 
-        Assert.Equal(WatchStatus.Watching, result.Status);
-        Assert.Equal(11, result.EpisodesWatched);
-        Assert.Equal(finishDate, result.CompletedAt);
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync(e => e.AnimeId == 1);
+        Assert.Equal((WatchStatus.Completed, 12, finishDate), (stored.Status, stored.EpisodesWatched, stored.CompletedAt));
     }
 
     [Fact]

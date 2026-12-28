@@ -30,10 +30,14 @@ public class HeldChangeService(
             .Include(e => e.Anime)
             .Where(e => e.PendingSync && e.HeldForReviewAt != null)
             .ToListAsync(ct);
+        var entryRemotes = await ReadRemotesAsync(heldEntries.Select(e => e.Anime).ToList(), now, ct);
 
         foreach (var entry in heldEntries)
         {
-            var (remoteStatus, remoteUnavailable) = await TryGetRemoteStatusAsync(entry.AnimeId, ct);
+            var (remoteStatus, remoteUnavailable, airedInFull) = entryRemotes[entry.AnimeId];
+            var remoteEntry = remoteStatus is null
+                ? null
+                : MalMappingExtensions.ToUserAnimeEntry(entry.AnimeId, remoteStatus, entry.Status, airedInFull, now);
 
             // design.md D8a: judged over the same six pushed fields
             // MalStatusResolution.MatchesRemote already compares, via the
@@ -41,16 +45,12 @@ public class HeldChangeService(
             // ReconciliationService uses — remoteStatus is null here (no MAL
             // read failure but MyAnimeList has no entry at all) is a genuine
             // difference, not agreement, so it is excluded from clearing.
-            if (!remoteUnavailable && remoteStatus is not null)
+            if (remoteEntry is not null && MalStatusResolution.MatchesRemote(entry, remoteEntry))
             {
-                var remoteEntry = MalMappingExtensions.ToUserAnimeEntry(entry.AnimeId, remoteStatus, now);
-                if (MalStatusResolution.MatchesRemote(entry, remoteEntry))
-                {
-                    entry.PendingSync = false;
-                    entry.HeldForReviewAt = null;
-                    entry.LastSyncedAt = now;
-                    continue; // no activity recorded — nothing stored changed
-                }
+                entry.PendingSync = false;
+                entry.HeldForReviewAt = null;
+                entry.LastSyncedAt = now;
+                continue; // no activity recorded — nothing stored changed
             }
 
             var (recent, additionalCount) = await GetUnsentChangesAsync(entry.AnimeId, entry.LastSyncedAt, ct);
@@ -64,7 +64,7 @@ public class HeldChangeService(
                 HeldChangeValuesDto.FromEntry(entry),
                 recent,
                 additionalCount,
-                remoteStatus is null ? null : HeldChangeValuesDto.FromEntry(MalMappingExtensions.ToUserAnimeEntry(entry.AnimeId, remoteStatus, now)),
+                remoteEntry is null ? null : HeldChangeValuesDto.FromEntry(remoteEntry),
                 remoteUnavailable));
         }
 
@@ -72,10 +72,11 @@ public class HeldChangeService(
             .Include(d => d.Anime)
             .Where(d => d.HeldForReviewAt != null)
             .ToListAsync(ct);
+        var removalRemotes = await ReadRemotesAsync(heldRemovals.Select(r => r.Anime).ToList(), now, ct);
 
         foreach (var removal in heldRemovals)
         {
-            var (remoteStatus, remoteUnavailable) = await TryGetRemoteStatusAsync(removal.AnimeId, ct);
+            var (remoteStatus, remoteUnavailable, airedInFull) = removalRemotes[removal.AnimeId];
 
             // design.md D8a: a queued removal agrees with MyAnimeList exactly
             // when MyAnimeList no longer lists the anime at all.
@@ -102,7 +103,10 @@ public class HeldChangeService(
                 null,
                 recent,
                 0,
-                remoteStatus is null ? null : HeldChangeValuesDto.FromEntry(MalMappingExtensions.ToUserAnimeEntry(removal.AnimeId, remoteStatus, now)),
+                remoteStatus is null
+                    ? null
+                    : HeldChangeValuesDto.FromEntry(
+                        MalMappingExtensions.ToUserAnimeEntry(removal.AnimeId, remoteStatus, local: null, airedInFull, now)),
                 remoteUnavailable));
         }
 
@@ -235,8 +239,9 @@ public class HeldChangeService(
             return new HeldChangeDecisionResult(HeldChangeDecisionOutcome.Applied);
         }
 
+        var airedInFull = await HasAiredInFullAsync(entry.AnimeId, remoteStatus, now, ct);
         var before = EntrySnapshot.Of(entry);
-        remoteStatus.ApplyTo(entry, now);
+        remoteStatus.ApplyTo(entry, airedInFull, now);
         entry.PendingSync = false;
         entry.HeldForReviewAt = null;
 
@@ -268,7 +273,8 @@ public class HeldChangeService(
 
         if (remoteStatus is not null)
         {
-            var restored = MalMappingExtensions.ToUserAnimeEntry(removal.AnimeId, remoteStatus, now);
+            var airedInFull = await HasAiredInFullAsync(removal.AnimeId, remoteStatus, now, ct);
+            var restored = MalMappingExtensions.ToUserAnimeEntry(removal.AnimeId, remoteStatus, local: null, airedInFull, now);
             db.UserAnimeEntries.Add(restored);
             db.ActivityLogs.Add(EntryActivityRecorder.Added(removal.AnimeId, restored.Status, now));
         }
@@ -294,6 +300,28 @@ public class HeldChangeService(
             .ToListAsync(ct);
 
         return entryIds.Concat(removalIds).Distinct().ToList();
+    }
+
+    // MyAnimeList's side of several held items, with whether each anime has aired
+    // in full, which its `watching` is read by. The airing is looked up once for all.
+    private async Task<Dictionary<int, (MalListStatus? RemoteStatus, bool Unavailable, bool AiredInFull)>> ReadRemotesAsync(
+        List<AnimeMetadata> held, DateTimeOffset now, CancellationToken ct)
+    {
+        var read = new List<(AnimeMetadata Anime, MalListStatus? Status, bool Unavailable)>();
+        foreach (var anime in held)
+        {
+            var (status, unavailable) = await TryGetRemoteStatusAsync(anime.Id, ct);
+            read.Add((anime, status, unavailable));
+        }
+
+        var airedInFull = await MalAiredInFull.ReadAsync(db, read.Select(r => (r.Anime, r.Status)), now, ct);
+        return read.ToDictionary(r => r.Anime.Id, r => (r.Status, r.Unavailable, airedInFull.Contains(r.Anime.Id)));
+    }
+
+    private async Task<bool> HasAiredInFullAsync(int animeId, MalListStatus remoteStatus, DateTimeOffset now, CancellationToken ct)
+    {
+        var anime = await db.AnimeMetadata.AsNoTracking().FirstAsync(a => a.Id == animeId, ct);
+        return (await MalAiredInFull.ReadAsync(db, [(anime, remoteStatus)], now, ct)).Contains(animeId);
     }
 
     // design.md D8: best-effort — an item whose read fails renders with its

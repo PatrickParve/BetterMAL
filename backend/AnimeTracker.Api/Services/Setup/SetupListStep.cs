@@ -200,6 +200,7 @@ internal sealed class SetupListStep(
         var existingEntries = await db.UserAnimeEntries.Where(e => ids.Contains(e.AnimeId)).ToDictionaryAsync(e => e.AnimeId, ct);
 
         var now = DateTimeOffset.UtcNow;
+        var airedInFull = await MalAiredInFull.ReadAsync(db, recognized, now, ct);
         foreach (var edge in recognized)
         {
             var animeId = edge.Node.Id;
@@ -212,11 +213,11 @@ internal sealed class SetupListStep(
 
             if (existingEntries.TryGetValue(animeId, out var entry))
             {
-                edge.ListStatus.ApplyTo(entry, now);
+                edge.ListStatus.ApplyTo(entry, airedInFull.Contains(animeId), now);
             }
             else
             {
-                entry = MalMappingExtensions.ToUserAnimeEntry(animeId, edge.ListStatus, now);
+                entry = MalMappingExtensions.ToUserAnimeEntry(animeId, edge.ListStatus, local: null, airedInFull.Contains(animeId), now);
                 db.UserAnimeEntries.Add(entry);
                 existingEntries[animeId] = entry;
             }
