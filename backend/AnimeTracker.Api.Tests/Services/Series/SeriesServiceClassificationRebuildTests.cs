@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SeriesModel = AnimeTracker.Api.Models.Series;
 using AnimeTracker.Api.Tests.Services.AnimeThemes;
+using AnimeTracker.Api.Tests.Services.AppVersion;
 using AnimeTracker.Api.Tests.Services.ScoreHistory;
 
 namespace AnimeTracker.Api.Tests.Services.Series;
@@ -36,6 +37,8 @@ public class SeriesServiceClassificationRebuildTests
         AiredFrom = airedFrom,
     };
 
+    // Two days after the revision, so nothing here is over SeriesService's 30
+    // days and only the revision can ask for a rebuild.
     private static SeriesService CreateService(AnimeTrackerDbContext db) =>
         new(
             db,
@@ -47,7 +50,8 @@ public class SeriesServiceClassificationRebuildTests
             TestIdMappings.Resolver(db),
             ScoreHistoryServiceTestKit.Create(db),
             AnimeThemesReadsTestKit.Create(db),
-            SeriesRankServiceTestKit.Create(db));
+            SeriesRankServiceTestKit.Create(db),
+            new SettableClock(SeriesGraphBuilder.ClassificationRevisedAt.AddDays(2)));
 
     [Fact]
     public async Task SeriesBuiltBeforeClassificationRevisionIsRebuiltOnRead()

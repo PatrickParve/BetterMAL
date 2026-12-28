@@ -25,8 +25,11 @@ public class SeasonBrowseService(
     IBroadcastLocalTimeConverter broadcastConverter,
     RefreshGate refreshGate,
     IAnimeSearchIndex searchIndex,
-    ILogger<SeasonBrowseService> logger) : ISeasonBrowseService
+    ILogger<SeasonBrowseService> logger,
+    TimeProvider? clock = null) : ISeasonBrowseService
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     // Calendar order, not MAL/DB order — RefreshYearAsync walks the year's
     // four seasons in this order (design D2).
     private static readonly string[] SeasonsInYearOrder = ["winter", "spring", "summer", "fall"];
@@ -54,7 +57,7 @@ public class SeasonBrowseService(
     {
         using (await refreshGate.LockAsync($"season:{year}:{season}", ct))
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = _clock.GetUtcNow();
             var todayLocalDate = broadcastConverter.GetLocalDate(now);
             var lastFetched = await seasonRepository.GetLastFetchedAsync(year, season, ct);
 
@@ -127,7 +130,7 @@ public class SeasonBrowseService(
 
     private async Task<((int Year, string Season) Current, DateOnly TodayLocalDate, SeasonHorizonInputs Inputs)> LoadHorizonAsync(CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         var todayLocalDate = broadcastConverter.GetLocalDate(now);
         var current = SeasonCalendar.GetSeasonFor(todayLocalDate);
 

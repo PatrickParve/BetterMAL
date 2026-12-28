@@ -16,6 +16,7 @@ using SeasonBrowseService = AnimeTracker.Api.Services.Season.SeasonBrowseService
 using SeasonCalendar = AnimeTracker.Api.Services.Season.SeasonCalendar;
 using SeasonRefreshOutcome = AnimeTracker.Api.Services.Season.SeasonRefreshOutcome;
 using YearRefreshResultDto = AnimeTracker.Api.Services.Season.YearRefreshResultDto;
+using AnimeTracker.Api.Tests.Services.AppVersion;
 using AnimeTracker.Api.Tests.Services.ScoreHistory;
 
 namespace AnimeTracker.Api.Tests.Services.Season;
@@ -33,7 +34,8 @@ public class SeasonBrowseServiceTests
             .Options);
 
     private static SeasonBrowseService CreateService(
-        AnimeTrackerDbContext db, IMalClient malClient, IAnimeSearchIndex? searchIndex = null, RefreshGate? refreshGate = null) =>
+        AnimeTrackerDbContext db, IMalClient malClient, IAnimeSearchIndex? searchIndex = null, RefreshGate? refreshGate = null,
+        TimeProvider? clock = null) =>
         new(
             db,
             malClient,
@@ -42,7 +44,8 @@ public class SeasonBrowseServiceTests
             new FakeBroadcastLocalTimeConverter(),
             refreshGate ?? new RefreshGate(),
             searchIndex ?? new FakeAnimeSearchIndex(),
-            NullLogger<SeasonBrowseService>.Instance);
+            NullLogger<SeasonBrowseService>.Instance,
+            clock);
 
     [Fact]
     public async Task RefreshAsync_NullEdgeListWritesTheFetchLogAddsNoListingsAndReportsNotListed()
@@ -225,21 +228,21 @@ public class SeasonBrowseServiceTests
     // interval) while its fall — the most recently started of the four — is
     // still under a year old (1-day interval). Stamped alike 2 days ago, the
     // older three read as fresh and only fall is stale enough to re-fetch.
-    // Anchored to today's real date like SeasonWholeYearsAgo above, so it
-    // reflects whichever of last year's quarters is currently under a year
-    // old rather than a year number that would eventually age out.
+    // The clock stands in August, because last year straddles the boundary
+    // this way only from July to September.
     [Fact]
     public async Task RefreshYearAsync_StraddlingYearFetchesOnlyTheSeasonUnderItsOwnAgeThreshold()
     {
         using var db = CreateDb();
-        var year = DateTime.UtcNow.Year - 1;
-        var lastFetchedAt = DateTimeOffset.UtcNow.AddDays(-2);
+        const int year = 2025;
+        var clock = new SettableClock(new DateTimeOffset(2026, 8, 15, 12, 0, 0, TimeSpan.Zero));
+        var lastFetchedAt = clock.Now.AddDays(-2);
         foreach (var season in SeasonsInYearOrder)
             db.SeasonFetchLogs.Add(new SeasonFetchLog { Year = year, Season = season, LastFetchedAt = lastFetchedAt });
         await db.SaveChangesAsync();
 
         var malClient = new PerSeasonFakeMalClient(new() { ["fall"] = new MalSeasonResponse(Edges: []) });
-        var service = CreateService(db, malClient);
+        var service = CreateService(db, malClient, clock: clock);
 
         var result = await service.RefreshYearAsync(year);
 

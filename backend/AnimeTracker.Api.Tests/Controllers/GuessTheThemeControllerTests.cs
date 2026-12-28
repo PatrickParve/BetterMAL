@@ -975,6 +975,8 @@ public class GuessTheThemeControllerTests
         Assert.Equal("AnimeThemes is busy right now.", await ErrorAsync(response));
     }
 
+    // Asks for the end of the video only: after a large answer macOS can lose the reset that cuts a
+    // connection off, and the client then waits for good.
     [Fact]
     public async Task AVideoWhoseRestFailsPartWayIsCutOffNotEndedAsIfComplete()
     {
@@ -986,9 +988,7 @@ public class GuessTheThemeControllerTests
         var failed = false;
         try
         {
-            using var response = await host.Client.GetAsync(
-                "api/games/guess-the-theme/video?anime=9&theme=91", HttpCompletionOption.ResponseHeadersRead);
-            await response.Content.ReadAsByteArrayAsync();
+            using var response = await ReadRangeAsync(host, $"bytes={Held - 100}-").WaitAsync(TimeSpan.FromSeconds(10));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {

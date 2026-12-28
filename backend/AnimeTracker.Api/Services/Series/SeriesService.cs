@@ -33,9 +33,12 @@ public class SeriesService(
     IAnimeIdMappingResolver idMappings,
     IScoreHistoryService scoreHistory,
     IAnimeThemesReads animeThemes,
-    SeriesRankService seriesRank) : ISeriesService
+    SeriesRankService seriesRank,
+    TimeProvider? clock = null) : ISeriesService
 {
     private static readonly TimeSpan StaleAfter = TimeSpan.FromDays(30);
+
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     public Task<SeriesDto> GetSeriesAsync(int animeId, CancellationToken ct = default) =>
         ResolveAsync(animeId, forceRebuild: false, ct);
@@ -146,8 +149,8 @@ public class SeriesService(
     // than recurring: it rebuilds every series built under superseded
     // main-line rules exactly once, on its next read, without a schema
     // change or a manual migration.
-    private static bool NeedsBuild(SeriesEntity? series) =>
-        series is null || series.IsPartial || series.BuiltAt < DateTimeOffset.UtcNow - StaleAfter
+    private bool NeedsBuild(SeriesEntity? series) =>
+        series is null || series.IsPartial || series.BuiltAt < _clock.GetUtcNow() - StaleAfter
         || series.BuiltAt < SeriesGraphBuilder.ClassificationRevisedAt;
 
     // Resolved to the primary membership (split-series-by-version task 7.1):

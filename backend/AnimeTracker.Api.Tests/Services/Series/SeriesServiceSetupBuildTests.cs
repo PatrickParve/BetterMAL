@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SeriesModel = AnimeTracker.Api.Models.Series;
 using AnimeTracker.Api.Tests.Services.AnimeThemes;
+using AnimeTracker.Api.Tests.Services.AppVersion;
 using AnimeTracker.Api.Tests.Services.ScoreHistory;
 
 namespace AnimeTracker.Api.Tests.Services.Series;
@@ -64,7 +65,7 @@ public class SeriesServiceSetupBuildTests
     // The second context in the concurrency test is another scope's DbContext
     // on the same store, as in the app.
     private static SeriesService CreateService(
-        AnimeTrackerDbContext db, IMetadataRefreshService refresh, RefreshGate? gate = null) =>
+        AnimeTrackerDbContext db, IMetadataRefreshService refresh, RefreshGate? gate = null, TimeProvider? clock = null) =>
         new(
             db,
             new SeriesGraphBuilder(db, refresh, new RelationResolver(db), NullLogger<SeriesGraphBuilder>.Instance),
@@ -75,7 +76,8 @@ public class SeriesServiceSetupBuildTests
             TestIdMappings.Resolver(db),
             ScoreHistoryServiceTestKit.Create(db),
             AnimeThemesReadsTestKit.Create(db),
-            SeriesRankServiceTestKit.Create(db));
+            SeriesRankServiceTestKit.Create(db),
+            clock);
 
     private static async Task SeedAsync(DbContextOptions<AnimeTrackerDbContext> store, params AnimeMetadata[] anime)
     {
@@ -231,7 +233,8 @@ public class SeriesServiceSetupBuildTests
         var refresh = new CatalogueRefreshService(store, _ => null);
         await using var db = new AnimeTrackerDbContext(store);
 
-        var outcome = await CreateService(db, refresh).BuildForSetupAsync(2);
+        var clock = new SettableClock(builtAt.AddDays(1));
+        var outcome = await CreateService(db, refresh, clock: clock).BuildForSetupAsync(2);
 
         Assert.Equal(SetupBuildOutcome.Settled, outcome);
         Assert.Equal(builtAt, (await db.Series.AsNoTracking().SingleAsync()).BuiltAt); // unchanged: no rebuild

@@ -207,26 +207,39 @@ public class InitialImportBackgroundServiceTests
     public async Task RetryAtIsPublishedWhileARetryIsPlanned()
     {
         var progress = new ListImportProgress();
-        var importService = new FakeInitialImportService(progress); // always fails
+        // Always fails. Each run notes the retry time shown as it starts, which for a retry is its
+        // own: polling for it from here could miss the 30 ms it is shown for.
+        var shownAtRun = new List<DateTimeOffset?>();
+        var importService = new FakeInitialImportService(progress)
+        {
+            OnRun = _ =>
+            {
+                shownAtRun.Add(progress.Snapshot.RetryAt);
+                progress.BeginRun(visibleFromStart: false);
+                progress.FailBeforeRead("MyAnimeList couldn't be reached.");
+                throw new HttpRequestException("boom");
+            },
+        };
         var trigger = new ImportTrigger();
         var scopeFactory = new FakeServiceScopeFactory(importService, new FakeMalTokenStore(HealthyToken()));
         var service = new InitialImportBackgroundService(
             scopeFactory, trigger, progress, TestSetupGates.Finished(), NullLogger<InitialImportBackgroundService>.Instance,
             Schedule(30)); // a single retry, so the schedule is exhausted right after it
+        var startedAt = DateTimeOffset.UtcNow;
 
         await service.StartAsync(CancellationToken.None);
         try
         {
-            await WaitForCallCountAsync(importService, 1, TimeSpan.FromSeconds(2)); // the initial run fails
+            // The initial run fails, then the one scheduled retry runs and fails too.
+            await WaitForCallCountAsync(importService, 2, TimeSpan.FromSeconds(5));
 
-            await WaitForAsync(() => progress.Snapshot.RetryAt is not null, TimeSpan.FromSeconds(2));
-            Assert.True(progress.Snapshot.RetryAt > DateTimeOffset.UtcNow.AddMilliseconds(-50));
-
-            await WaitForCallCountAsync(importService, 2, TimeSpan.FromSeconds(2)); // the one scheduled retry runs, and fails too
-
-            await Task.Delay(100, CancellationToken.None); // the schedule is now exhausted
-            Assert.Null(progress.Snapshot.RetryAt);
+            // The schedule is now exhausted.
+            await WaitForAsync(() => progress.Snapshot.RetryAt is null, TimeSpan.FromSeconds(5));
+            await Task.Delay(100, CancellationToken.None);
             Assert.Equal(2, importService.CallCount);
+
+            Assert.Null(shownAtRun[0]);
+            Assert.True(shownAtRun[1] >= startedAt.AddMilliseconds(30));
         }
         finally
         {
