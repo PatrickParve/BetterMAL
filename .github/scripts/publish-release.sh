@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes BetterMAL's version as a GitHub release when it has no release yet.
-# .github/workflows/release.yml runs it on every push to main, and
-# guides/DEVELOPMENT.md ("Making a release") says how it is used.
+# .github/workflows/release.yml runs it on every push to main once the checks have
+# passed, and guides/DEVELOPMENT.md ("Making a release") says how it is used.
 #
 # The version is <Version> in the backend's project file. A push that leaves it as
 # it was publishes nothing. A version that can't be released, because it isn't

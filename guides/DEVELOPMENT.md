@@ -64,6 +64,24 @@ The release script has a test of its own, which needs `jq`:
 bash .github/scripts/publish-release.test.sh
 ```
 
+## What GitHub checks
+
+Every push to `main` is checked on GitHub's own machines, starting from a clean
+copy of the repository. Pull requests are checked the same way.
+
+| Check | What it does |
+| --- | --- |
+| Backend tests | builds the backend and runs its tests |
+| Frontend build and lint | type-checks, builds and lints the frontend |
+| App starts in Docker | builds and starts everything with an empty database, and waits for the app to answer |
+| Release script tests | runs the release script's own test |
+
+The result shows as a green tick or a red cross next to the commit. To see what
+went wrong, click the cross, then **Details** next to the check that failed.
+
+A red cross doesn't undo the push, but no release is published until the checks
+pass. Fix the problem and push again.
+
 ## Database migrations
 
 The backend applies EF Core migrations when it starts. To add one after changing
@@ -102,10 +120,10 @@ version number goes up.
 
 To make one, raise `<Version>` in
 `backend/AnimeTracker.Api/AnimeTracker.Api.csproj` in the commit that should go
-out, and push it to `main`. A minute or two later the Releases page shows the
-new version, listing the titles of the commits since the last release. Apps
-running an older version show the notice within a day. A push that leaves the
-number as it was publishes nothing.
+out, and push it to `main`. Once the [checks](#what-github-checks) have passed,
+the Releases page shows the new version, listing the titles of the commits since
+the last release. Apps running an older version show the notice within a day. A
+push that leaves the number as it was publishes nothing.
 
 Which number to raise:
 
@@ -118,7 +136,8 @@ The numbers after the one you raise go back to 0. A change to the docs alone
 needs no release.
 
 If a release fails, its run in the Actions tab has a red cross. Open it and
-read the message. If it names the version, fix the number and push again.
+read the message. If a check failed, fix that and push again: the number can stay
+as it is. If the message names the version, fix the number and push again.
 Otherwise, click **Re-run jobs** at the top right of the run, then **Re-run all
 jobs**, or push again.
 
@@ -138,7 +157,7 @@ Running apps can see releases only while the repository is public.
 ## Project layout
 
 ```
-.github/                    the release workflow and its script (Making a release)
+.github/                    the checks (What GitHub checks) and the release script (Making a release)
 backend/
   AnimeTracker.Api/         ASP.NET Core Web API
     Controllers/            the HTTP endpoints under /api

@@ -1,0 +1,89 @@
+# Checks that the code builds, passes its tests and starts. release.yml runs it on
+# every push to main, before it publishes anything; it also runs on pull requests.
+# guides/DEVELOPMENT.md ("What GitHub checks") says how to read a run.
+name: CI
+
+on:
+  pull_request:
+  # Lets release.yml run these jobs as its first step.
+  workflow_call:
+  # Adds a Run workflow button to the Actions tab, to check any branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # A test that hangs is stopped after two minutes and named, and fails the run.
+      - name: Build and test
+        run: dotnet test AnimeTracker.Api.Tests --blame-hang-timeout 2m --blame-hang-dump-type none
+        working-directory: backend
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # The version frontend/Dockerfile builds with.
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - name: Type-check and build
+        run: npm run build
+        working-directory: frontend
+
+  app:
+    name: App starts in Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # As someone installing it would, with an empty database. Without MyAnimeList
+      # keys the app stays at its first screen.
+      - name: Build and start
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+      # The answer comes through the frontend's server from the backend, which only
+      # starts answering once every migration has run on Postgres.
+      - name: Wait for it to answer
+        run: |
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 40 --retry-delay 3 --retry-all-errors \
+            http://localhost:5173/api/setup/status
+          curl --fail --silent --show-error --output /dev/null http://localhost:5173/
+      - name: Show the app's logs
+        if: failure()
+        run: docker compose logs --no-color
+
+  release-script:
+    name: Release script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/publish-release.test.sh
