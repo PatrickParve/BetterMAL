@@ -39,7 +39,8 @@ public record CurrentlyWatchingItemDto(
     // main-dashboard: decides whether a finished rewatch opens the
     // completion prompt.
     int? MyScore,
-    // main-dashboard: what the Home undo restores.
+    // main-dashboard: decides whether a full count typed on the card asks
+    // when I finished it.
     DateOnly? CompletedAt);
 
 public record AiringTodayItemDto(

@@ -86,11 +86,10 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
   // life of the app (reportFailure via ActionFailureProvider's own stable
   // useCallback chain), so this identity still never changes.
   const save = useCallback(async (target: IncrementTarget, edit: UserAnimeEntryEditRequest) => {
-    const request = { ...target.extraEdit, ...edit }
     let saved: UserAnimeEntryDto
     let finished: boolean | null = null
     try {
-      saved = await updateEntry(target.animeId, request)
+      saved = await updateEntry(target.animeId, edit)
     } catch (err) {
       if (!(err instanceof RewatchFinishedQuestion)) {
         reportFailure(target, err)
@@ -101,7 +100,7 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
       finished = await askIfFinished(target)
       if (finished === null) return
       try {
-        saved = await updateEntry(target.animeId, { ...request, rewatchFinished: finished, askedAt: err.askedAt })
+        saved = await updateEntry(target.animeId, { ...edit, rewatchFinished: finished, askedAt: err.askedAt })
       } catch (failure) {
         reportFailure(target, failure)
         return
@@ -122,8 +121,8 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     // distinguishes a real finish from anything else — dropped.
     // "Triggering view refreshes after the completion prompt closes" — only a
     // saved score refreshes the triggering view, so a completion that never
-    // opens the prompt, or whose prompt closes without saving, reports itself
-    // through onPhantomCompleted instead of onCompleted.
+    // opens the prompt, or whose prompt closes without saving, has no
+    // onCompleted.
     const becameCompleted = target.previousStatus !== 'Completed' && saved.status === 'Completed'
     if (!becameCompleted) return
 
@@ -131,10 +130,7 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     // count it raised says so.
     const isRewatch =
       target.previousStatus === 'Rewatching' || (target.rewatchCount !== null && saved.rewatchCount > target.rewatchCount)
-    if (isRewatch && target.currentScore != null) {
-      target.onPhantomCompleted?.({ kind: 'RewatchCompletion', rewatchCountAfter: saved.rewatchCount })
-      return
-    }
+    if (isRewatch && target.currentScore != null) return
 
     setPrompt({
       animeId: target.animeId,
@@ -143,13 +139,7 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
       currentScore: target.currentScore,
       mediaType: target.mediaType,
       onClosed: (savedResult) => {
-        if (savedResult !== null) {
-          target.onCompleted?.(savedResult)
-        } else {
-          target.onPhantomCompleted?.(
-            isRewatch ? { kind: 'RewatchCompletion', rewatchCountAfter: saved.rewatchCount } : { kind: 'FirstCompletion' },
-          )
-        }
+        if (savedResult !== null) target.onCompleted?.(savedResult)
       },
     })
   }, [reportFailure, closeQuestion, askIfFinished])

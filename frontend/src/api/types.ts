@@ -241,12 +241,6 @@ export type IncrementTarget = {
   // caller showing only that one anime can patch its state instead of
   // re-reading.
   onCompleted?: (entry: UserAnimeEntryDto) => void
-  // Called at the two places a completion happens without onCompleted: a
-  // silent scored rewatch, or a cancelled prompt.
-  onPhantomCompleted?: (completion: PhantomCompletion) => void
-  // Extra fields sent in the same edit request, which can never override the
-  // count.
-  extraEdit?: Omit<UserAnimeEntryEditRequest, 'episodesWatched'>
 }
 
 export type NextEpisodeEtaDto = {
@@ -272,16 +266,12 @@ export type CurrentlyWatchingItemDto = {
   // main-dashboard: decides whether a finished rewatch opens the completion
   // prompt.
   myScore: number | null
-  // main-dashboard: what the Home undo restores.
+  // main-dashboard: decides whether a full count typed on the card asks when I
+  // finished it.
   completedAt: string | null
+  // Not in the payload: known once an edit from the card was saved.
+  rewatchCount?: number
 }
-
-// A completion that happened without a score being saved: a scored rewatch
-// finishing with no prompt, or a prompt closed without saving. FirstCompletion
-// means any completion not reached from Rewatching (design D5).
-export type PhantomCompletion =
-  | { kind: 'FirstCompletion' }
-  | { kind: 'RewatchCompletion'; rewatchCountAfter: number }
 
 export type AiringTodayItemDto = {
   animeId: number

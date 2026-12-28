@@ -94,6 +94,19 @@ public class RewatchRunTests
         Assert.Equal(from, RewatchRun.Before(log.Reverse(), 7, First.AddSeconds(seconds + 5)).From);
     }
 
+    // One that went below no raise of the run leaves with it. One that did has taken those raises back,
+    // so the run began after it. An edit takes such raises out of the log itself now (design D11), but
+    // not where a sync or a deletion in the history came between.
+    [Fact]
+    public void ALoweringIsPartOfTheRunUnlessItWentBelowIt()
+    {
+        var inside = Before(7, [Count(4, 7)], [Count(7, 6)], [Count(6, 7)]);
+        var below = Before(7, [Count(4, 6)], [Count(6, 2)], [Count(2, 7)]);
+
+        Assert.Equal((4, "Episode 7, Episode 6, Episode 7"), (inside.From, string.Join(", ", inside.Records.Select(r => r.ChangeDetail))));
+        Assert.Equal((2, "Episode 7"), (below.From, string.Join(", ", below.Records.Select(r => r.ChangeDetail))));
+    }
+
     // Rows from before the count was kept say nothing of a direction.
     [Fact]
     public void ARecordWithoutTheCountBeforeItIsNoRaise()

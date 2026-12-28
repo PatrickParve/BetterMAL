@@ -110,17 +110,8 @@ public static class ActivityFeedComposer
         return summary;
     }
 
-    private static string ComposeAdded(ActivityLog log)
-    {
-        const string prefix = "Added as ";
-        if (log.ChangeDetail is { } detail && detail.StartsWith(prefix, StringComparison.Ordinal)
-            && TryParseWatchStatus(detail[prefix.Length..], out var status))
-        {
-            return $"Added to list as {HumanizeStatus(status)}";
-        }
-
-        return Fallback(log);
-    }
+    private static string ComposeAdded(ActivityLog log) =>
+        ActivityDetail.ParseAdded(log.ChangeDetail) is { } status ? $"Added to list as {HumanizeStatus(status)}" : Fallback(log);
 
     private static string ComposeEpisodeIncrement(ActivityLog log, EpisodeRun? episodeRun)
     {
@@ -130,27 +121,12 @@ public static class ActivityFeedComposer
         return ParseEpisodeNumber(log.ChangeDetail) is { } n ? $"Episode {n}" : Fallback(log);
     }
 
-    private static string ComposeStatusChange(ActivityLog log)
-    {
-        const string separator = " -> ";
-        if (log.ChangeDetail is { } detail)
-        {
-            var separatorIndex = detail.IndexOf(separator, StringComparison.Ordinal);
-            if (separatorIndex >= 0
-                && TryParseWatchStatus(detail[..separatorIndex], out var from)
-                && TryParseWatchStatus(detail[(separatorIndex + separator.Length)..], out var to))
-            {
-                return $"{HumanizeStatus(from)} → {HumanizeStatus(to)}";
-            }
-        }
-
-        return Fallback(log);
-    }
+    private static string ComposeStatusChange(ActivityLog log) =>
+        ActivityDetail.ParseStatusChange(log.ChangeDetail) is { } change
+            ? $"{HumanizeStatus(change.From)} → {HumanizeStatus(change.To)}"
+            : Fallback(log);
 
     private static string HumanizeStatus(WatchStatus status) => StatusLabels.GetValueOrDefault(status, status.ToString());
-
-    private static bool TryParseWatchStatus(string text, out WatchStatus status) =>
-        Enum.TryParse(text.Trim(), out status) && Enum.IsDefined(status);
 
     private static int? ParseEpisodeNumber(string? detail)
     {

@@ -1,7 +1,5 @@
-using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Profile;
-using Microsoft.EntityFrameworkCore;
 
 namespace AnimeTracker.Api.Services.Entries;
 
@@ -22,16 +20,6 @@ public sealed record RewatchRun(int From, DateTimeOffset At, IReadOnlyList<Activ
     public bool IsRushTo(int episodesWatched) => episodesWatched - From > AtMyOwnPace;
 
     /// <summary>The run before a raise from this count, made at this time.</summary>
-    public static async Task<RewatchRun> BeforeAsync(
-        AnimeTrackerDbContext db, int animeId, int episodesWatched, DateTimeOffset at, CancellationToken ct = default) =>
-        Before(
-            await db.ActivityLogs
-                .Where(l => l.AnimeId == animeId)
-                .OrderByDescending(l => l.Timestamp)
-                .ThenByDescending(l => l.Id)
-                .ToListAsync(ct),
-            episodesWatched, at);
-
     /// <param name="log">The anime's records, newest first.</param>
     /// <param name="episodesWatched">The count the raise starts from.</param>
     /// <param name="at">When it was made.</param>

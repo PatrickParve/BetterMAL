@@ -11,7 +11,14 @@ namespace AnimeTracker.Api.Services.Entries;
 /// never drift away from what the composer parses.</summary>
 public static class ActivityDetail
 {
-    public static string Added(WatchStatus status) => $"Added as {status}";
+    private const string AddedPrefix = "Added as ";
+
+    public static string Added(WatchStatus status) => $"{AddedPrefix}{status}";
+
+    /// <summary>The status an <see cref="Added"/> detail names, or null when the detail is any
+    /// other.</summary>
+    public static WatchStatus? ParseAdded(string? detail) =>
+        detail?.StartsWith(AddedPrefix, StringComparison.Ordinal) == true ? ParseStatus(detail[AddedPrefix.Length..]) : null;
 
     /// <summary>Whether a row of the log adds an anime as Completed.</summary>
     public static bool AddsAsCompleted(ActivityLog row) =>
@@ -35,7 +42,29 @@ public static class ActivityDetail
         return null;
     }
 
-    public static string StatusChange(WatchStatus from, WatchStatus to) => $"{from} -> {to}";
+    private const string StatusSeparator = " -> ";
+
+    public static string StatusChange(WatchStatus from, WatchStatus to) => $"{from}{StatusSeparator}{to}";
+
+    /// <summary>The two statuses a <see cref="StatusChange"/> detail names, or null when the
+    /// detail is any other.</summary>
+    public static (WatchStatus From, WatchStatus To)? ParseStatusChange(string? detail) =>
+        detail?.Split(StatusSeparator, 2) is [var before, var after] && ParseStatus(before) is { } from && ParseStatus(after) is { } to
+            ? (from, to)
+            : null;
+
+    /// <summary>The status a row of the log leaves an anime with, or null when the row says nothing
+    /// of it.</summary>
+    public static WatchStatus? StatusAfter(ActivityLog row) => row.ChangeType switch
+    {
+        ActivityChangeType.Added => ParseAdded(row.ChangeDetail),
+        ActivityChangeType.StatusChanged => ParseStatusChange(row.ChangeDetail)?.To,
+        ActivityChangeType.Completed => WatchStatus.Completed,
+        _ => null,
+    };
+
+    private static WatchStatus? ParseStatus(string text) =>
+        Enum.TryParse<WatchStatus>(text.Trim(), out var status) && Enum.IsDefined(status) ? status : null;
 
     /// <summary>How a <see cref="StatusChange"/> to Rewatching ends, whatever the status was
     /// before. A constant, so that the log's queries can look for it too.</summary>

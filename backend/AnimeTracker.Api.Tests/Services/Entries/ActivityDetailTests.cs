@@ -36,4 +36,41 @@ public class ActivityDetailTests
     [InlineData("Rewatching -> Completed")]
     [InlineData(null)]
     public void AnyOtherTextReadsBackToNone(string? detail) => Assert.Null(ActivityDetail.ParseCompletedFrom(detail));
+
+    // The log tells what an anime's status was from these (design D11).
+    [Fact]
+    public void AnAdditionAndAStatusChangeReadBackToTheirStatuses()
+    {
+        var statuses = Enum.GetValues<WatchStatus>();
+
+        Assert.All(statuses, s => Assert.Equal(s, ActivityDetail.ParseAdded(ActivityDetail.Added(s))));
+        Assert.All(
+            from before in statuses from after in statuses select (before, after),
+            c => Assert.Equal(c, ActivityDetail.ParseStatusChange(ActivityDetail.StatusChange(c.before, c.after))));
+    }
+
+    [Theory]
+    [InlineData("Added as ")]
+    [InlineData("Added as Paused")]
+    [InlineData("Added as 9")]
+    [InlineData("Watching -> ")]
+    [InlineData("Watching -> Paused")]
+    [InlineData("9 -> Watching")]
+    [InlineData("Watching")]
+    [InlineData("Completed from Watching")]
+    [InlineData(null)]
+    public void AnyOtherTextIsNeither(string? detail)
+    {
+        Assert.Null(ActivityDetail.ParseAdded(detail));
+        Assert.Null(ActivityDetail.ParseStatusChange(detail));
+    }
+
+    [Theory]
+    [InlineData(ActivityChangeType.Added, "Added as OnHold", WatchStatus.OnHold)]
+    [InlineData(ActivityChangeType.StatusChanged, "OnHold -> Dropped", WatchStatus.Dropped)]
+    [InlineData(ActivityChangeType.Completed, "Completed from OnHold", WatchStatus.Completed)]
+    [InlineData(ActivityChangeType.Completed, "Completed", WatchStatus.Completed)]
+    [InlineData(ActivityChangeType.EpisodeIncremented, "Episode 5", null)]
+    public void ARowSaysWhatStatusItLeavesAnAnimeWith(ActivityChangeType type, string detail, WatchStatus? status) =>
+        Assert.Equal(status, ActivityDetail.StatusAfter(new ActivityLog { ChangeType = type, ChangeDetail = detail }));
 }

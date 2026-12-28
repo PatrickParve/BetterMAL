@@ -322,8 +322,9 @@ public class UserAnimeEntryEditServiceRewatchEndTests
         AssertCompleted(await CountAsync(last.AddSeconds(5), 12), rewatchCount: 2);
     }
 
+    // It took the last press back, which was gone before the answer.
     [Fact]
-    public async Task ALoweringInsideTheRunGoesWithIt()
+    public async Task ALoweringInsideTheRunLeavesNothingBehind()
     {
         await WithEntryAsync(WatchStatus.Rewatching, 4, LongAgo);
         var last = await PressAsync(Evening, 4, 11);
@@ -333,7 +334,7 @@ public class UserAnimeEntryEditServiceRewatchEndTests
         await AnsweredAsync(last.AddSeconds(15), finished: false);
 
         Assert.Equal(["Rewatching -> Completed (4)"], await TonightAsync());
-        Assert.Equal(9, (await RememberedAsync()).Count);
+        Assert.Equal(8, (await RememberedAsync()).Count);
         Assert.Equal([.. Episodes(1, 4, Today.AddDays(-1))], Days(await WatchedAsync()));
     }
 
@@ -349,7 +350,8 @@ public class UserAnimeEntryEditServiceRewatchEndTests
         AssertCompleted(await CountAsync(Evening.AddSeconds(30), 12), rewatchCount: 2);
     }
 
-    // Lowering the count below where I began took all of that back already.
+    // Lowering the count below where I began took all of the run back, and what it went below that
+    // stays.
     [Fact]
     public async Task ALoweringBelowTheRunStaysAndTheRunBeginsAfterIt()
     {
@@ -359,8 +361,8 @@ public class UserAnimeEntryEditServiceRewatchEndTests
 
         await AnsweredAsync(Evening.AddSeconds(15), finished: false);
 
-        Assert.Equal(["Episode 10 (9)", "Episode 11 (10)", "Episode 5 (11)", "Rewatching -> Completed (5)"], await TonightAsync());
-        Assert.Empty(await RememberedAsync());
+        Assert.Equal(["Episode 5 (9)", "Rewatching -> Completed (5)"], await TonightAsync());
+        Assert.Equal(2, (await RememberedAsync()).Count);
         Assert.Equal([.. Episodes(1, 5, Today.AddDays(-1))], Days(await WatchedAsync()));
     }
 

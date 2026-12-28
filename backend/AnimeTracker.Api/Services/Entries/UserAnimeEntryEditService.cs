@@ -54,6 +54,10 @@ public class UserAnimeEntryEditService(
         var today = localTimeConverter.GetLocalDate(now);
         var changes = new List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)>();
 
+        // Lowering the count takes back the raises of the last hour that it goes below. What is
+        // left of the edit then starts from the entry as it was before them.
+        var takesBack = await TakeRaisesBackAsync(request, entry, anime, now, ct);
+
         // Captured before either Apply* runs: the editor always resends the
         // status it loaded with (never omits it), so this is the only reliable
         // way to tell "no explicit status change requested" from a real one once
@@ -92,7 +96,7 @@ public class UserAnimeEntryEditService(
         // (fix-log-records-rewatches-and-undo design D10).
         var run = isRewatch
             && (request.RewatchFinished == false || (request.Status is null && request.EpisodesWatched == anime.TotalEpisodes))
-            ? await RewatchRun.BeforeAsync(db, animeId, originalEpisodesWatched, request.AskedAt ?? now, ct)
+            ? RewatchRun.Before(await ReadLogAsync(animeId, ct), originalEpisodesWatched, request.AskedAt ?? now)
             : null;
 
         ApplyEpisodesWatched(
@@ -130,7 +134,8 @@ public class UserAnimeEntryEditService(
         if (run is not null && request.RewatchFinished == false && entry.Status == WatchStatus.Completed)
             await ActivityLogDeletionService.PrepareAsync(db, run.Records.Select(l => l.EventId).ToList(), ct);
 
-        var triggersSync = isNew || changes.Count > 0;
+        // Also where the entry ends as it began: MyAnimeList may have the raise by now.
+        var triggersSync = isNew || takesBack || changes.Count > 0;
         if (triggersSync)
         {
             entry.PendingSync = true;
@@ -166,6 +171,42 @@ public class UserAnimeEntryEditService(
 
         return UserAnimeEntryDto.FromEntity(entry);
     }
+
+    // Puts the entry back and prepares what leaves the log and what is written to it, for this
+    // edit's own save (fix-log-records-rewatches-and-undo design D11, D12). Not when the edit
+    // chooses Completed or Rewatching, which say themselves what the count becomes.
+    private async Task<bool> TakeRaisesBackAsync(
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, DateTimeOffset now, CancellationToken ct)
+    {
+        if (request.EpisodesWatched is not { } newEpisodes || newEpisodes >= entry.EpisodesWatched
+            || (request.Status is WatchStatus.Completed or WatchStatus.Rewatching && request.Status != entry.Status))
+            return false;
+
+        var log = await ReadLogAsync(entry.AnimeId, ct);
+        if (RaiseTakeBack.Plan(EntrySnapshot.Of(entry), log, newEpisodes, anime.TotalEpisodes, now, localTimeConverter) is not { } plan)
+            return false;
+
+        // The stored status, sent along, is what an editor shows and not one I chose.
+        if (request.Status == entry.Status)
+            request.Status = null;
+
+        entry.Status = plan.Entry.Status;
+        entry.EpisodesWatched = plan.Entry.EpisodesWatched;
+        entry.StartedAt = plan.Entry.StartedAt;
+        entry.CompletedAt = plan.Entry.CompletedAt;
+        entry.RewatchCount = plan.Entry.RewatchCount;
+        await ActivityLogDeletionService.PrepareAsync(db, plan.Deleted.Select(l => l.EventId).ToList(), ct);
+        db.ActivityLogs.AddRange(plan.Written);
+        return true;
+    }
+
+    // The anime's records, newest first.
+    private Task<List<ActivityLog>> ReadLogAsync(int animeId, CancellationToken ct) =>
+        db.ActivityLogs
+            .Where(l => l.AnimeId == animeId)
+            .OrderByDescending(l => l.Timestamp)
+            .ThenByDescending(l => l.Id)
+            .ToListAsync(ct);
 
     public async Task<EntryResumeDto> GetResumeAsync(int animeId, CancellationToken ct = default)
     {

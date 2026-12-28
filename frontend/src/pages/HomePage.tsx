@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { getDashboard } from '../api/client.ts'
-import type { MainDashboardDto } from '../api/types.ts'
+import type { MainDashboardDto, UserAnimeEntryDto } from '../api/types.ts'
 import { usePageData } from '../hooks/usePageData.ts'
 import { LoadFailedNotice } from '../components/LoadFailedNotice.tsx'
 import { LoadingNotice } from '../components/LoadingNotice.tsx'
@@ -22,14 +22,16 @@ export function HomePage() {
   // The same anime can appear in both "Currently watching" and "Followed
   // shows airing" (a current-season title I'm also watching), so an
   // increment in one must patch the other's watched count too, or the two
-  // bars would show different fills until the next reload.
-  const handleEpisodesWatchedChange = useCallback((animeId: number, episodesWatched: number) => {
+  // bars would show different fills until the next reload. A card in
+  // "Currently watching" takes everything it knows of the entry, since a
+  // lowered count can put back the status and the finish date as well.
+  const handleEntrySaved = useCallback(({ animeId, episodesWatched, status, myScore, completedAt, rewatchCount }: UserAnimeEntryDto) => {
     setDashboard((prev) =>
       prev
         ? {
             ...prev,
             currentlyWatching: prev.currentlyWatching.map((item) =>
-              item.animeId === animeId ? { ...item, episodesWatched } : item,
+              item.animeId === animeId ? { ...item, episodesWatched, status, myScore, completedAt, rewatchCount } : item,
             ),
             currentSeason: prev.currentSeason.map((item) =>
               item.animeId === animeId ? { ...item, episodesWatched } : item,
@@ -56,13 +58,13 @@ export function HomePage() {
       <WrappedBar />
       <CurrentlyWatchingCarousel
         items={dashboard.currentlyWatching}
-        onEpisodesWatchedChange={handleEpisodesWatchedChange}
+        onEntrySaved={handleEntrySaved}
         // Runs only once a score is saved through the completion prompt —
         // that's what actually moves the anime out of "Currently watching".
         // A completion left uncommitted (a silent scored rewatch, or a
-        // cancelled prompt) stays in place and can be undone from the card
-        // (main-dashboard: "A completion left in Currently watching can be
-        // undone from its card").
+        // cancelled prompt) stays in place, and lowering the card's count
+        // takes it back (main-dashboard: "A completion left in Currently
+        // watching can be undone from its card").
         onCompleted={reload}
       />
       <div className="home-page__row">
