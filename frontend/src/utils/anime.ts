@@ -1,5 +1,6 @@
 import {
   RECAP_SEASONS,
+  type EntryResumeDto,
   type RecapSeasonName,
   type SeriesListItemDto,
   type SeriesProgressBadge,
@@ -110,26 +111,45 @@ export function everythingHasAired(airingStatus: string | null, totalEpisodes: n
   return airingStatus !== 'currently_airing' || (totalEpisodes !== null && episodesAired !== null && episodesAired >= totalEpisodes)
 }
 
+type AiringFacts = { totalEpisodes: number | null; airingStatus: string | null; episodesAired: number | null }
+
+// Whether only the activity log knows if an entry is a rewatch, so that the
+// server has to be asked (getEntryResume): one I set aside, of an anime that has
+// aired in full and has no finish date. The rest of
+// backend/AnimeTracker.Api/Services/Entries/RewatchCheck.cs a page can tell.
+export function onlyLogKnowsRewatch(anime: AiringFacts, entry: Pick<UserAnimeEntryDto, 'status' | 'completedAt'>): boolean {
+  return (
+    (entry.status === 'OnHold' || entry.status === 'Dropped') &&
+    entry.completedAt === null &&
+    everythingHasAired(anime.airingStatus, anime.totalEpisodes, anime.episodesAired)
+  )
+}
+
 // Whether an edit has to ask "When did you finish it?" first (list-editing,
-// "Completing an anime I had not started asks when I finished it"): it
-// completes an entry with no episode watched and no finish date, or an anime
-// that isn't in my list. The one rule for the entry editor and the three
+// "Completing an anime asks when I finished it"): it completes an anime with no
+// finish date, and either nothing of it was marked before or more than one
+// episode is missing. Never for a rewatch: `resumesAs` is the server's answer
+// where onlyLogKnowsRewatch. The one rule for the entry editor and the three
 // progress rows. An edit completes on the backend's own terms
 // (UserAnimeEntryEditService.cs): by choosing Completed, or by a count that
 // reaches the total while the status is left as it was.
 export function asksWhenFinished(
-  anime: { totalEpisodes: number | null; airingStatus: string | null; episodesAired: number | null },
+  anime: AiringFacts,
   entry: Pick<UserAnimeEntryDto, 'status' | 'episodesWatched' | 'completedAt'> | null,
   edited: { status: WatchStatus; episodesWatched: number },
+  resumesAs: EntryResumeDto['status'] = 'Watching',
 ): boolean {
-  if (entry && (entry.status === 'Completed' || entry.episodesWatched > 0 || entry.completedAt !== null)) return false
+  if (entry && (entry.status === 'Completed' || entry.completedAt !== null)) return false
+  if (entry?.status === 'Rewatching' || resumesAs === 'Rewatching') return false
   const { totalEpisodes, airingStatus, episodesAired } = anime
   const canComplete =
     totalEpisodes !== null &&
     hasAiredEpisodes(airingStatus, episodesAired) &&
     everythingHasAired(airingStatus, totalEpisodes, episodesAired)
+  if (!canComplete) return false
   const reachesTotal = edited.status === (entry?.status ?? 'PlanToWatch') && edited.episodesWatched === totalEpisodes
-  return canComplete && (edited.status === 'Completed' || reachesTotal)
+  const watchedBefore = entry?.episodesWatched ?? 0
+  return (edited.status === 'Completed' || reachesTotal) && (watchedBefore === 0 || totalEpisodes - watchedBefore > 1)
 }
 
 export type FinishAnswer = 'today' | 'date' | 'unknown'
@@ -137,21 +157,14 @@ export type FinishAnswer = 'today' | 'date' | 'unknown'
 // What the answered edit sends (add-time-zone-setting-and-fix-dates design
 // D10). Today sends it as it stands, and the server fills the day in. The other
 // two choose Completed and leave a typed count out: after I don't know it would
-// fill in today as the start date. A rewatch typed to its end counts as one
-// either way.
-export function withFinishAnswer(
-  edit: UserAnimeEntryEditRequest,
-  answer: FinishAnswer,
-  date: string,
-  statusBefore: WatchStatus,
-): UserAnimeEntryEditRequest {
+// fill in today as the start date, and be logged as watched today.
+export function withFinishAnswer(edit: UserAnimeEntryEditRequest, answer: FinishAnswer, date: string): UserAnimeEntryEditRequest {
   if (answer === 'today') return edit
   return {
     ...edit,
     status: 'Completed',
     episodesWatched: undefined,
     completedAt: answer === 'date' ? date : null,
-    countsAsRewatch: edit.countsAsRewatch ?? (statusBefore === 'Rewatching' ? true : undefined),
   }
 }
 

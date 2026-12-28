@@ -238,6 +238,23 @@ public class UserAnimeEntryEditServiceRecordsTests
         Assert.Equal(expected, await RecordsOfAsync(typed, new() { Status = WatchStatus.Completed, CountsAsRewatch = false, RewatchCount = 2 }));
     }
 
+    // For a first watch an empty finish date says that I don't know when. A rewatch is never
+    // asked, so there it is only the first watch's date being cleared.
+    [Fact]
+    public async Task ClearingTheFinishDateWithARewatchKeepsItsEpisodesInTheLog()
+    {
+        using var rewatching = await WithEntryAsync(WatchStatus.Rewatching, 3, completedAt: LongAgo, rewatchCount: 1);
+        using var setAside = await WithEntryAsync(WatchStatus.OnHold, 3, completedAt: LongAgo, rewatchCount: 1);
+        using var firstWatch = await WithEntryAsync(WatchStatus.Watching, 3, completedAt: LongAgo);
+
+        Assert.Equal(
+            ["Episode 12 (3)", "Completed from Rewatching", "Finish date cleared", "Rewatch count 2"],
+            await RecordsOfAsync(rewatching, new() { Status = WatchStatus.Completed, CountsAsRewatch = true, CompletedAt = null }));
+        Assert.Equal(
+            ["Episode 12 (3)", "Completed from OnHold", "Finish date cleared"], await RecordsOfAsync(setAside, Completing(null)));
+        Assert.Equal(["Completed from Watching (3)", "Finish date cleared"], await RecordsOfAsync(firstWatch, Completing(null)));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(8)] // typed in the same save

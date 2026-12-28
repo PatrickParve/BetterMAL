@@ -1,9 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { DateField } from './DateField.tsx'
 import { FinishDateQuestion, type FinishDateQuestionHandle } from './FinishDateQuestion.tsx'
 import { Modal } from './Modal.tsx'
-import { ApiError, deleteEntry, updateEntry } from '../api/client.ts'
-import type { EntryEditorTarget, UserAnimeEntryDto, UserAnimeEntryEditRequest, WatchStatus } from '../api/types.ts'
+import { ApiError, deleteEntry, getEntryResume, updateEntry } from '../api/client.ts'
+import type { EntryEditorTarget, EntryResumeDto, UserAnimeEntryDto, UserAnimeEntryEditRequest, WatchStatus } from '../api/types.ts'
 import { useAnimeRank } from '../context/AnimeRankContext.tsx'
 import {
   asksWhenFinished,
@@ -11,6 +11,7 @@ import {
   everythingHasAired,
   hasAiredEpisodes,
   isHandOrderable,
+  onlyLogKnowsRewatch,
   withFinishAnswer,
   type FinishAnswer,
 } from '../utils/anime.ts'
@@ -84,10 +85,28 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // place, since the question's date is this form's finish date.
   const [finishAnswer, setFinishAnswer] = useState<FinishAnswer | null>(null)
   const questionRef = useRef<FinishDateQuestionHandle>(null)
+  // What raising the count makes of an entry that only the log may know as a
+  // rewatch (fix-log-records-rewatches-and-undo design D8). Until the answer is
+  // here, and when none comes, it is a first watch.
+  const [resumesAs, setResumesAs] = useState<EntryResumeDto['status']>('Watching')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    if (!target.entry || !onlyLogKnowsRewatch(target, target.entry)) return
+    let closed = false
+    getEntryResume(target.animeId).then(
+      (resume) => {
+        if (!closed) setResumesAs(resume.status)
+      },
+      () => {},
+    )
+    return () => {
+      closed = true
+    }
+  }, [target])
 
   // Mirrors the backend's own completion target (UserAnimeEntryEditService.
   // ApplyEpisodesWatched): always the total, unconditionally — the
@@ -113,7 +132,7 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // reaching the total) asks this question — never from any other status.
   const endingRewatchEarly = initialStatus === 'Rewatching' && status === 'Completed'
 
-  const asksFinishDate = asksWhenFinished(target, entry, { status, episodesWatched })
+  const asksFinishDate = asksWhenFinished(target, entry, { status, episodesWatched }, resumesAs)
   const shownAnswer = completedAt ? 'date' : finishAnswer
   // Taking the completion back takes the answer with it, its date included. A
   // date entered under Dates stays, as any other date does.
@@ -154,7 +173,7 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
       completedAt: completedAt !== initialCompletedAt ? completedAt || null : undefined,
       countsAsRewatch: endingRewatchEarly ? countsAsRewatch : undefined,
     }
-    return asksFinishDate && shownAnswer ? withFinishAnswer(request, shownAnswer, completedAt, initialStatus) : request
+    return asksFinishDate && shownAnswer ? withFinishAnswer(request, shownAnswer, completedAt) : request
   }
 
   // What Save and Rank both stop for.

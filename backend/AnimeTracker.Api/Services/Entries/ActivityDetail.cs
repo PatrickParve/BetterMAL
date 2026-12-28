@@ -46,6 +46,12 @@ public static class ActivityDetail
         row.ChangeType == ActivityChangeType.StatusChanged
         && row.ChangeDetail?.EndsWith(ToRewatching, StringComparison.Ordinal) == true;
 
+    /// <summary>Whether a row of the log puts a rewatch On hold or drops it.</summary>
+    public static bool SetsRewatchAside(ActivityLog row) =>
+        row.ChangeType == ActivityChangeType.StatusChanged
+        && (row.ChangeDetail == StatusChange(WatchStatus.Rewatching, WatchStatus.OnHold)
+            || row.ChangeDetail == StatusChange(WatchStatus.Rewatching, WatchStatus.Dropped));
+
     /// <summary>Whether a row of the log takes a rewatch back to Completed unfinished, which is
     /// the only <see cref="StatusChange"/> to Completed. Every other way there is a
     /// completion.</summary>

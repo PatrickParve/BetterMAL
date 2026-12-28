@@ -126,6 +126,13 @@ export type UserAnimeEntryEditRequest = {
   scoresCompletion?: boolean
 }
 
+// What raising an entry's count would make it: the answer of
+// GET /api/anime/{id}/entry/resume, asked where only the log knows whether it is
+// a rewatch (utils/anime.ts onlyLogKnowsRewatch).
+export type EntryResumeDto = {
+  status: 'Watching' | 'Rewatching'
+}
+
 // The dropdown's "series" row (design.md decision 5) — id is the root
 // entry's MAL id and so is itself the navigation target (key-series-by-root-
 // anime-id design.md D1/D7), entryCount covers every member. Backend

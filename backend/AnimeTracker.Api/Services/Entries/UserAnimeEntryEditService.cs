@@ -73,9 +73,12 @@ public class UserAnimeEntryEditService(
         var airedSoFar = await scheduleService.EpisodesAiredAsOfAsync(anime, now, ct);
         var hasAired = AiredEpisodeGate.HasAired(anime, airedSoFar);
 
-        ApplyEpisodesWatched(request, entry, anime, animeId, originalStatus, today, airedSoFar, hasAired, changes);
+        // Of the entry as it was before this edit.
+        var isRewatch = await RewatchCheck.IsRewatchAsync(db, anime, entry, airedSoFar, ct);
+
+        ApplyEpisodesWatched(request, entry, anime, animeId, originalStatus, isRewatch, today, airedSoFar, hasAired, changes);
         ApplyStatus(
-            request, entry, anime, animeId, originalStatus, originalEpisodesWatched, today, airedSoFar, hasAired, changes);
+            request, entry, anime, animeId, originalStatus, isRewatch, originalEpisodesWatched, today, airedSoFar, hasAired, changes);
         ApplyDates(request, entry, today, changes);
         ApplyScore(request, entry, animeId, hasAired, changes);
         ApplyRewatchCount(request, entry, animeId, originalRewatchCount, hasAired, changes);
@@ -137,6 +140,18 @@ public class UserAnimeEntryEditService(
         return UserAnimeEntryDto.FromEntity(entry);
     }
 
+    public async Task<EntryResumeDto> GetResumeAsync(int animeId, CancellationToken ct = default)
+    {
+        var anime = await db.AnimeMetadata.AsNoTracking().FirstOrDefaultAsync(a => a.Id == animeId, ct)
+            ?? throw new AnimeNotFoundException(animeId);
+        var entry = await db.UserAnimeEntries.AsNoTracking().FirstOrDefaultAsync(e => e.AnimeId == animeId, ct)
+            ?? throw new EntryNotFoundException(animeId);
+
+        var airedSoFar = await scheduleService.EpisodesAiredAsOfAsync(anime, _clock.GetUtcNow(), ct);
+        return new EntryResumeDto(
+            await RewatchCheck.IsRewatchAsync(db, anime, entry, airedSoFar, ct) ? WatchStatus.Rewatching : WatchStatus.Watching);
+    }
+
     public async Task RemoveEntryAsync(int animeId, CancellationToken ct = default)
     {
         var entry = await db.UserAnimeEntries.FirstOrDefaultAsync(e => e.AnimeId == animeId, ct)
@@ -183,17 +198,18 @@ public class UserAnimeEntryEditService(
     private static bool CanComplete(AnimeMetadata anime, int? airedSoFar, bool hasAired) =>
         hasAired && anime.TotalEpisodes is not null && AiredEpisodeGate.EverythingHasAired(anime, airedSoFar);
 
-    // The finish date a completion fills in, shared by the same two paths: only
-    // where the entry has none, since MAL itself keeps the original finish date
-    // across rewatches, and only where the request says nothing about it, so one
-    // it leaves empty on purpose stays empty (add-time-zone-setting-and-fix-dates
-    // design D5). Skipped too where the entry's start date will be later than
-    // today, which a move to a time zone further west allows for a few hours:
-    // ApplyDates would refuse the whole edit over a date the user never entered.
-    private static void FillFinishDate(UserAnimeEntryEditRequest request, UserAnimeEntry entry, DateOnly today)
+    // The finish date a completion fills in, shared by the same two paths: never
+    // for a rewatch, since the date is the first watch's, also when nobody knows
+    // it (fix-log-records-rewatches-and-undo design D7). Only where the entry has
+    // none, and only where the request says nothing about it, so one it leaves
+    // empty on purpose stays empty (add-time-zone-setting-and-fix-dates design
+    // D5). Skipped too where the entry's start date will be later than today,
+    // which a move to a time zone further west allows for a few hours: ApplyDates
+    // would refuse the whole edit over a date the user never entered.
+    private static void FillFinishDate(UserAnimeEntryEditRequest request, UserAnimeEntry entry, bool isRewatch, DateOnly today)
     {
         var resolvedStartedAt = request.HasStartedAt ? request.StartedAt : entry.StartedAt;
-        if (entry.CompletedAt is null && !request.HasCompletedAt && !(resolvedStartedAt > today))
+        if (!isRewatch && entry.CompletedAt is null && !request.HasCompletedAt && !(resolvedStartedAt > today))
             entry.CompletedAt = today;
     }
 
@@ -206,13 +222,14 @@ public class UserAnimeEntryEditService(
 
     // Whether the episodes that choosing Completed fills in get a record. Not
     // when I don't know when I finished it, which the request says by leaving the
-    // finish date empty, nor for a rewatch it doesn't count as finished. And not
-    // where nothing was marked and the anime had a finish date before: that
-    // counts the whole watch, and a record would count it twice.
+    // finish date empty, nor for a rewatch it doesn't count as finished. A rewatch
+    // is never asked when it was finished, so a date emptied there says nothing of
+    // its episodes. And not where nothing was marked and the anime had a finish
+    // date before: that counts the whole watch, and a record would count it twice.
     private static bool RecordsFilledInEpisodes(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, WatchStatus originalStatus, int originalEpisodesWatched)
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, WatchStatus originalStatus, bool isRewatch, int originalEpisodesWatched)
     {
-        if (request.HasCompletedAt && request.CompletedAt is null)
+        if (!isRewatch && request.HasCompletedAt && request.CompletedAt is null)
             return false;
 
         return originalStatus == WatchStatus.Rewatching
@@ -221,8 +238,8 @@ public class UserAnimeEntryEditService(
     }
 
     private static void ApplyEpisodesWatched(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, DateOnly today,
-        int? airedSoFar, bool hasAired,
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, bool isRewatch,
+        DateOnly today, int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
         if (request.EpisodesWatched is not { } newEpisodes || newEpisodes == entry.EpisodesWatched)
@@ -307,7 +324,7 @@ public class UserAnimeEntryEditService(
             if (originalStatus != WatchStatus.Completed && newEpisodes == target && CanComplete(anime, airedSoFar, hasAired))
             {
                 entry.Status = WatchStatus.Completed;
-                FillFinishDate(request, entry, today);
+                FillFinishDate(request, entry, isRewatch, today);
                 if (originalStatus == WatchStatus.Rewatching)
                     entry.RewatchCount++;
                 changes.Add((ActivityChangeType.Completed, ActivityDetail.CompletedFrom(originalStatus), null));
@@ -345,7 +362,7 @@ public class UserAnimeEntryEditService(
     }
 
     private static void ApplyStatus(
-        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus,
+        UserAnimeEntryEditRequest request, UserAnimeEntry entry, AnimeMetadata anime, int animeId, WatchStatus originalStatus, bool isRewatch,
         int originalEpisodesWatched, DateOnly today, int? airedSoFar, bool hasAired,
         List<(ActivityChangeType Type, string Detail, int? PreviousEpisodesWatched)> changes)
     {
@@ -379,13 +396,13 @@ public class UserAnimeEntryEditService(
             int? heldEpisodesWatched = null;
             if (total > originalEpisodesWatched)
             {
-                if (RecordsFilledInEpisodes(request, entry, originalStatus, originalEpisodesWatched))
+                if (RecordsFilledInEpisodes(request, entry, originalStatus, isRewatch, originalEpisodesWatched))
                     changes.Add((ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(total), originalEpisodesWatched));
                 else
                     heldEpisodesWatched = originalEpisodesWatched;
             }
 
-            FillFinishDate(request, entry, today);
+            FillFinishDate(request, entry, isRewatch, today);
             entry.EpisodesWatched = total; // mirror MAL's own UI, which auto-fills episodes on completion
 
             // Ending a rewatch early (design.md D2): choosing Completed while still

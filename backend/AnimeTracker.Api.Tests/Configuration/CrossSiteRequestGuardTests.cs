@@ -134,6 +134,7 @@ public class CrossSiteRequestGuardTests
     [
         "api/airing",
         "api/anime/{animeId:int}",
+        "api/anime/{animeId:int}/entry/resume", // read-only: whether raising an entry's count makes it Watching or Rewatching, from the stored entry and log, no outside call, nothing written (UserAnimeEntryEditService.GetResumeAsync)
         "api/anime/{animeId:int}/my-rank",   // read-only: where the anime stands in the ranking built from stored entries, no outside call, nothing written (AnimeRankingService.GetSnapshotAsync)
         "api/anime/{animeId:int}/score-history", // read-only: stored records, no outside call, nothing written (ScoreHistoryService)
         "api/anime/search",                  // writes: may enqueue a background series build (AnimeSearchService.ScheduleSeriesBuildForTopMatch)

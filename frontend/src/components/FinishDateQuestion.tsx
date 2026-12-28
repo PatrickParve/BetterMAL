@@ -24,12 +24,11 @@ type FinishDateQuestionProps = {
   onAnswer: (answer: FinishAnswer, date: string) => void
 }
 
-// "When did you finish it?" (list-editing, "Completing an anime I had not
-// started asks when I finished it"): Today, a date or I don't know, with nothing
-// chosen beforehand. The entry editor and the progress rows' box both ask it
-// with this, and keep the answer themselves. The answers are native radio
-// buttons, drawn as ordinary ones, so the arrow keys, Space and a screen reader
-// work as in any radio group.
+// "When did you finish it?" (list-editing, "Completing an anime asks when I
+// finished it"): Today, a date or I don't know, with nothing chosen beforehand.
+// The entry editor and the progress rows' box both ask it with this, and keep
+// the answer themselves. The answers are native radio buttons, drawn as ordinary
+// ones, so the arrow keys, Space and a screen reader work as in any radio group.
 export function FinishDateQuestion({ ref, answer, date, onAnswer }: FinishDateQuestionProps) {
   const answered = answer !== null && (answer !== 'date' || date !== '')
   // Save was pressed without an answer, and nothing has been answered since.

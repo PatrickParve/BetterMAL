@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import type { IncrementTarget, UserAnimeEntryDto, UserAnimeEntryEditRequest } from '../api/types.ts'
-import { ApiError, updateEntry } from '../api/client.ts'
+import { ApiError, getEntryResume, updateEntry } from '../api/client.ts'
 import { CompletionScoreOverlay } from '../components/CompletionScoreOverlay.tsx'
 import { FinishDateOverlay } from '../components/FinishDateOverlay.tsx'
-import { asksWhenFinished, withFinishAnswer, type FinishAnswer } from '../utils/anime.ts'
+import { asksWhenFinished, onlyLogKnowsRewatch, withFinishAnswer, type FinishAnswer } from '../utils/anime.ts'
 import { useActionFailure } from './ActionFailureContext.tsx'
 
 type PromptState = {
@@ -42,7 +42,19 @@ const CompletionPromptContext = createContext<CompletionPromptContextValue | nul
 export function CompletionPromptProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [question, setQuestion] = useState<QuestionState | null>(null)
-  const reportFailure = useActionFailure()
+  const reportActionFailure = useActionFailure()
+
+  // Leave the count as-is; the notice is what accounts for it
+  // (action-failure-notices: "The system SHALL NOT silently roll an action back
+  // and say nothing").
+  const reportFailure = useCallback(
+    (target: IncrementTarget, err: unknown) =>
+      reportActionFailure({
+        title: `Couldn't update ${target.animeTitle}`,
+        reason: err instanceof ApiError ? err.reason : null,
+      }),
+    [reportActionFailure],
+  )
 
   // Closes over reportFailure alongside setPrompt; both are stable for the
   // life of the app (reportFailure via ActionFailureProvider's own stable
@@ -52,13 +64,7 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     try {
       saved = await updateEntry(target.animeId, { ...target.extraEdit, ...edit })
     } catch (err) {
-      // Leave the count as-is; the notice is what accounts for it
-      // (action-failure-notices: "The system SHALL NOT silently roll an
-      // action back and say nothing").
-      reportFailure({
-        title: `Couldn't update ${target.animeTitle}`,
-        reason: err instanceof ApiError ? err.reason : null,
-      })
+      reportFailure(target, err)
       return
     }
     target.onSaved(saved)
@@ -109,16 +115,27 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
   )
 
   // The row stays locked until this settles, so closing the question settles it
-  // too, with nothing saved.
+  // too, with nothing saved. A rewatch I set aside isn't asked about, and where
+  // only the log knows it as one, the server says so first.
   const setEpisodesWatched = useCallback(async (target: IncrementTarget, value: number) => {
     const edit = { episodesWatched: value }
     const entry = { status: target.previousStatus, episodesWatched: target.episodesWatched, completedAt: target.completedAt }
-    if (!asksWhenFinished(target, entry, { status: target.previousStatus, episodesWatched: value })) return save(target, edit)
+    const edited = { status: target.previousStatus, episodesWatched: value }
+    let asks = asksWhenFinished(target, entry, edited)
+    if (asks && onlyLogKnowsRewatch(target, entry)) {
+      try {
+        asks = asksWhenFinished(target, entry, edited, (await getEntryResume(target.animeId)).status)
+      } catch (err) {
+        reportFailure(target, err)
+        return
+      }
+    }
+    if (!asks) return save(target, edit)
 
     const answered = await new Promise<UserAnimeEntryEditRequest | null>((resolve) =>
       setQuestion({
         target,
-        onAnswer: (answer, date) => resolve(withFinishAnswer(edit, answer, date, target.previousStatus)),
+        onAnswer: (answer, date) => resolve(withFinishAnswer(edit, answer, date)),
         onClose: () => {
           setQuestion(null)
           resolve(null)
@@ -129,7 +146,7 @@ export function CompletionPromptProvider({ children }: { children: ReactNode }) 
     await save(target, answered)
     // Not another row's, opened since this one was closed while it was saving.
     setQuestion((shown) => (shown?.target === target ? null : shown))
-  }, [save])
+  }, [save, reportFailure])
 
   function handleClose(saved: UserAnimeEntryDto | null) {
     const onClosed = prompt?.onClosed

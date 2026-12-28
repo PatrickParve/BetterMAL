@@ -13,6 +13,7 @@ import type {
   CompareAnimeDto,
   CompareAnimeLookupDto,
   CompareMalListDto,
+  EntryResumeDto,
   GamePoolDto,
   GameSettings,
   GuessTheAnimeEndDto,
@@ -332,6 +333,12 @@ export async function updateEntry(animeId: number, request: UserAnimeEntryEditRe
   })
   notifyRankingChanged()
   return entry
+}
+
+// Whether raising an entry's count makes it Watching or Rewatching. A stored-data
+// read of the entry and the log: nothing written.
+export function getEntryResume(animeId: number): Promise<EntryResumeDto> {
+  return fetchJson<EntryResumeDto>(`/api/anime/${animeId}/entry/resume`)
 }
 
 export async function deleteEntry(animeId: number): Promise<void> {

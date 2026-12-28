@@ -19,8 +19,9 @@ public interface IAiringWatchStatusService
     /// <summary>Applies both directions to every entry among
     /// <paramref name="entries"/> whose condition matches; a no-op for every
     /// other entry, so passing the full read-path list is always safe.
-    /// However many entries qualify, this costs one tracked read and one
-    /// save, and nothing when none qualify. A conflicting concurrent change
+    /// However many entries qualify, this costs one tracked read, one read of
+    /// the activity log where a completion needs a finish date, and one save,
+    /// and nothing when none qualify. A conflicting concurrent change
     /// to one entry drops only that entry; the rest still save.
     ///
     /// Mutates each settled entry's Status in place — even though the

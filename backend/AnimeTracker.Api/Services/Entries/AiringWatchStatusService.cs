@@ -1,5 +1,6 @@
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Profile;
 using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AnimeTracker.Api.Services.Entries;
 
 /// <summary>SettleAsync picks entries to move with no database access, then
-/// makes one tracked read and one save for however many qualify — nothing
-/// touches the database when none do (design.md D5-D7).</summary>
+/// makes one tracked read, at most one read of the log and one save for
+/// however many qualify — nothing touches the database when none do (design.md
+/// D5-D7).</summary>
 public class AiringWatchStatusService(
     AnimeTrackerDbContext db,
     IEntrySyncScheduler syncScheduler,
@@ -25,9 +27,9 @@ public class AiringWatchStatusService(
         IReadOnlyDictionary<int, int> airedSoFarByAnimeId,
         CancellationToken ct = default)
     {
-        // Read once, for the finish dates filled in and for their log records,
-        // so the two never fall on different days
-        // (add-time-zone-setting-and-fix-dates design D5).
+        // Read once, for a finish date of today and for its log record, so the
+        // two never fall on different days (add-time-zone-setting-and-fix-dates
+        // design D5).
         var now = _clock.GetUtcNow();
         var today = localTimeConverter.GetLocalDate(now);
 
@@ -74,17 +76,28 @@ public class AiringWatchStatusService(
         var ids = picked.Select(p => p.CallerEntry.AnimeId).Distinct().ToList();
         var trackedById = await db.UserAnimeEntries.Where(e => ids.Contains(e.AnimeId)).ToDictionaryAsync(e => e.AnimeId, ct);
 
+        // And one read of the log, for the completions that need a finish date.
+        var undated = picked
+            .Where(p => p.Direction == Direction.Complete
+                && trackedById.TryGetValue(p.CallerEntry.AnimeId, out var entry)
+                && entry is { Status: WatchStatus.Watching, CompletedAt: null })
+            .Select(p => p.CallerEntry.AnimeId)
+            .ToList();
+        var lastEpisodeDays = undated.Count > 0 ? await ReadLastEpisodeDaysAsync(undated, ct) : [];
+
         // Pass 2, in caller order: re-check under the fresh read, then queue
-        // the change and its log row.
-        var applied = new Dictionary<int, (UserAnimeEntry Entry, ActivityLog Log, Direction Direction)>();
+        // the change and its log rows.
+        var applied = new Dictionary<int, (UserAnimeEntry Entry, List<ActivityLog> Logs, Direction Direction)>();
         foreach (var (callerEntry, direction) in picked)
         {
             if (!trackedById.TryGetValue(callerEntry.AnimeId, out var tracked))
                 continue;
 
-            var log = direction == Direction.Reopen ? TryReopen(tracked, now) : TryComplete(tracked, now, today);
-            if (log is not null)
-                applied[callerEntry.AnimeId] = (tracked, log, direction);
+            var logs = direction == Direction.Reopen
+                ? TryReopen(tracked, now)
+                : TryComplete(tracked, now, today, lastEpisodeDays.TryGetValue(tracked.AnimeId, out var day) ? day : null);
+            if (logs.Count > 0)
+                applied[callerEntry.AnimeId] = (tracked, logs, direction);
         }
 
         await SaveDroppingConflictsAsync(applied, ct);
@@ -97,13 +110,40 @@ public class AiringWatchStatusService(
                 callerEntry.Status = tracked.Status;
     }
 
-    private ActivityLog? TryReopen(UserAnimeEntry tracked, DateTimeOffset now)
+    // The local day of the last episode I marked in each anime's present watch,
+    // which its last move to Rewatching or its removal began. None where the log
+    // has no such episode (fix-log-records-rewatches-and-undo design D7).
+    private async Task<Dictionary<int, DateOnly>> ReadLastEpisodeDaysAsync(List<int> animeIds, CancellationToken ct)
+    {
+        var records = await db.ActivityLogs.AsNoTracking()
+            .Where(l => animeIds.Contains(l.AnimeId)
+                && (l.ChangeType == ActivityChangeType.EpisodeIncremented
+                    || l.ChangeType == ActivityChangeType.Removed
+                    || (l.ChangeType == ActivityChangeType.StatusChanged
+                        && l.ChangeDetail != null && l.ChangeDetail.EndsWith(ActivityDetail.ToRewatching))))
+            .OrderBy(l => l.Timestamp)
+            .ThenBy(l => l.Id)
+            .ToListAsync(ct);
+
+        var days = new Dictionary<int, DateOnly>();
+        foreach (var record in records)
+        {
+            if (record.ChangeType != ActivityChangeType.EpisodeIncremented)
+                days.Remove(record.AnimeId);
+            else if (ProfileService.ParseNewEpisodesWatched(record) > record.PreviousEpisodesWatched)
+                days[record.AnimeId] = localTimeConverter.GetLocalDate(record.Timestamp);
+        }
+
+        return days;
+    }
+
+    private List<ActivityLog> TryReopen(UserAnimeEntry tracked, DateTimeOffset now)
     {
         // Re-checked under this fresh, tracked read: a concurrent settle (or
         // an interactive edit) may have already moved the entry off Completed
         // since the caller's own read resolved the condition that got us here.
         if (tracked.Status != WatchStatus.Completed)
-            return null;
+            return [];
 
         tracked.Status = WatchStatus.Watching;
         tracked.PendingSync = true;
@@ -115,36 +155,53 @@ public class AiringWatchStatusService(
             ChangeDetail = ActivityDetail.StatusChange(WatchStatus.Completed, WatchStatus.Watching),
         };
         db.ActivityLogs.Add(activityLog);
-        return activityLog;
+        return [activityLog];
     }
 
-    private ActivityLog? TryComplete(UserAnimeEntry tracked, DateTimeOffset now, DateOnly today)
+    private List<ActivityLog> TryComplete(UserAnimeEntry tracked, DateTimeOffset now, DateOnly today, DateOnly? lastEpisodeDay)
     {
         // Re-checked under this fresh, tracked read for the same reason as
         // TryReopen — the entry may already have moved off Watching.
         if (tracked.Status != WatchStatus.Watching)
-            return null;
+            return [];
 
         tracked.Status = WatchStatus.Completed;
-        // Never overwrites an existing finish date, nor fills one in before a
-        // start date that is later than today, as UserAnimeEntryEditService's
-        // FillFinishDate does.
-        if (tracked.CompletedAt is null && !(tracked.StartedAt > today))
-            tracked.CompletedAt = today;
         tracked.PendingSync = true;
-        var activityLog = new ActivityLog
+        var activityLogs = new List<ActivityLog>
         {
-            AnimeId = tracked.AnimeId,
-            Timestamp = now,
-            ChangeType = ActivityChangeType.Completed,
-            ChangeDetail = ActivityDetail.CompletedFrom(WatchStatus.Watching),
+            new()
+            {
+                AnimeId = tracked.AnimeId,
+                Timestamp = now,
+                ChangeType = ActivityChangeType.Completed,
+                ChangeDetail = ActivityDetail.CompletedFrom(WatchStatus.Watching),
+            },
         };
-        db.ActivityLogs.Add(activityLog);
-        return activityLog;
+
+        // The day I watched it to its end, which may be long before its total
+        // became known. Never overwrites an existing finish date, nor fills one in
+        // before the start date, as UserAnimeEntryEditService's FillFinishDate
+        // does. Recorded only when it isn't the day of the records themselves.
+        var finishedOn = lastEpisodeDay ?? today;
+        if (tracked.CompletedAt is null && !(tracked.StartedAt > finishedOn))
+        {
+            tracked.CompletedAt = finishedOn;
+            if (finishedOn != today)
+                activityLogs.Add(new ActivityLog
+                {
+                    AnimeId = tracked.AnimeId,
+                    Timestamp = now,
+                    ChangeType = ActivityChangeType.FinishDateChanged,
+                    ChangeDetail = ActivityDetail.FinishDate(finishedOn),
+                });
+        }
+
+        db.ActivityLogs.AddRange(activityLogs);
+        return activityLogs;
     }
 
     private async Task SaveDroppingConflictsAsync(
-        Dictionary<int, (UserAnimeEntry Entry, ActivityLog Log, Direction Direction)> applied,
+        Dictionary<int, (UserAnimeEntry Entry, List<ActivityLog> Logs, Direction Direction)> applied,
         CancellationToken ct)
     {
         // This needs a loop, not one pass over ex.Entries: a failed save
@@ -174,9 +231,9 @@ public class AiringWatchStatusService(
 
                 foreach (var entry in conflicted)
                 {
-                    var (_, log, direction) = applied[entry.AnimeId];
+                    var (_, logs, direction) = applied[entry.AnimeId];
                     applied.Remove(entry.AnimeId);
-                    db.ActivityLogs.Remove(log);
+                    db.ActivityLogs.RemoveRange(logs);
                     await db.Entry(entry).ReloadAsync(ct);
                     logger.LogInformation(
                         direction == Direction.Reopen

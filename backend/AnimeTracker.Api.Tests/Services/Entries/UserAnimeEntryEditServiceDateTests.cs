@@ -377,6 +377,84 @@ public class UserAnimeEntryEditServiceDateTests
         Assert.Equal(recordedAs, (await db.ActivityLogs.SingleAsync()).ChangeType);
     }
 
+    // A rewatch, also one I had set aside, has the finish date of the first watch or none
+    // (fix-log-records-rewatches-and-undo design D7, D8).
+
+    public static TheoryData<WatchStatus, UserAnimeEntryEditRequest> WaysToFinishARewatch()
+    {
+        var ways = new TheoryData<WatchStatus, UserAnimeEntryEditRequest>();
+        foreach (var before in new[] { WatchStatus.Rewatching, WatchStatus.OnHold, WatchStatus.Dropped })
+        {
+            ways.Add(before, new() { EpisodesWatched = 24 }); // "+" or a typed count
+            ways.Add(before, new() { Status = before, EpisodesWatched = 24 }); // typed in the editor, which sends the status too
+            ways.Add(before, new() { Status = WatchStatus.Completed });
+            ways.Add(before, new() { Status = WatchStatus.Completed, CountsAsRewatch = true });
+        }
+        return ways;
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysToFinishARewatch))]
+    public async Task ARewatchLeavesAnEmptyFinishDateEmptyAndAnOlderOneAlone(WatchStatus before, UserAnimeEntryEditRequest request)
+    {
+        using var undated = CreateDb();
+        using var dated = CreateDb();
+        var firstFinished = new DateOnly(2019, 5, 3);
+        await SeedAsync(undated, 1, status: before, episodesWatched: 23);
+        await SeedAsync(dated, 1, status: before, episodesWatched: 23, completedAt: firstFinished);
+        if (before != WatchStatus.Rewatching)
+            await LogStatusChangeAsync(undated, WatchStatus.Rewatching, before);
+
+        var withoutDate = await CreateService(undated).UpdateEntryAsync(1, request);
+        var withDate = await CreateService(dated).UpdateEntryAsync(1, request);
+
+        Assert.Equal((WatchStatus.Completed, null), (withoutDate.Status, withoutDate.CompletedAt));
+        Assert.Equal((WatchStatus.Completed, firstFinished), (withDate.Status, withDate.CompletedAt));
+        Assert.Empty(await undated.ActivityLogs.Where(l => l.ChangeType == ActivityChangeType.FinishDateChanged).ToListAsync());
+        Assert.Empty(await dated.ActivityLogs.Where(l => l.ChangeType == ActivityChangeType.FinishDateChanged).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(WatchStatus.OnHold)]
+    [InlineData(WatchStatus.Dropped)]
+    public async Task AFirstWatchISetAsideIsFinishedToday(WatchStatus before)
+    {
+        using var reached = CreateDb();
+        using var chosen = CreateDb();
+        foreach (var db in new[] { reached, chosen })
+        {
+            await SeedAsync(db, 1, status: before, episodesWatched: 23);
+            await LogStatusChangeAsync(db, WatchStatus.Watching, before);
+        }
+
+        Assert.Equal(LocalDayKit.Day, (await CreateService(reached).UpdateEntryAsync(1, new() { EpisodesWatched = 24 })).CompletedAt);
+        Assert.Equal(LocalDayKit.Day, (await CreateService(chosen).UpdateEntryAsync(1, new() { Status = WatchStatus.Completed })).CompletedAt);
+    }
+
+    [Fact]
+    public async Task AFinishDateGivenWithARewatchIsKept()
+    {
+        using var db = CreateDb();
+        await SeedAsync(db, 1, status: WatchStatus.Rewatching, episodesWatched: 23);
+        var given = new DateOnly(2019, 5, 3);
+
+        var result = await CreateService(db).UpdateEntryAsync(1, new() { Status = WatchStatus.Completed, CompletedAt = given });
+
+        Assert.Equal(given, result.CompletedAt);
+    }
+
+    private static async Task LogStatusChangeAsync(AnimeTrackerDbContext db, WatchStatus from, WatchStatus to)
+    {
+        db.ActivityLogs.Add(new ActivityLog
+        {
+            AnimeId = 1,
+            Timestamp = LocalDayKit.JustAfterMidnight.AddDays(-30),
+            ChangeType = ActivityChangeType.StatusChanged,
+            ChangeDetail = ActivityDetail.StatusChange(from, to),
+        });
+        await db.SaveChangesAsync();
+    }
+
     // A stored start date can be later than today for a few hours after a move to a time zone
     // further west. Today filled in as the finish date would then be refused as too early.
 

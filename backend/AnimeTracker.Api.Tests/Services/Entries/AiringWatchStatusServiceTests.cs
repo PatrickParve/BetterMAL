@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using AnimeTracker.Api.Data;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Entries;
@@ -9,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.Entries;
@@ -222,6 +225,209 @@ public class AiringWatchStatusServiceTests
         Assert.Equal(WatchStatus.Completed, stored.Status);
         Assert.Equal(startedAt, stored.StartedAt);
         Assert.Null(stored.CompletedAt);
+    }
+
+    // --- The day of my last episode (fix-log-records-rewatches-and-undo design D7) ---
+
+    // Two days before the anime is completed, at an hour whose local day isn't UTC's.
+    private static readonly DateTimeOffset TwoDaysBefore = LocalDayKit.JustAfterMidnight.AddDays(-2);
+
+    private static void AddRecord(AnimeTrackerDbContext db, int animeId, DateTimeOffset at, ActivityChangeType type, string detail, int? from = null) =>
+        db.ActivityLogs.Add(new ActivityLog { AnimeId = animeId, Timestamp = at, ChangeType = type, ChangeDetail = detail, PreviousEpisodesWatched = from });
+
+    private static void AddRaise(AnimeTrackerDbContext db, int animeId, DateTimeOffset at, int from, int to) =>
+        AddRecord(db, animeId, at, ActivityChangeType.EpisodeIncremented, ActivityDetail.Episode(to), from);
+
+    // Completes anime 1, whose log the test has written, and gives its finish date with the text
+    // of the records that came of it.
+    private static async Task<(DateOnly? FinishedOn, string?[] Records)> CompleteAsync(AnimeTrackerDbContext db)
+    {
+        await db.SaveChangesAsync();
+        var before = await db.ActivityLogs.CountAsync();
+
+        await CreateService(db).SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int>());
+
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(WatchStatus.Completed, stored.Status);
+        var records = (await db.ActivityLogs.OrderBy(l => l.Id).ToListAsync()).Skip(before).ToList();
+        Assert.All(records, r => Assert.Equal(LocalDayKit.JustAfterMidnight, r.Timestamp));
+        return (stored.CompletedAt, records.Select(r => r.ChangeDetail).ToArray());
+    }
+
+    [Fact]
+    public async Task TheFinishDateIsTheDayOfMyLastEpisodeAndIsRecorded()
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        AddRaise(db, 1, TwoDaysBefore.AddDays(-7), 0, 11);
+        AddRaise(db, 1, TwoDaysBefore, 11, 12);
+
+        var (finishedOn, records) = await CompleteAsync(db);
+
+        Assert.Equal(new DateOnly(2026, 9, 19), finishedOn);
+        Assert.Equal(["Completed from Watching", "Finish date 2026-09-19"], records);
+    }
+
+    [Fact]
+    public async Task ALastEpisodeMarkedTodayGivesTodayWithoutARecord()
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        AddRaise(db, 1, LocalDayKit.JustAfterMidnight.AddSeconds(-30), 11, 12);
+
+        var (finishedOn, records) = await CompleteAsync(db);
+
+        Assert.Equal(LocalDayKit.Day, finishedOn);
+        Assert.Equal(["Completed from Watching"], records);
+    }
+
+    public static TheoryData<ActivityChangeType, string> WhatBeginsAWatch => new()
+    {
+        { ActivityChangeType.StatusChanged, "Completed -> Rewatching" },
+        { ActivityChangeType.StatusChanged, "OnHold -> Rewatching" },
+        { ActivityChangeType.Removed, "Removed from list" },
+    };
+
+    [Theory]
+    [MemberData(nameof(WhatBeginsAWatch))]
+    public async Task AnEpisodeOfAnEarlierWatchIsNotTheLastOne(ActivityChangeType type, string detail)
+    {
+        using var none = CreateDb();
+        using var one = CreateDb();
+        foreach (var db in new[] { none, one })
+        {
+            AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+            AddRaise(db, 1, TwoDaysBefore.AddDays(-7), 0, 12);
+            AddRecord(db, 1, TwoDaysBefore.AddDays(-6), type, detail);
+        }
+        AddRaise(one, 1, TwoDaysBefore, 0, 12);
+
+        // The log has no episode of this watch.
+        Assert.Equal((LocalDayKit.Day, "Completed from Watching"), Flat(await CompleteAsync(none)));
+        Assert.Equal((new DateOnly(2026, 9, 19), "Completed from Watching, Finish date 2026-09-19"), Flat(await CompleteAsync(one)));
+
+        static (DateOnly?, string) Flat((DateOnly? FinishedOn, string?[] Records) result) =>
+            (result.FinishedOn, string.Join(", ", result.Records));
+    }
+
+    [Fact]
+    public async Task OnlyARaiseIsAnEpisodeAndNothingElseBeginsAWatch()
+    {
+        using var db = CreateDb();
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        AddRaise(db, 1, TwoDaysBefore, 11, 12);
+        // A sync put the count back since the lowering.
+        AddRaise(db, 1, TwoDaysBefore.AddDays(1), 12, 10);
+        AddRecord(db, 1, TwoDaysBefore.AddDays(1), ActivityChangeType.StatusChanged, "OnHold -> Watching");
+        AddRecord(db, 1, TwoDaysBefore.AddDays(1), ActivityChangeType.ScoreChanged, "Score 8");
+
+        Assert.Equal(new DateOnly(2026, 9, 19), (await CompleteAsync(db)).FinishedOn);
+    }
+
+    [Fact]
+    public async Task TheLogIsReadInTheOrderOfItsTimesAndThenOfItsRecords()
+    {
+        using var stored = CreateDb();
+        AddEntry(stored, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        AddRaise(stored, 1, TwoDaysBefore, 11, 12);
+        AddRaise(stored, 1, TwoDaysBefore.AddDays(-7), 0, 11);
+
+        // One edit: what it did to the count before the rewatch isn't of the rewatch.
+        using var sameEdit = CreateDb();
+        AddEntry(sameEdit, 1, WatchStatus.Watching, "finished_airing", 12, 12);
+        AddRaise(sameEdit, 1, TwoDaysBefore, 11, 12);
+        AddRecord(sameEdit, 1, TwoDaysBefore, ActivityChangeType.StatusChanged, "Completed -> Rewatching");
+
+        Assert.Equal(new DateOnly(2026, 9, 19), (await CompleteAsync(stored)).FinishedOn);
+        Assert.Equal(LocalDayKit.Day, (await CompleteAsync(sameEdit)).FinishedOn);
+    }
+
+    [Fact]
+    public async Task NoFinishDateIsEarlierThanTheStartDate()
+    {
+        using var before = CreateDb();
+        using var sameDay = CreateDb();
+        AddEntry(before, 1, WatchStatus.Watching, "finished_airing", 12, 12).StartedAt = new DateOnly(2026, 9, 20);
+        AddEntry(sameDay, 1, WatchStatus.Watching, "finished_airing", 12, 12).StartedAt = new DateOnly(2026, 9, 19);
+        AddRaise(before, 1, TwoDaysBefore, 11, 12);
+        AddRaise(sameDay, 1, TwoDaysBefore, 11, 12);
+
+        var (finishedOn, records) = await CompleteAsync(before);
+
+        Assert.Null(finishedOn);
+        Assert.Equal(["Completed from Watching"], records);
+        Assert.Equal(new DateOnly(2026, 9, 19), (await CompleteAsync(sameDay)).FinishedOn);
+    }
+
+    [Fact]
+    public async Task AFinishDateThatIsThereIsKeptAndNotRecorded()
+    {
+        using var db = CreateDb();
+        var oldFinish = new DateOnly(2023, 1, 1);
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12).CompletedAt = oldFinish;
+        AddRaise(db, 1, TwoDaysBefore, 11, 12);
+
+        var (finishedOn, records) = await CompleteAsync(db);
+
+        Assert.Equal(oldFinish, finishedOn);
+        Assert.Equal(["Completed from Watching"], records);
+    }
+
+    [Fact]
+    public async Task SeveralCompletionsReadTheLogOnceAndEachTakesItsOwnDay()
+    {
+        var queries = new LogQueries();
+        using var db = CreateDb(queries);
+        for (var animeId = 1; animeId <= 4; animeId++)
+        {
+            AddEntry(db, animeId, WatchStatus.Watching, "finished_airing", 12, 12);
+            if (animeId < 4)
+                AddRaise(db, animeId, TwoDaysBefore.AddDays(-animeId), 11, 12);
+        }
+        await db.SaveChangesAsync();
+        var entries = await ReadUntrackedAsync(db);
+
+        await CreateService(db).SettleAsync(entries, new Dictionary<int, int>());
+
+        Assert.Equal(1, queries.Count);
+        var finished = await db.UserAnimeEntries.AsNoTracking().OrderBy(e => e.AnimeId).Select(e => e.CompletedAt).ToListAsync();
+        Assert.Equal([new(2026, 9, 18), new(2026, 9, 17), new(2026, 9, 16), LocalDayKit.Day], finished);
+    }
+
+    [Fact]
+    public async Task TheLogIsNotReadWhereNoFinishDateIsNeeded()
+    {
+        var queries = new LogQueries();
+        using var db = CreateDb(queries);
+        AddEntry(db, 1, WatchStatus.Watching, "finished_airing", 12, 12).CompletedAt = new DateOnly(2023, 1, 1);
+        AddEntry(db, 2, WatchStatus.Completed, "currently_airing", 24, 12); // re-opens
+        await db.SaveChangesAsync();
+
+        await CreateService(db).SettleAsync(await ReadUntrackedAsync(db), new Dictionary<int, int> { [2] = 13 });
+
+        Assert.Equal(0, queries.Count);
+    }
+
+    [Fact]
+    public async Task AConflictDropsTheRecordOfTheFinishDateToo()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        using var seedDb = CreateDb(dbName);
+        foreach (var animeId in new[] { 1, 2 })
+        {
+            AddEntry(seedDb, animeId, WatchStatus.Watching, "finished_airing", 12, 12);
+            AddRaise(seedDb, animeId, TwoDaysBefore, 11, 12);
+        }
+        await seedDb.SaveChangesAsync();
+        var entries = await ReadUntrackedAsync(seedDb);
+        using var db = CreateDb(dbName, new ScriptedConflictInterceptor(dbName, [new ConflictAttempt(1, WatchStatus.Watching, false)]));
+
+        await CreateService(db).SettleAsync(entries, new Dictionary<int, int>());
+
+        var records = await db.ActivityLogs.AsNoTracking().OrderBy(l => l.Id).ToListAsync();
+        Assert.Equal(["Episode 12"], records.Where(r => r.AnimeId == 1).Select(r => r.ChangeDetail));
+        Assert.Equal(
+            ["Episode 12", "Completed from Watching", "Finish date 2026-09-19"], records.Where(r => r.AnimeId == 2).Select(r => r.ChangeDetail));
     }
 
     // --- Re-open direction ---
@@ -689,6 +895,28 @@ public class AiringWatchStatusServiceTests
             Assert.True(tracked >= 0 && tracked < firstSaving);
         }
         Assert.DoesNotContain(events.Skip(firstSaving + 1), e => e.StartsWith("Tracked:"));
+    }
+
+    // Keeps no compiled query, so that LogQueries sees every one that runs and
+    // not only the first of its kind.
+    private static AnimeTrackerDbContext CreateDb(LogQueries queries) =>
+        new(new DbContextOptionsBuilder<AnimeTrackerDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseMemoryCache(new MemoryCache(new MemoryCacheOptions { SizeLimit = 0 }))
+            .AddInterceptors(queries)
+            .Options);
+
+    /// <summary>Counts the queries on the activity log.</summary>
+    private sealed class LogQueries : IQueryExpressionInterceptor
+    {
+        public int Count { get; private set; }
+
+        public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
+        {
+            if (new ExpressionPrinter().PrintExpression(queryExpression).Contains($"DbSet<{nameof(ActivityLog)}>"))
+                Count++;
+            return queryExpression;
+        }
     }
 
     /// <summary>Records SavingChanges/SavedChanges and every entity tracked
