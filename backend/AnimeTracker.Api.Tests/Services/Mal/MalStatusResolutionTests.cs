@@ -1,9 +1,14 @@
 using System.Linq.Expressions;
 using AnimeTracker.Api.Data;
+using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
+using AnimeTracker.Api.Services.Airing;
+using AnimeTracker.Api.Services.Entries;
 using AnimeTracker.Api.Services.Import;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Dto;
+using AnimeTracker.Api.Services.Ranking;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Setup;
 using AnimeTracker.Api.Services.Sync;
 using AnimeTracker.Api.Tests.Services.Airing;
@@ -15,6 +20,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AnimeTracker.Api.Tests.Services.Mal;
@@ -35,7 +41,7 @@ public class MalStatusResolutionTests
     // --- The rule ------------------------------------------------------------------------------
 
     [Theory]
-    // `watching`, by what the entry is here: null is one that isn't on my list.
+    // `watching`, by what the entry is here, with a finish date: null is one that isn't on my list.
     [InlineData(null, WatchStatus.Watching, true, true, WatchStatus.Rewatching)]
     [InlineData(null, WatchStatus.Watching, true, false, WatchStatus.Watching)]
     [InlineData(null, WatchStatus.Watching, false, true, WatchStatus.Watching)]
@@ -55,7 +61,30 @@ public class MalStatusResolutionTests
     public void AStatusIsReadAgainstTheEntryTheFinishDateAndTheAiring(
         WatchStatus? local, WatchStatus remote, bool finished, bool airedInFull, WatchStatus expected)
     {
-        Assert.Equal(expected, MalStatusResolution.Resolve(local, remote, finished ? new DateOnly(2019, 5, 3) : null, airedInFull));
+        var here = local is { } status ? Entry(status) : null;
+
+        Assert.Equal(expected, MalStatusResolution.Resolve(here, remote, finished ? new DateOnly(2019, 5, 3) : null, airedInFull));
+    }
+
+    // Neither side has a finish date, so being Completed here says that I finished it before.
+    [Theory]
+    [InlineData(WatchStatus.Completed, WatchStatus.Watching, true, WatchStatus.Rewatching)]
+    [InlineData(WatchStatus.Completed, WatchStatus.Watching, false, WatchStatus.Watching)]
+    [InlineData(WatchStatus.OnHold, WatchStatus.Watching, true, WatchStatus.Watching)]
+    [InlineData(WatchStatus.Dropped, WatchStatus.Watching, true, WatchStatus.Watching)]
+    [InlineData(WatchStatus.PlanToWatch, WatchStatus.Watching, true, WatchStatus.Watching)]
+    [InlineData(WatchStatus.Watching, WatchStatus.Watching, true, WatchStatus.Watching)]
+    [InlineData(WatchStatus.Rewatching, WatchStatus.Watching, true, WatchStatus.Rewatching)]
+    [InlineData(WatchStatus.Completed, WatchStatus.OnHold, true, WatchStatus.OnHold)]
+    [InlineData(WatchStatus.Completed, WatchStatus.Completed, true, WatchStatus.Completed)]
+    public void WithoutAFinishDateOnEitherSideBeingCompletedHereSaysIt(
+        WatchStatus local, WatchStatus remote, bool airedInFull, WatchStatus expected)
+    {
+        Assert.Equal(expected, MalStatusResolution.Resolve(Entry(local, dated: false), remote, null, airedInFull));
+
+        // An unsent edit says nothing of before it, and an entry that is Watching or Rewatching keeps that all the same.
+        var unsent = expected == WatchStatus.Rewatching && local == WatchStatus.Completed ? WatchStatus.Watching : expected;
+        Assert.Equal(unsent, MalStatusResolution.Resolve(Entry(local, held: true, dated: false), remote, null, airedInFull));
     }
 
     // --- Each place that reads -----------------------------------------------------------------
@@ -98,9 +127,9 @@ public class MalStatusResolutionTests
         await db.SaveChangesAsync();
     }
 
-    private static UserAnimeEntry Entry(WatchStatus status, bool held = false) => new()
+    private static UserAnimeEntry Entry(WatchStatus status, bool held = false, bool dated = true) => new()
     {
-        AnimeId = 1, Status = status, EpisodesWatched = 4, CompletedAt = new DateOnly(2019, 5, 3),
+        AnimeId = 1, Status = status, EpisodesWatched = 4, CompletedAt = dated ? new DateOnly(2019, 5, 3) : null,
         PendingSync = held, HeldForReviewAt = held ? HeldAt : null,
     };
 
@@ -138,6 +167,24 @@ public class MalStatusResolutionTests
         await RunSetupListAsync(kit);
 
         Assert.Equal(expected, await StoredStatusAsync(db));
+    }
+
+    // The finish date the entry had counts, not the one just read for it.
+    [Theory]
+    [InlineData(false, WatchStatus.Rewatching)]
+    [InlineData(true, WatchStatus.Watching)]
+    public async Task SetupReadsOneWithoutAFinishDateAgainstTheCompletedEntryItHasStored(bool dated, WatchStatus expected)
+    {
+        using var kit = new SetupRunKit();
+        kit.Mal.Edges.Add(Edge(null));
+        await using var db = kit.NewDb();
+        db.UserAnimeEntries.Add(Entry(WatchStatus.Completed, dated: dated));
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+
+        await RunSetupListAsync(kit);
+
+        Assert.Equal(expected, await StoredStatusAsync(db));
+        Assert.Null((await db.UserAnimeEntries.AsNoTracking().SingleAsync()).CompletedAt);
     }
 
     private static async Task RunSetupListAsync(SetupRunKit kit)
@@ -254,6 +301,116 @@ public class MalStatusResolutionTests
         Assert.Equal(WatchStatus.Watching, await StoredStatusAsync(db));
     }
 
+    // The scenario "A rewatch of an anime without a finish date", to its end.
+    [Fact]
+    public async Task ARewatchWithoutAFinishDateBegunElsewhereIsAcceptedAndFinishedHereAsARewatch()
+    {
+        using var db = CreateDb();
+        var here = Entry(WatchStatus.Completed, dated: false);
+        here.EpisodesWatched = 12;
+        db.UserAnimeEntries.Add(here);
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+        var edge = Edge(null);
+        edge.ListStatus!.NumEpisodesWatched = 3;
+        var service = Reconciliation(db, edge);
+
+        Assert.Equal(1, (await service.RunAsync()).Updated);
+        var shown = Assert.Single((await service.GetPendingDiffAsync())!.Entries);
+        Assert.Equal(("Rewatching", 3), (shown.Status, shown.EpisodesWatched));
+
+        await service.AcceptPendingDiffAsync();
+        var begun = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal((WatchStatus.Rewatching, 3, null, 0), (begun.Status, begun.EpisodesWatched, begun.CompletedAt, begun.RewatchCount));
+        Assert.Empty(await db.ActivityLogs.ToListAsync());
+        Assert.Equal(1, (await service.RunAsync()).Unchanged); // and it stays so
+
+        await Edits(db).UpdateEntryAsync(1, new UserAnimeEntryEditRequest { EpisodesWatched = 12, RewatchFinished = true });
+        var finished = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(
+            (WatchStatus.Completed, 12, null, 1), (finished.Status, finished.EpisodesWatched, finished.CompletedAt, finished.RewatchCount));
+        Assert.Equal(
+            ["Episode 12", "Completed from Rewatching", "Rewatch count 1"],
+            await db.ActivityLogs.OrderBy(l => l.Id).Select(l => l.ChangeDetail).ToListAsync());
+    }
+
+    private static UserAnimeEntryEditService Edits(AnimeTrackerDbContext db) => new(
+        db, new NoOpEntrySyncScheduler(), new EpisodeScheduleService(new EpisodeAiringRepository(db), new BroadcastLocalTimeConverter()),
+        new RecordingNewEntryRefreshTrigger(),
+        new AnimeRankingService(new UserAnimeEntryRepository(db), new TopAnimeSelectionRepository(db)), new BroadcastLocalTimeConverter(),
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<UserAnimeEntryEditService>.Instance);
+
+    [Theory]
+    [InlineData("finished_airing", 12, null, WatchStatus.Rewatching)]
+    [InlineData("currently_airing", 13, 13, WatchStatus.Rewatching)] // still airing, says MyAnimeList
+    [InlineData("currently_airing", 13, 12, WatchStatus.Watching)]
+    [InlineData("currently_airing", 13, null, WatchStatus.Watching)]
+    [InlineData("not_yet_aired", 12, null, WatchStatus.Watching)]
+    public async Task OneCompletedHereWithoutAFinishDateIsReviewedAndAcceptedByItsAiring(
+        string airingStatus, int episodes, int? aired, WatchStatus expected)
+    {
+        using var db = CreateDb();
+        db.UserAnimeEntries.Add(Entry(WatchStatus.Completed, dated: false));
+        await AddAnimeAsync(db, airingStatus, episodes, aired);
+        var service = Reconciliation(db, Edge(null, airingStatus, episodes));
+
+        await service.RunAsync();
+        Assert.Equal(expected.ToString(), Assert.Single((await service.GetPendingDiffAsync())!.Entries).Status);
+
+        await service.AcceptPendingDiffAsync();
+        Assert.Equal(expected, await StoredStatusAsync(db));
+        Assert.Empty(await db.ActivityLogs.ToListAsync());
+    }
+
+    // The scenario "A completion taken back on my other computer", which cleared the date there.
+    [Fact]
+    public async Task OneWithAFinishDateHereAloneIsWatching()
+    {
+        using var db = CreateDb();
+        db.UserAnimeEntries.Add(Entry(WatchStatus.Completed));
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+        var service = Reconciliation(db, Edge(null));
+
+        await service.RunAsync();
+        Assert.Equal("Watching", Assert.Single((await service.GetPendingDiffAsync())!.Entries).Status);
+
+        await service.AcceptPendingDiffAsync();
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal((WatchStatus.Watching, null), (stored.Status, stored.CompletedAt));
+        Assert.Empty(await db.ActivityLogs.ToListAsync());
+    }
+
+    // Reviewed as Rewatching, and changed here before I accept.
+    [Theory]
+    [InlineData(WatchStatus.Watching, false, WatchStatus.Watching)]
+    [InlineData(WatchStatus.Completed, true, WatchStatus.Completed)] // an edit of mine that MyAnimeList hasn't been sent
+    [InlineData(WatchStatus.Completed, false, WatchStatus.Rewatching)]
+    public async Task AcceptingOneWithoutAFinishDateLooksAtTheEntryAsItIsThen(WatchStatus since, bool unsent, WatchStatus expected)
+    {
+        using var db = CreateDb();
+        db.UserAnimeEntries.Add(Entry(WatchStatus.Completed, dated: false));
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+        var service = Reconciliation(db, Edge(null));
+        await service.RunAsync();
+        var entry = await db.UserAnimeEntries.SingleAsync();
+        (entry.Status, entry.PendingSync) = (since, unsent);
+        await db.SaveChangesAsync();
+
+        await service.AcceptPendingDiffAsync();
+
+        Assert.Equal(expected, await StoredStatusAsync(db));
+    }
+
+    [Fact]
+    public async Task AnUnsentCompletionIsNoDifference()
+    {
+        using var db = CreateDb();
+        db.UserAnimeEntries.Add(Entry(WatchStatus.Completed, held: true, dated: false));
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+
+        Assert.Equal(1, (await Reconciliation(db, Edge(null)).RunAsync()).SkippedPending);
+        Assert.Empty(await db.PendingReconciliationDiffs.ToListAsync());
+    }
+
     private static HeldChangeService HeldChanges(AnimeTrackerDbContext db, string? finishDate, int episodesWatched = 4)
     {
         var mal = new FakeHeldChangeMalClient();
@@ -276,6 +433,26 @@ public class MalStatusResolutionTests
 
         Assert.Equal(expected, await StoredStatusAsync(db));
         Assert.Contains($"Dropped -> {expected}", await db.ActivityLogs.Select(l => l.ChangeDetail).ToListAsync());
+    }
+
+    // The scenario "A completion that MyAnimeList hasn't been sent": it was no rewatch there.
+    [Fact]
+    public async Task DecliningAnUnsentCompletionWithoutAFinishDateGivesWatchingAndTheReviewShowsThat()
+    {
+        using var db = CreateDb();
+        var entry = Entry(WatchStatus.Completed, held: true, dated: false);
+        entry.EpisodesWatched = 12;
+        db.UserAnimeEntries.Add(entry);
+        await AddAnimeAsync(db, "finished_airing", 12, aired: null);
+        var service = HeldChanges(db, finishDate: null, episodesWatched: 5);
+
+        var shown = Assert.Single(await service.GetHeldAsync()).RemoteValues!;
+        Assert.Equal((WatchStatus.Watching, 5), (shown.Status, shown.EpisodesWatched));
+        await service.DeclineAsync(1);
+
+        var stored = await db.UserAnimeEntries.AsNoTracking().SingleAsync();
+        Assert.Equal((WatchStatus.Watching, 5, false), (stored.Status, stored.EpisodesWatched, stored.PendingSync));
+        Assert.Equal(["Episode 5", "Completed -> Watching"], await db.ActivityLogs.OrderBy(l => l.Id).Select(l => l.ChangeDetail).ToListAsync());
     }
 
     [Theory]
@@ -332,21 +509,21 @@ public class MalStatusResolutionTests
             .Options);
         MalUserAnimeListEdge[] noneNeeded =
         [
-            Edge(LongAgo), Edge(null, "currently_airing", 13, id: 2), Edge(LongAgo, "currently_airing", 13, "completed", id: 3),
+            Edge(LongAgo), Edge(null, id: 2), Edge(LongAgo, "currently_airing", 13, "completed", id: 3),
             Edge(LongAgo, "currently_airing", 13, "rewatching_v2", id: 4),
         ];
 
-        Assert.Equal([1], await MalAiredInFull.ReadAsync(db, noneNeeded, DateTimeOffset.UtcNow));
+        Assert.Equal([1, 2], (await MalAiredInFull.ReadAsync(db, noneNeeded, DateTimeOffset.UtcNow)).Order());
         Assert.Equal(0, queries.Count);
 
         await AddAiredAsync(db, 13, id: 5);
         await AddAiredAsync(db, 12, id: 6);
         await AddAiredAsync(db, 13, id: 7);
-        int[] airing = [5, 6, 7];
+        (int Id, string? FinishDate)[] airing = [(5, LongAgo), (6, LongAgo), (7, null)];
         var read = await MalAiredInFull.ReadAsync(
-            db, [.. noneNeeded, .. airing.Select(id => Edge(LongAgo, "currently_airing", 13, id: id))], DateTimeOffset.UtcNow);
+            db, [.. noneNeeded, .. airing.Select(a => Edge(a.FinishDate, "currently_airing", 13, id: a.Id))], DateTimeOffset.UtcNow);
 
-        Assert.Equal([1, 5, 7], read.Order());
+        Assert.Equal([1, 2, 5, 7], read.Order());
         Assert.Equal(1, queries.Count);
     }
 

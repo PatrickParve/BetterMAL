@@ -12,14 +12,23 @@ public static class MalStatusResolution
     /// <summary>What a list status read from MAL makes of an entry
     /// (fix-log-records-rewatches-and-undo design D9). Only `watching` needs
     /// reading: an entry that is Watching or Rewatching here keeps that, and any
-    /// other is Rewatching when it has a finish date on MAL and its anime has aired
-    /// in full, for which <see cref="MalAiredInFull"/> gives the answer.</summary>
-    /// <param name="local">The entry's status here, or null when the anime isn't on my
-    /// list here. A new <see cref="UserAnimeEntry"/> says Watching, the enum's first
-    /// value, so its own status must never be given for one just created.</param>
-    public static WatchStatus Resolve(WatchStatus? local, WatchStatus remote, DateOnly? finishDate, bool airedInFull) =>
-        ResolveAgainstLocal(
-            local, remote == WatchStatus.Watching && finishDate is not null && airedInFull ? WatchStatus.Rewatching : remote);
+    /// other is Rewatching when I finished it before and its anime has aired in full,
+    /// for which <see cref="MalAiredInFull"/> gives the answer. MAL's finish date says
+    /// that I finished it. Where neither side has one, being Completed here says it,
+    /// unless that is an edit MAL hasn't been sent. A finish date here alone says that
+    /// the completion was taken back on my other computer.</summary>
+    /// <param name="local">The entry as it was here before MAL's values, or null when the
+    /// anime isn't on my list here. Never one just created for MAL's values: it says
+    /// Watching, the enum's first value.</param>
+    /// <param name="finishDate">MAL's.</param>
+    public static WatchStatus Resolve(UserAnimeEntry? local, WatchStatus remote, DateOnly? finishDate, bool airedInFull)
+    {
+        var finishedBefore = finishDate is not null
+            || local is { Status: WatchStatus.Completed, CompletedAt: null, PendingSync: false };
+
+        return ResolveAgainstLocal(
+            local?.Status, remote == WatchStatus.Watching && finishedBefore && airedInFull ? WatchStatus.Rewatching : remote);
+    }
 
     /// <summary>The part of <see cref="Resolve"/> that looks at the local status, for a
     /// status that has been read from MAL before: accepting a reviewed difference.

@@ -292,12 +292,12 @@ public static class MalMappingExtensions
     /// <summary>Builds a user-list entry from MAL's list-status shape (e.g. from
     /// import or reconciliation) — always PendingSync=false since the data came
     /// from MAL and there is nothing to push back.</summary>
-    /// <param name="local">The status the anime has here, or null when it isn't on my
+    /// <param name="local">The entry the anime has here, or null when it isn't on my
     /// list here, as for an entry about to be stored.</param>
     /// <param name="airedInFull">From <see cref="MalAiredInFull"/>. It decides, with
     /// <paramref name="local"/>, how MAL's `watching` is read
     /// (<see cref="MalStatusResolution.Resolve"/>).</param>
-    public static UserAnimeEntry ToUserAnimeEntry(int animeId, MalListStatus? status, WatchStatus? local, bool airedInFull, DateTimeOffset now)
+    public static UserAnimeEntry ToUserAnimeEntry(int animeId, MalListStatus? status, UserAnimeEntry? local, bool airedInFull, DateTimeOffset now)
     {
         var entry = new UserAnimeEntry { AnimeId = animeId, PendingSync = false };
         status.WriteTo(entry, local, airedInFull, now);
@@ -309,21 +309,25 @@ public static class MalMappingExtensions
     /// already-existing entry can be refreshed the same way import builds a new
     /// one, as when a held change is declined
     /// (<see cref="AnimeTracker.Api.Services.Sync.HeldChangeService"/>). Does not
-    /// touch PendingSync — callers guard that.
-    /// Resolves the incoming status against the entry's current one
+    /// touch PendingSync — callers guard that, and clear it only after this, which
+    /// reads it.
+    /// Resolves the incoming status against the entry as it is before this
     /// (design.md D1) so a local Rewatching entry survives. Never for an entry
     /// just created, whose status says nothing yet.</summary>
     public static void ApplyTo(this MalListStatus? status, UserAnimeEntry target, bool airedInFull, DateTimeOffset now) =>
-        status.WriteTo(target, target.Status, airedInFull, now);
+        status.WriteTo(target, target, airedInFull, now);
 
-    private static void WriteTo(this MalListStatus? status, UserAnimeEntry target, WatchStatus? local, bool airedInFull, DateTimeOffset now)
+    private static void WriteTo(this MalListStatus? status, UserAnimeEntry target, UserAnimeEntry? local, bool airedInFull, DateTimeOffset now)
     {
         var remoteStatus = status?.Status?.ToWatchStatus() ?? WatchStatus.PlanToWatch;
+        var finishDate = ParseMalDate(status?.FinishDate);
+
+        // Before anything else is written: `local` may be the target itself.
+        target.Status = MalStatusResolution.Resolve(local, remoteStatus, finishDate, airedInFull);
         target.EpisodesWatched = status?.NumEpisodesWatched ?? 0;
         target.MyScore = status?.Score is null or 0 ? null : status.Score;
         target.StartedAt = ParseMalDate(status?.StartDate);
-        target.CompletedAt = ParseMalDate(status?.FinishDate);
-        target.Status = MalStatusResolution.Resolve(local, remoteStatus, target.CompletedAt, airedInFull);
+        target.CompletedAt = finishDate;
         target.RewatchCount = status?.NumTimesRewatched ?? 0;
         target.LastSyncedAt = now;
     }

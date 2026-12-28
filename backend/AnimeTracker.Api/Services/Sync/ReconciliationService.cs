@@ -109,7 +109,7 @@ public class ReconciliationService(
             // accepting a difference in some other field must not demote a rewatch.
             localEntries.TryGetValue(animeId, out var local);
             var remote = MalMappingExtensions.ToUserAnimeEntry(
-                animeId, edge.ListStatus, local?.Status, airedInFull.Contains(animeId), now);
+                animeId, edge.ListStatus, local, airedInFull.Contains(animeId), now);
 
             if (local is null)
             {

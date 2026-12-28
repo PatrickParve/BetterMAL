@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AnimeTracker.Api.Services.Mal;
 
 /// <summary>Which anime have aired in full, for <see cref="MalStatusResolution.Resolve"/>
-/// (fix-log-records-rewatches-and-undo design D9). Answers only where that makes a
-/// difference, which is `watching` with a finish date. The stored episodes are read in one
-/// query, for those among them that MyAnimeList still has as airing: few, and mostly none.</summary>
+/// (fix-log-records-rewatches-and-undo design D9). Answers only for `watching`, the one status
+/// it makes a difference to. The stored episodes are read in one query, for those among them
+/// that MyAnimeList still has as airing, which are few.</summary>
 public static class MalAiredInFull
 {
     /// <summary>For the anime of a list just read, which says itself how far each is.</summary>
@@ -29,8 +29,8 @@ public static class MalAiredInFull
         AnimeTrackerDbContext db, IEnumerable<(int Id, string? AiringStatus, int? TotalEpisodes, MalListStatus? Status)> listed,
         DateTimeOffset now, CancellationToken ct)
     {
-        var finishedOnce = listed.Where(a => IsWatchingWithFinishDate(a.Status)).ToList();
-        var airing = finishedOnce.Where(a => a.AiringStatus == "currently_airing").Select(a => a.Id).ToList();
+        var watching = listed.Where(a => IsWatching(a.Status)).ToList();
+        var airing = watching.Where(a => a.AiringStatus == "currently_airing").Select(a => a.Id).ToList();
         var aired = airing.Count == 0
             ? []
             : await db.EpisodeAirings.AsNoTracking()
@@ -39,14 +39,13 @@ public static class MalAiredInFull
                 .Select(g => new { AnimeId = g.Key, Episode = g.Max(e => e.Episode) })
                 .ToDictionaryAsync(x => x.AnimeId, x => x.Episode, ct);
 
-        return finishedOnce
+        return watching
             .Where(a => AiredEpisodeGate.HasAiredInFull(
                 a.AiringStatus, a.TotalEpisodes, aired.TryGetValue(a.Id, out var episode) ? episode : null))
             .Select(a => a.Id)
             .ToHashSet();
     }
 
-    private static bool IsWatchingWithFinishDate(MalListStatus? status) =>
-        status?.Status?.TryToWatchStatus(out var read) == true && read == WatchStatus.Watching
-        && MalMappingExtensions.ParseMalDate(status.FinishDate) is not null;
+    private static bool IsWatching(MalListStatus? status) =>
+        status?.Status?.TryToWatchStatus(out var read) == true && read == WatchStatus.Watching;
 }

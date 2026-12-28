@@ -38,7 +38,7 @@ public class HeldChangeService(
             var (remoteStatus, remoteUnavailable, airedInFull) = entryRemotes[entry.AnimeId];
             var remoteEntry = remoteStatus is null
                 ? null
-                : MalMappingExtensions.ToUserAnimeEntry(entry.AnimeId, remoteStatus, entry.Status, airedInFull, now);
+                : MalMappingExtensions.ToUserAnimeEntry(entry.AnimeId, remoteStatus, entry, airedInFull, now);
 
             // design.md D8a: judged over the same six pushed fields
             // MalStatusResolution.MatchesRemote already compares, via the
