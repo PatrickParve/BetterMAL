@@ -1,3 +1,4 @@
+using System.Globalization;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Services.Scheduling;
 
@@ -41,7 +42,7 @@ public class AiringScheduleService(
                 entry.Anime.EnglishTitle,
                 entry.Anime.PictureUrl,
                 row.AirsAtUtc,
-                broadcastConverter.GetLocalTime(row.AirsAtUtc).ToString("HH:mm"),
+                broadcastConverter.GetLocalTime(row.AirsAtUtc).ToString("HH:mm", CultureInfo.InvariantCulture),
                 row.Episode));
         }
 

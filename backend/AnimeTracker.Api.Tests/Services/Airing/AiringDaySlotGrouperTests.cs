@@ -1,3 +1,4 @@
+using System.Globalization;
 using AnimeTracker.Api.Services.Airing;
 
 namespace AnimeTracker.Api.Tests.Services.Airing;
@@ -9,7 +10,7 @@ public class AiringDaySlotGrouperTests
     private static DateTimeOffset At(int hour, int minute = 0) => Day.AddHours(hour).AddMinutes(minute);
 
     private static AiringDaySlotGrouper.Row Row(int animeId, int? episode, DateTimeOffset at) =>
-        new(animeId, $"Anime {animeId}", null, null, at, at.ToString("HH:mm"), episode);
+        new(animeId, $"Anime {animeId}", null, null, at, at.ToString("HH:mm", CultureInfo.InvariantCulture), episode);
 
     [Fact]
     public void SimultaneousEpisodesMerge()

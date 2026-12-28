@@ -1,3 +1,4 @@
+using System.Globalization;
 using AnimeTracker.Api.Data.Repositories;
 using AnimeTracker.Api.Models;
 using AnimeTracker.Api.Services.Airing;
@@ -112,7 +113,7 @@ public class MainDashboardService(
                     e.Anime.EnglishTitle,
                     e.Anime.PictureUrl,
                     episode.AirsAtUtc,
-                    episode.LocalTime.ToString("HH:mm"),
+                    episode.LocalTime.ToString("HH:mm", CultureInfo.InvariantCulture),
                     episode.EpisodeNumber));
         }
 
