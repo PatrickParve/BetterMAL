@@ -7,6 +7,7 @@ import type { EntryEditorTarget, EntryResumeDto, UserAnimeEntryDto, UserAnimeEnt
 import { useAnimeRank } from '../context/AnimeRankContext.tsx'
 import {
   asksWhenFinished,
+  endsRewatch,
   episodeCeiling,
   everythingHasAired,
   finishDateRulesOutWatching,
@@ -80,10 +81,6 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   const [rewatchCount, setRewatchCount] = useState(initialRewatchCount)
   const [startedAt, setStartedAt] = useState(initialStartedAt)
   const [completedAt, setCompletedAt] = useState(initialCompletedAt)
-  // list-editing: "Ending a rewatch early asks whether it counts" — defaults
-  // to not counting, since an abandoned rewatch is the situation that produces
-  // this transition (design.md D2).
-  const [countsAsRewatch, setCountsAsRewatch] = useState(false)
   // "When did you finish it?" (add-time-zone-setting-and-fix-dates design D10):
   // the answer given to the question itself. A date answers it from either
   // place, since the question's date is this form's finish date.
@@ -145,9 +142,10 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
   // reason (gate-editing-on-aired-episodes design.md D2/D5).
   const hasAired = hasAiredEpisodes(airingStatus, episodesAired)
   const episodesMax = episodeCeiling(episodesAired, totalEpisodes)
-  // Only a Rewatching entry being ended early (choosing Completed rather than
-  // reaching the total) asks this question — never from any other status.
-  const endingRewatchEarly = initialStatus === 'Rewatching' && status === 'Completed'
+  // list-editing "Ending a rewatch early asks whether it counts": the raised rewatch
+  // count is the answer, and leaving it is backing out.
+  const asksIfRewatchFinished =
+    endsRewatch(target, entry, { status, episodesWatched }, resumesAs) && rewatchCount <= initialRewatchCount
 
   const asksFinishDate = asksWhenFinished(target, entry, { status, episodesWatched }, resumesAs)
   const shownAnswer = completedAt ? 'date' : finishAnswer
@@ -188,7 +186,6 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
       rewatchCount: rewatchCount !== initialRewatchCount ? rewatchCount : undefined,
       startedAt: startedAt !== initialStartedAt ? startedAt || null : undefined,
       completedAt: completedAt !== initialCompletedAt ? completedAt || null : undefined,
-      countsAsRewatch: endingRewatchEarly ? countsAsRewatch : undefined,
     }
     return asksFinishDate && shownAnswer ? withFinishAnswer(request, shownAnswer, completedAt) : request
   }
@@ -315,17 +312,6 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
             </select>
           </label>
 
-          {endingRewatchEarly && (
-            <label className="entry-editor__field entry-editor__field--checkbox">
-              <input
-                type="checkbox"
-                checked={countsAsRewatch}
-                onChange={(event) => setCountsAsRewatch(event.target.checked)}
-              />
-              <span>Count this as a rewatch</span>
-            </label>
-          )}
-
           {asksFinishDate && (
             <FinishDateQuestion ref={questionRef} answer={shownAnswer} date={completedAt} onAnswer={handleFinishAnswer} />
           )}
@@ -357,10 +343,17 @@ export function EntryEditorOverlay({ target, onClose }: EntryEditorOverlayProps)
             </select>
           </label>
 
+          {asksIfRewatchFinished && (
+            <p id="entry-editor-rewatch-line" className="entry-editor__rewatch-line">
+              Finished this rewatch? Raise the count from {initialRewatchCount} to {initialRewatchCount + 1}.
+            </p>
+          )}
+
           <label className="entry-editor__field">
             <span>Rewatch count</span>
             <input
               type="number"
+              aria-describedby={asksIfRewatchFinished ? 'entry-editor-rewatch-line' : undefined}
               min={0}
               max={hasAired ? 100 : 0}
               value={rewatchCount}

@@ -227,6 +227,23 @@ public class ProfileServiceCompletionRowTests
         Assert.Equal(["Episodes 1-5", "Added to list as Watching"], history);
     }
 
+    // --- Backing out of a rewatch (activity-recording "Going back to Completed without finishing a
+    // rewatch is a status change") ---------------------------------------------------------------
+
+    [Theory]
+    [InlineData("Rewatching -> Completed", "Rewatching → Completed")]
+    [InlineData("OnHold -> Completed", "On hold → Completed")]
+    [InlineData("Dropped -> Completed", "Dropped → Completed")]
+    public async Task BackingOutOfARewatchIsInTheHistoryAlone(string detail, string summary)
+    {
+        var (feed, history) = await ReadAsync(
+            Episode(1, T0, 2, 3), Row(1, T0.AddMinutes(1), ActivityChangeType.StatusChanged, detail, 3), Score(1, T0.AddMinutes(2), 9));
+
+        // No completion, so the score is no part of one.
+        Assert.Equal(["Score 9", "Episode 3"], feed);
+        Assert.Equal(["Score 9", summary, "Episode 3"], history);
+    }
+
     // --- The episodes a history row names ------------------------------------------------------
 
     [Fact]

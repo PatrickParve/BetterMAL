@@ -35,11 +35,14 @@ public class UserAnimeEntryEditRequest
     public int? MyScore { get; set; }
     public int? RewatchCount { get; set; }
 
-    /// <summary>Only consulted when this edit returns a rewatch to
-    /// Completed by choosing Completed explicitly (not by reaching the total
-    /// episode count) — see design.md D2. Null/false leaves the rewatch count
-    /// unchanged; true increases it by one.</summary>
-    public bool? CountsAsRewatch { get; set; }
+    /// <summary>The answer to "Did you finish this rewatch?", in the edit that was asked about
+    /// (<see cref="RewatchFinishedQuestionException"/>), sent again. Only an edit that ends a
+    /// rewatch goes by it (fix-log-records-rewatches-and-undo design D10).</summary>
+    public bool? RewatchFinished { get; set; }
+
+    /// <summary>When that was asked, as the question gave it. The quick raises that a No takes
+    /// back go up to then, however long the answer took.</summary>
+    public DateTimeOffset? AskedAt { get; set; }
 
     /// <summary>Sent as true by the completion score prompt alone: MyScore is then
     /// logged even when the anime already has that score, so the log shows that I

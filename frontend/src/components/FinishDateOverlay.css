@@ -1,3 +1,5 @@
+/* The frame of the two boxes that a progress row opens before it saves: this one's and
+   RewatchFinishedOverlay's. */
 .finish-date {
   display: flex;
   flex-direction: column;
@@ -8,6 +10,11 @@
   margin: 0;
   font-size: 20px;
   overflow-wrap: anywhere;
+}
+
+.finish-date__question {
+  margin: 0;
+  outline: none;
 }
 
 .finish-date__fieldset {

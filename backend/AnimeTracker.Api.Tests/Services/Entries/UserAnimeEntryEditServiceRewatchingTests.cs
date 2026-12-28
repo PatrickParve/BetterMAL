@@ -186,51 +186,6 @@ public class UserAnimeEntryEditServiceRewatchingTests
         Assert.Equal(0, result.EpisodesWatched);
     }
 
-    [Fact]
-    public async Task EndingARewatchEarlyLeavesTheRewatchCountUnchangedWhenItDoesNotCount()
-    {
-        using var db = CreateDb();
-        await SeedAsync(db, 1, totalEpisodes: 24, WatchStatus.Rewatching, episodesWatched: 6,
-            airingStatus: "finished_airing", rewatchCount: 1);
-
-        var result = await CreateService(db).UpdateEntryAsync(
-            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CountsAsRewatch = false });
-
-        Assert.Equal(WatchStatus.Completed, result.Status);
-        Assert.Equal(24, result.EpisodesWatched);
-        Assert.Equal(1, result.RewatchCount);
-    }
-
-    [Fact]
-    public async Task EndingARewatchEarlyIncreasesTheRewatchCountWhenItDoesCount()
-    {
-        using var db = CreateDb();
-        await SeedAsync(db, 1, totalEpisodes: 24, WatchStatus.Rewatching, episodesWatched: 6,
-            airingStatus: "finished_airing", rewatchCount: 1);
-
-        var result = await CreateService(db).UpdateEntryAsync(
-            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CountsAsRewatch = true });
-
-        Assert.Equal(WatchStatus.Completed, result.Status);
-        Assert.Equal(24, result.EpisodesWatched);
-        Assert.Equal(2, result.RewatchCount);
-    }
-
-    [Fact]
-    public async Task SettingCompletedFromAnyOtherStatusAsksNothingAndIgnoresCountsAsRewatch()
-    {
-        using var db = CreateDb();
-        await SeedAsync(db, 1, totalEpisodes: 12, WatchStatus.Watching, episodesWatched: 12, rewatchCount: 0);
-
-        // A stray CountsAsRewatch=true (e.g. stale client state) must have no
-        // effect unless the entry was actually Rewatching beforehand.
-        var result = await CreateService(db).UpdateEntryAsync(
-            1, new UserAnimeEntryEditRequest { Status = WatchStatus.Completed, CountsAsRewatch = true });
-
-        Assert.Equal(WatchStatus.Completed, result.Status);
-        Assert.Equal(0, result.RewatchCount);
-    }
-
     // main-dashboard "A completion left in Currently watching can be undone
     // from its card" (design.md D5, D10): pins the two corrective edit
     // requests the Home undo sends, and the no-op score save it relies on.

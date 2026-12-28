@@ -634,6 +634,24 @@ public class WatchedEpisodesTests
         Assert.Equal([.. Episodes(1, 11, On(9, 2), watch: 1), .. Episodes(12, 12, On(10, 1), watch: 1)], Counted(watched));
     }
 
+    // Every episode was marked before I put it on hold, so choosing Completed raises nothing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // begun elsewhere
+    public void ARewatchFinishedFromOnHoldWithNothingLeftToMarkIsFinished(bool begunInTheLog)
+    {
+        ActivityLog[] begun = [ToRewatching(At(9, 1)), Count(At(9, 2), 0, 12), Status(At(9, 3), "Rewatching -> OnHold")];
+        var watched = Read(
+        [
+            .. begunInTheLog ? begun : [],
+            Status(At(10, 1), "OnHold -> Rewatching"), CompletedFrom(At(10, 1), "Rewatching"), RewatchCount(At(10, 1), 2),
+        ]);
+
+        Assert.Equal(1, watched.RewatchesInLog(1));
+        Assert.Equal(begunInTheLog ? [new FinishedRewatch(1, On(10, 1))] : [], watched.FinishedRewatches);
+        Assert.Equal(begunInTheLog ? [.. Episodes(1, 12, On(9, 2), watch: 1)] : [], Counted(watched));
+    }
+
     [Fact]
     public void ARewatchWithNothingMarkedIsNotOneIFinished()
     {

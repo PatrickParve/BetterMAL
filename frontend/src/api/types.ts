@@ -116,10 +116,11 @@ export type UserAnimeEntryEditRequest = {
   // edited" for every other field here, so it can't also mean "clear".
   startedAt?: string | null
   completedAt?: string | null
-  // Only consulted when this same edit returns a rewatch to
-  // Completed by choosing Completed explicitly (design.md D2) — omitted or
-  // false leaves the rewatch count unchanged, true increases it by one.
-  countsAsRewatch?: boolean
+  // The answer to "Did you finish this rewatch?", with the edit that was asked about
+  // (api/client.ts RewatchFinishedQuestion), and when it was asked
+  // (fix-log-records-rewatches-and-undo design D10).
+  rewatchFinished?: boolean
+  askedAt?: string
   // Sent by the completion score prompt alone: the score is logged even when
   // the anime already has it, so the log shows that I pressed Save
   // (fix-log-records-rewatches-and-undo design D13).
@@ -128,6 +129,16 @@ export type UserAnimeEntryEditRequest = {
   // anime up at the count it has, as Rewatching or Watching, whichever it is
   // (fix-log-records-rewatches-and-undo design D8).
   picksUpWatching?: boolean
+}
+
+// The 409 of PATCH /api/anime/{id}/entry, for an edit that takes a rewatch to its last
+// episode in a rush. Nothing of it is saved. askedAt goes back with the answer, so
+// that a No takes back what led there however long I took to answer.
+export type RewatchFinishedQuestionDto = {
+  error: string
+  question: 'rewatchFinished'
+  rewatchCount: number
+  askedAt: string
 }
 
 // What raising an entry's count would make it: the answer of

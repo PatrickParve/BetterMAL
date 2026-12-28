@@ -134,9 +134,11 @@ public sealed class WatchedEpisodes
             if (rows.Any(ActivityDetail.MovesToRewatching))
             {
                 // Raising the count is how an On hold or Dropped rewatch is picked up again, and
-                // it goes on if the log has it. In any other move a count changed with it is a
-                // reset saved with it, not watching.
-                var pickedUp = raises.Count > 0 && rows.Any(PicksUp);
+                // it goes on if the log has it. So does one finished with nothing left to raise.
+                // In any other move a count changed with it is a reset saved with it, not
+                // watching.
+                var pickedUp = rows.Any(PicksUp)
+                    && (raises.Count > 0 || rows.Any(r => r.ChangeType == ActivityChangeType.Completed));
                 if (!pickedUp || !rewatching)
                     StartWatch(rewatch: true);
                 if (!pickedUp)

@@ -63,18 +63,12 @@
   color: var(--mine);
 }
 
-/* Overrides the column layout above: a checkbox reads left of its label, on
-   one row, not stretched to the form's full control width like a select or
-   date input. */
-.entry-editor__field--checkbox {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-}
-
-.entry-editor__field--checkbox input {
-  width: auto;
-  height: auto;
+/* "Finished this rewatch?" belongs to the rewatch count under it, so it stands closer
+   to that than the fields stand to each other. */
+.entry-editor__rewatch-line {
+  margin: 0 0 -8px;
+  font-size: 14px;
+  color: var(--text-h);
 }
 
 .entry-editor__dates {

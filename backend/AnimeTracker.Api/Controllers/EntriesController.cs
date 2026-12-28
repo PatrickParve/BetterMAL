@@ -7,7 +7,10 @@ namespace AnimeTracker.Api.Controllers;
 public class EntriesController(IUserAnimeEntryEditService editService) : ControllerBase
 {
     /// <summary>Partial edit of a list entry (episode count, status, score,
-    /// rewatch count). Creates the entry if the anime isn't in my list yet.</summary>
+    /// rewatch count). Creates the entry if the anime isn't in my list yet. One that takes a
+    /// rewatch to its last episode in a rush is a 409 with a question, and nothing of it is
+    /// saved: the page asks me, and sends the same edit again with the answer and the
+    /// askedAt it was given (fix-log-records-rewatches-and-undo design D10).</summary>
     [HttpPatch("api/anime/{animeId:int}/entry")]
     public async Task<IActionResult> UpdateEntry(int animeId, [FromBody] UserAnimeEntryEditRequest request, CancellationToken ct)
     {
@@ -19,6 +22,10 @@ public class EntriesController(IUserAnimeEntryEditService editService) : Control
         catch (AnimeNotFoundException)
         {
             return NotFound();
+        }
+        catch (RewatchFinishedQuestionException ex)
+        {
+            return Conflict(new { error = ex.Message, question = "rewatchFinished", rewatchCount = ex.RewatchCount, askedAt = ex.AskedAt });
         }
         catch (EntryEditRejectedException ex)
         {

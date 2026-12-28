@@ -375,7 +375,7 @@ public class UserAnimeEntryEditServiceWatchingOrRewatchingTests
     [InlineData(WatchStatus.OnHold, 11, null)]
     [InlineData(WatchStatus.OnHold, 11, WatchStatus.OnHold)] // what the editor shows at the full count
     [InlineData(WatchStatus.OnHold, 5, WatchStatus.Rewatching)]
-    [InlineData(WatchStatus.Dropped, 5, null)]
+    [InlineData(WatchStatus.Dropped, 8, null)]
     [InlineData(WatchStatus.Dropped, 0, WatchStatus.Dropped)]
     public async Task ReachingTheEndFinishesTheRewatch(WatchStatus status, int before, WatchStatus? sent)
     {
@@ -384,16 +384,20 @@ public class UserAnimeEntryEditServiceWatchingOrRewatchingTests
 
         Assert.Equal(
             [$"Episode 12 ({before})", $"{status} -> Rewatching", "Completed from Rewatching", "Rewatch count 2"],
-            await RecordsOfAsync(dated, Raise(12, sent)));
+            await RecordsOfAsync(dated, ToTheEnd(2)));
         Assert.Equal(
             [$"Episode 12 ({before})", $"{status} -> Rewatching", "Completed from Rewatching", "Rewatch count 1"],
-            await RecordsOfAsync(logged, Raise(12, sent)));
+            await RecordsOfAsync(logged, ToTheEnd(1)));
 
         await AssertEntryAsync(dated, WatchStatus.Completed, 12, LongAgo, rewatchCount: 2);
         await AssertEntryAsync(logged, WatchStatus.Completed, 12, rewatchCount: 1);
         var watched = WatchedEpisodes.From(await LogAsync(dated), new BroadcastLocalTimeConverter());
         Assert.Equal([new FinishedRewatch(AnimeId, LocalDayKit.Day)], watched.FinishedRewatches);
         Assert.Equal(12 - before, watched.Counted.Count(e => e.OnDay && e.Day == LocalDayKit.Day));
+
+        // The editor, which sends a status, says it with the rewatch count.
+        UserAnimeEntryEditRequest ToTheEnd(int rewatchCount) =>
+            sent is null ? Raise(12, null) : new() { EpisodesWatched = 12, Status = sent, RewatchCount = rewatchCount };
     }
 
     [Fact]
@@ -616,7 +620,7 @@ public class UserAnimeEntryEditServiceWatchingOrRewatchingTests
         Assert.Equal(("Episode 3", 2), (three.ChangeDetail, three.PreviousEpisodesWatched));
         Assert.Equal([(3, LocalDayKit.Day.AddDays(1), true)], New(await WatchedAsync(db)));
 
-        await EditAtAsync(db, Now.AddDays(2), new() { EpisodesWatched = 12 });
+        await EditAtAsync(db, Now.AddDays(2), new() { EpisodesWatched = 12, RewatchFinished = true });
         await AssertEntryAsync(db, WatchStatus.Completed, 12, LongAgo, rewatchCount: 2);
         var watched = await WatchedAsync(db);
         Assert.Equal(

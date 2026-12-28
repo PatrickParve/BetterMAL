@@ -24,6 +24,16 @@ public class WatchingNotPossibleWithFinishDateException(int animeId)
     : EntryEditRejectedException(
         "This anime has a finish date, so it can't be set to Watching. Choose Rewatching, or clear the finish date.");
 
+// fix-log-records-rewatches-and-undo design D10: not a rejection. The edit takes a rewatch to
+// its last episode in a rush, so it has to come again with the answer
+// (UserAnimeEntryEditRequest.RewatchFinished). Until then none of it is saved.
+public class RewatchFinishedQuestionException(int rewatchCount, DateTimeOffset askedAt)
+    : Exception("Say first whether you finished this rewatch.")
+{
+    public int RewatchCount { get; } = rewatchCount;
+    public DateTimeOffset AskedAt { get; } = askedAt;
+}
+
 // gate-editing-on-aired-episodes: rejections for edits that would record
 // having watched, rated, or settled an anime that has aired no episode
 // (design.md D1/D5).

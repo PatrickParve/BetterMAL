@@ -12,6 +12,7 @@ namespace AnimeTracker.Api.Services.Sync;
 public class HeldChangeService(
     AnimeTrackerDbContext db,
     IMalClient malClient,
+    IEpisodeScheduleService scheduleService,
     IEntryPushService entryPushService,
     INewEntryRefreshTrigger newEntryRefreshTrigger,
     ILogger<HeldChangeService> logger) : IHeldChangeService
@@ -240,12 +241,19 @@ public class HeldChangeService(
         }
 
         var airedInFull = await HasAiredInFullAsync(entry.AnimeId, remoteStatus, now, ct);
+
+        // Both of the entry as it was. Going back to Completed is logged another way for a rewatch
+        // (fix-log-records-rewatches-and-undo design D4).
         var before = EntrySnapshot.Of(entry);
+        var anime = await db.AnimeMetadata.AsNoTracking().FirstAsync(a => a.Id == entry.AnimeId, ct);
+        var isRewatch = await RewatchCheck.IsRewatchAsync(
+            db, anime, entry, await scheduleService.EpisodesAiredAsOfAsync(anime, now, ct), ct);
+
         remoteStatus.ApplyTo(entry, airedInFull, now);
         entry.PendingSync = false;
         entry.HeldForReviewAt = null;
 
-        db.ActivityLogs.AddRange(EntryActivityRecorder.Diff(entry.AnimeId, before, entry, now));
+        db.ActivityLogs.AddRange(EntryActivityRecorder.Diff(entry.AnimeId, before, entry, now, isRewatch));
 
         await db.SaveChangesAsync(ct);
         return new HeldChangeDecisionResult(HeldChangeDecisionOutcome.Applied);

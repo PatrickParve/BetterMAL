@@ -36,21 +36,8 @@ public class ActivityLogDeletionService(AnimeTrackerDbContext db) : IActivityLog
             // Nothing from the failed attempt may survive into this one.
             db.ChangeTracker.Clear();
 
-            var stored = await db.ActivityLogs.Where(l => ids.Contains(l.EventId)).ToListAsync(ct);
-            if (stored.Count == 0)
+            if (!await PrepareAsync(db, ids, ct))
                 return;
-
-            // An id is remembered at most once. None of these should be remembered already,
-            // since a stored record never carries one, but a second row for one would turn
-            // the deletion into a duplicate-key failure it could never get past.
-            var alreadyRemembered = (await db.DeletedActivityLogs
-                .Where(d => ids.Contains(d.EventId)).Select(d => d.EventId).ToListAsync(ct)).ToHashSet();
-
-            db.ActivityLogs.RemoveRange(stored);
-            db.DeletedActivityLogs.AddRange(stored
-                .Select(l => l.EventId)
-                .Where(id => !alreadyRemembered.Contains(id))
-                .Select(id => new DeletedActivityLog { EventId = id }));
 
             try
             {
@@ -62,5 +49,29 @@ public class ActivityLogDeletionService(AnimeTrackerDbContext db) : IActivityLog
                 // fall through to a fresh read
             }
         }
+    }
+
+    /// <summary>Prepares a deletion on the context and saves nothing, so that an edit can delete
+    /// records in its own save, with whatever else that holds: all of it happens or none
+    /// (fix-log-records-rewatches-and-undo design D12).</summary>
+    /// <returns>Whether any of the ids matches a stored record.</returns>
+    public static async Task<bool> PrepareAsync(AnimeTrackerDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        var stored = await db.ActivityLogs.Where(l => ids.Contains(l.EventId)).ToListAsync(ct);
+        if (stored.Count == 0)
+            return false;
+
+        // An id is remembered at most once. None of these should be remembered already,
+        // since a stored record never carries one, but a second row for one would turn
+        // the deletion into a duplicate-key failure it could never get past.
+        var alreadyRemembered = (await db.DeletedActivityLogs
+            .Where(d => ids.Contains(d.EventId)).Select(d => d.EventId).ToListAsync(ct)).ToHashSet();
+
+        db.ActivityLogs.RemoveRange(stored);
+        db.DeletedActivityLogs.AddRange(stored
+            .Select(l => l.EventId)
+            .Where(id => !alreadyRemembered.Contains(id))
+            .Select(id => new DeletedActivityLog { EventId = id }));
+        return true;
     }
 }

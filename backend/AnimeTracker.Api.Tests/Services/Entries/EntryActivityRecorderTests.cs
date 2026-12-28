@@ -98,6 +98,61 @@ public class EntryActivityRecorderTests
         Assert.Null(row.PreviousEpisodesWatched);
     }
 
+    // A rewatch that MyAnimeList has as Completed (fix-log-records-rewatches-and-undo design D4).
+    [Theory]
+    [InlineData(WatchStatus.Rewatching, 3)]
+    [InlineData(WatchStatus.OnHold, 3)]
+    [InlineData(WatchStatus.Dropped, 3)]
+    [InlineData(WatchStatus.Rewatching, 0)]
+    public void ARewatchBackAtCompletedWithoutANewRewatchCountIsBackedOutOf(WatchStatus status, int marked)
+    {
+        var before = EntrySnapshot.Of(EntryWith(status, marked, null, null, null, 1));
+        foreach (var rewatchCount in new[] { 1, 0 })
+        {
+            var rows = EntryActivityRecorder.Diff(
+                1, before, EntryWith(WatchStatus.Completed, 12, null, null, null, rewatchCount), DateTimeOffset.UtcNow, isRewatch: true);
+
+            Assert.Equal((ActivityChangeType.StatusChanged, $"{status} -> Completed", marked), Flat(rows[0]));
+            Assert.Equal(rewatchCount == 1 ? [] : ["Rewatch count 0"], rows.Skip(1).Select(r => r.ChangeDetail));
+        }
+    }
+
+    [Theory]
+    [InlineData(WatchStatus.Rewatching)]
+    [InlineData(WatchStatus.OnHold)]
+    [InlineData(WatchStatus.Dropped)]
+    public void ARewatchBackAtCompletedWithANewRewatchCountIsFinished(WatchStatus status)
+    {
+        var before = EntrySnapshot.Of(EntryWith(status, 3, null, null, null, 1));
+        var now = DateTimeOffset.UtcNow;
+
+        var rows = EntryActivityRecorder.Diff(1, before, EntryWith(WatchStatus.Completed, 12, 9, null, null, 2), now, isRewatch: true);
+
+        (ActivityChangeType, string?, int?)[] pickedUp =
+            status == WatchStatus.Rewatching ? [] : [(ActivityChangeType.StatusChanged, $"{status} -> Rewatching", null)];
+        Assert.Equal(
+            [
+                (ActivityChangeType.EpisodeIncremented, "Episode 12", 3), .. pickedUp, (ActivityChangeType.Completed, "Completed from Rewatching", null),
+                (ActivityChangeType.ScoreChanged, "Score 9", null), (ActivityChangeType.RewatchCountChanged, "Rewatch count 2", null),
+            ],
+            rows.Select(Flat));
+        Assert.All(rows, r => Assert.Equal((1, now), (r.AnimeId, r.Timestamp)));
+    }
+
+    // Where MyAnimeList has it as anything else, it is an ordinary change.
+    [Fact]
+    public void ARewatchThatDoesntEndIsRecordedFieldByField()
+    {
+        var before = EntrySnapshot.Of(EntryWith(WatchStatus.Rewatching, 3, null, null, null, 1));
+
+        var rows = EntryActivityRecorder.Diff(
+            1, before, EntryWith(WatchStatus.OnHold, 5, null, null, null, 2), DateTimeOffset.UtcNow, isRewatch: true);
+
+        Assert.Equal(["Episode 5", "Rewatching -> OnHold", "Rewatch count 2"], rows.Select(r => r.ChangeDetail));
+    }
+
+    private static (ActivityChangeType, string?, int?) Flat(ActivityLog row) => (row.ChangeType, row.ChangeDetail, row.PreviousEpisodesWatched);
+
     [Fact]
     public void EveryOtherStatusTransitionIsRecordedAsAStatusChange()
     {

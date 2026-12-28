@@ -45,6 +45,7 @@ import type {
   RecapDto,
   RecapQuery,
   RewatchedSectionDto,
+  RewatchFinishedQuestionDto,
   RewatchedSeriesSectionDto,
   ScoreHistoryDto,
   SearchPageDto,
@@ -172,6 +173,18 @@ export class ApiError extends Error {
     super(reason ?? `${input} responded with ${status}`)
     this.status = status
     this.reason = reason
+  }
+}
+
+// What updateEntry throws for an edit that takes a rewatch to its last episode in a
+// rush: nothing was saved, and the same edit has to come again with whether I
+// finished it (context/CompletionPromptContext.tsx asks me).
+export class RewatchFinishedQuestion extends ApiError {
+  askedAt: string
+
+  constructor(input: string, body: RewatchFinishedQuestionDto) {
+    super(input, 409, body.error)
+    this.askedAt = body.askedAt
   }
 }
 
@@ -325,12 +338,17 @@ export function searchStudios(
 // design.md D6). Done here, in the client layer, so every caller — the app-root
 // overlays included — is covered with no prop threading. A failed save changed
 // nothing and tells no one.
+// The server may ask before it saves, which throws RewatchFinishedQuestion.
 export async function updateEntry(animeId: number, request: UserAnimeEntryEditRequest): Promise<UserAnimeEntryDto> {
-  const entry = await fetchJson<UserAnimeEntryDto>(`/api/anime/${animeId}/entry`, {
+  const url = `/api/anime/${animeId}/entry`
+  const res = await fetchRaw(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
   })
+  if (res.status === 409) throw new RewatchFinishedQuestion(url, (await res.json()) as RewatchFinishedQuestionDto)
+  if (!res.ok) throw new ApiError(url, res.status, await readErrorReason(res))
+  const entry = (await res.json()) as UserAnimeEntryDto
   notifyRankingChanged()
   return entry
 }

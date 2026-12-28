@@ -388,7 +388,7 @@ public class UserAnimeEntryEditServiceDateTests
             ways.Add(before, new() { EpisodesWatched = 24 }); // "+" or a typed count
             ways.Add(before, new() { Status = before, EpisodesWatched = 24 }); // typed in the editor, which sends the status too
             ways.Add(before, new() { Status = WatchStatus.Completed });
-            ways.Add(before, new() { Status = WatchStatus.Completed, CountsAsRewatch = true });
+            ways.Add(before, new() { Status = WatchStatus.Completed, RewatchCount = 1 });
         }
         return ways;
     }

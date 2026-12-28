@@ -36,12 +36,30 @@ public static class EntryActivityRecorder
     /// local edit path emits them: episodes, then status, then dates, then
     /// score, then rewatch count. They share one time, which is how
     /// ActivityFeedComposer.FindCompletionMerges knows a completion, its score
-    /// and its rewatch count as one row (design D5).</summary>
-    public static List<ActivityLog> Diff(int animeId, EntrySnapshot before, UserAnimeEntry after, DateTimeOffset now)
+    /// and its rewatch count as one row (design D5). The episodes and the status
+    /// of a rewatch that becomes Completed are <see cref="RewatchEnding"/>'s to
+    /// tell: I finished it where its rewatch count is higher, and backed out of it
+    /// otherwise.</summary>
+    /// <param name="isRewatch">Whether the entry was a rewatch before (<see cref="RewatchCheck"/>).</param>
+    public static List<ActivityLog> Diff(
+        int animeId, EntrySnapshot before, UserAnimeEntry after, DateTimeOffset now, bool isRewatch = false)
     {
         var rows = new List<ActivityLog>();
+        var endsRewatch = isRewatch && after.Status == WatchStatus.Completed;
 
-        if (after.EpisodesWatched != before.EpisodesWatched)
+        if (endsRewatch)
+            rows.AddRange(RewatchEnding
+                .Records(before.Status, after.RewatchCount > before.RewatchCount, before.EpisodesWatched, after.EpisodesWatched)
+                .Select(r => new ActivityLog
+                {
+                    AnimeId = animeId,
+                    Timestamp = now,
+                    ChangeType = r.Type,
+                    ChangeDetail = r.Detail,
+                    PreviousEpisodesWatched = r.PreviousEpisodesWatched,
+                }));
+
+        if (after.EpisodesWatched != before.EpisodesWatched && !endsRewatch)
             rows.Add(new ActivityLog
             {
                 AnimeId = animeId,
@@ -51,7 +69,7 @@ public static class EntryActivityRecorder
                 PreviousEpisodesWatched = before.EpisodesWatched,
             });
 
-        if (after.Status != before.Status)
+        if (after.Status != before.Status && !endsRewatch)
         {
             // design D4: a status landing on Completed reads as a completion,
             // not a generic status change, so BuildActivityFeed keeps it —

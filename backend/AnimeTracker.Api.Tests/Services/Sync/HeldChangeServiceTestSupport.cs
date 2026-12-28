@@ -1,7 +1,10 @@
 using AnimeTracker.Api.Data;
+using AnimeTracker.Api.Data.Repositories;
+using AnimeTracker.Api.Services.Airing;
 using AnimeTracker.Api.Services.Jobs;
 using AnimeTracker.Api.Services.Mal;
 using AnimeTracker.Api.Services.Mal.Dto;
+using AnimeTracker.Api.Services.Scheduling;
 using AnimeTracker.Api.Services.Sync;
 using Microsoft.Extensions.Logging.Abstractions;
 using AnimeTracker.Api.Tests.Services.Airing;
@@ -89,6 +92,7 @@ internal static class HeldChangeServiceTestFactory
         AnimeTrackerDbContext db, FakeHeldChangeMalClient malClient, RecordingNewEntryRefreshTrigger? trigger = null) => new(
         db,
         malClient,
+        new EpisodeScheduleService(new EpisodeAiringRepository(db), new BroadcastLocalTimeConverter()),
         new EntryPushService(db, malClient, new NoOpEntrySyncScheduler(), NullLogger<EntryPushService>.Instance),
         trigger ?? new RecordingNewEntryRefreshTrigger(), NullLogger<HeldChangeService>.Instance);
 }

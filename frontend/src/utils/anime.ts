@@ -151,31 +151,65 @@ export function raisedStatus(
   return finishDateRulesOutWatching(anime, finishDate ?? entry.completedAt) ? 'Rewatching' : resumesAs
 }
 
-// Whether an edit has to ask "When did you finish it?" first (list-editing,
-// "Completing an anime asks when I finished it"): it completes an anime with no
-// finish date, and either nothing of it was marked before or more than one
-// episode is missing. Never for a rewatch: `resumesAs` is the server's answer
-// where onlyLogKnowsRewatch. The one rule for the entry editor and the three
-// progress rows. An edit completes on the backend's own terms
-// (UserAnimeEntryEditService.cs): by choosing Completed, or by a count that
-// reaches the total while the status is left as it was.
-export function asksWhenFinished(
-  anime: AiringFacts,
-  entry: Pick<UserAnimeEntryDto, 'status' | 'episodesWatched' | 'completedAt'> | null,
-  edited: { status: WatchStatus; episodesWatched: number },
-  resumesAs: EntryResumeDto['status'] = 'Watching',
-): boolean {
-  if (entry && (entry.status === 'Completed' || entry.completedAt !== null)) return false
-  if (entry?.status === 'Rewatching' || resumesAs === 'Rewatching') return false
+type EntryFacts = Pick<UserAnimeEntryDto, 'status' | 'episodesWatched' | 'completedAt'>
+type EditedFacts = { status: WatchStatus; episodesWatched: number }
+
+// Whether an edit completes an anime, on the backend's own terms
+// (UserAnimeEntryEditService.cs): by choosing Completed, or by a count raised to
+// the total while the status is left as it was.
+function completes(anime: AiringFacts, entry: EntryFacts | null, edited: EditedFacts): boolean {
+  if (entry?.status === 'Completed') return false
   const { totalEpisodes, airingStatus, episodesAired } = anime
   const canComplete =
     totalEpisodes !== null &&
     hasAiredEpisodes(airingStatus, episodesAired) &&
     everythingHasAired(airingStatus, totalEpisodes, episodesAired)
-  if (!canComplete) return false
-  const reachesTotal = edited.status === (entry?.status ?? 'PlanToWatch') && edited.episodesWatched === totalEpisodes
+  const reachesTotal =
+    edited.status === (entry?.status ?? 'PlanToWatch') &&
+    edited.episodesWatched === totalEpisodes &&
+    edited.episodesWatched !== (entry?.episodesWatched ?? 0)
+  return canComplete && (edited.status === 'Completed' || reachesTotal)
+}
+
+// Mirrors backend/AnimeTracker.Api/Services/Entries/RewatchCheck.cs, for an edit that
+// completes the anime, which has then aired in full. `resumesAs` is the server's answer
+// where onlyLogKnowsRewatch.
+function isRewatch(entry: EntryFacts, resumesAs: EntryResumeDto['status']): boolean {
+  if (entry.status === 'Rewatching') return true
+  return (
+    (entry.status === 'OnHold' || entry.status === 'Dropped') &&
+    (entry.completedAt !== null || resumesAs === 'Rewatching')
+  )
+}
+
+// Whether an edit has to ask "When did you finish it?" first (list-editing,
+// "Completing an anime asks when I finished it"): it completes an anime with no
+// finish date, and either nothing of it was marked before or more than one
+// episode is missing. Never for a rewatch. The one rule for the entry editor and
+// the three progress rows.
+export function asksWhenFinished(
+  anime: AiringFacts,
+  entry: EntryFacts | null,
+  edited: EditedFacts,
+  resumesAs: EntryResumeDto['status'] = 'Watching',
+): boolean {
+  if (entry && (entry.completedAt !== null || isRewatch(entry, resumesAs))) return false
   const watchedBefore = entry?.episodesWatched ?? 0
-  return (edited.status === 'Completed' || reachesTotal) && (watchedBefore === 0 || totalEpisodes - watchedBefore > 1)
+  return completes(anime, entry, edited) && (watchedBefore === 0 || anime.totalEpisodes! - watchedBefore > 1)
+}
+
+// Whether an edit in the entry editor ends a rewatch, which is finished only where the
+// rewatch count is raised with it (list-editing, "Ending a rewatch early asks whether
+// it counts"). Rewatching, chosen for one I had set aside beside a full count, leaves
+// that to the count as well.
+export function endsRewatch(
+  anime: AiringFacts,
+  entry: EntryFacts | null,
+  edited: EditedFacts,
+  resumesAs: EntryResumeDto['status'],
+): boolean {
+  if (!entry || !isRewatch(entry, resumesAs)) return false
+  return completes(anime, entry, { ...edited, status: edited.status === 'Rewatching' ? entry.status : edited.status })
 }
 
 export type FinishAnswer = 'today' | 'date' | 'unknown'
