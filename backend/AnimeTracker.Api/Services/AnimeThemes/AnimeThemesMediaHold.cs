@@ -143,7 +143,10 @@ public sealed class AnimeThemesMediaHold : IAnimeThemesMediaHold, IDisposable
 
         held = new Held(link, now);
         var added = held;
-        held.Read = Task.Run(() => ReadAsync(added, video));
+        // A video's place in the queue is taken here, under the lock, so videos are read in the order
+        // given whichever of the pool's threads gets to its read first.
+        var turn = video ? _videoReads.WaitAsync(held.Stop.Token) : Task.CompletedTask;
+        held.Read = Task.Run(() => ReadAsync(added, video, turn));
         _held[link] = held;
 
         while (_held.Count > MostHeld)
@@ -159,12 +162,12 @@ public sealed class AnimeThemesMediaHold : IAnimeThemesMediaHold, IDisposable
         held.Stop.Cancel();
     }
 
-    private async Task<HeldFile> ReadAsync(Held held, bool video)
+    private async Task<HeldFile> ReadAsync(Held held, bool video, Task turn)
     {
         var stop = held.Stop.Token;
         try
         {
-            return video ? await ReadVideoStartAsync(held.Link, stop) : await ReadClipAsync(held.Link, stop);
+            return video ? await ReadVideoStartAsync(held.Link, turn, stop) : await ReadClipAsync(held.Link, stop);
         }
         catch (Exception ex)
         {
@@ -191,11 +194,13 @@ public sealed class AnimeThemesMediaHold : IAnimeThemesMediaHold, IDisposable
         return await TakeAsync(clip, (int)AnimeThemesMediaRelay.ClipBytes, stop);
     }
 
-    private async Task<HeldFile> ReadVideoStartAsync(string link, CancellationToken stop)
+    private async Task<HeldFile> ReadVideoStartAsync(string link, Task turn, CancellationToken stop)
     {
-        await _videoReads.WaitAsync(stop);
+        await turn;
         try
         {
+            // A turn that comes free just as the video is let go is still given to it.
+            stop.ThrowIfCancellationRequested();
             await using var clip = await _relay.OpenVideoAsync(link, 0, VideoStartBytes - 1, stop);
             return await TakeAsync(clip, VideoStartBytes, stop);
         }

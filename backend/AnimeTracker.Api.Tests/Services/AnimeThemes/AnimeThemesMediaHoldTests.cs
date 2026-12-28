@@ -53,12 +53,13 @@ public class AnimeThemesMediaHoldTests
 
         public int ReadsOf(string link) => Reads.Count(r => r.Link == link);
 
-        public async Task<Read> ReadOfAsync(string link)
+        /// <summary>The first read of a link, or its <paramref name="nth"/> when it is read afresh.</summary>
+        public async Task<Read> ReadOfAsync(string link, int nth = 1)
         {
             using var timeout = new CancellationTokenSource(Soon);
             while (true)
             {
-                var read = Reads.LastOrDefault(r => r.Link == link);
+                var read = Reads.Where(r => r.Link == link).ElementAtOrDefault(nth - 1);
                 if (read is not null)
                     return read;
                 await _arrived.WaitAsync(timeout.Token);
@@ -362,9 +363,7 @@ public class AnimeThemesMediaHoldTests
 
         hold.Keep([]);
         var again = hold.ClipAsync(AudioA);
-        while (relay.ReadsOf(AudioA) < 2)
-            await Task.Delay(5);
-        (await relay.ReadOfAsync(AudioA)).Answer([9, 9]);
+        (await relay.ReadOfAsync(AudioA, nth: 2)).Answer([9, 9]);
 
         Assert.Equal([9, 9], await again.WaitAsync(Soon));
     }
@@ -460,9 +459,7 @@ public class AnimeThemesMediaHoldTests
         await Assert.ThrowsAsync<AnimeThemesMediaUnavailableException>(() => asked.WaitAsync(Soon));
 
         var again = hold.ClipAsync(AudioA);
-        while (relay.ReadsOf(AudioA) < 2)
-            await Task.Delay(5);
-        (await relay.ReadOfAsync(AudioA)).Answer(Bytes);
+        (await relay.ReadOfAsync(AudioA, nth: 2)).Answer(Bytes);
 
         Assert.Equal(Bytes, await again.WaitAsync(Soon));
     }
@@ -489,10 +486,13 @@ public class AnimeThemesMediaHoldTests
 
         (await relay.ReadOfAsync(AudioA)).Fail(new AnimeThemesMediaUnavailableException("AnimeThemes is busy right now."));
 
+        // The hold learns of the failure on another thread, so an ask straight after it can still share
+        // the failed read. That ask fails too, and by then the read is forgotten.
         var asked = hold.ClipAsync(AudioA);
-        while (relay.ReadsOf(AudioA) < 2)
-            await Task.Delay(5);
-        (await relay.ReadOfAsync(AudioA)).Answer(Bytes);
+        var afresh = relay.ReadOfAsync(AudioA, nth: 2);
+        if (await Task.WhenAny(asked, afresh) == asked)
+            asked = hold.ClipAsync(AudioA);
+        (await afresh).Answer(Bytes);
         Assert.Equal(Bytes, await asked.WaitAsync(Soon));
     }
 }
